@@ -1,0 +1,180 @@
+import { buildRefundSkill } from "@/lib/skills/schema";
+import type {
+  ConnectorAccountRecord,
+  EvidenceChunkRecord,
+  SkillStatus,
+  SkillVersionRecord,
+  SourceRecord,
+  SourceType,
+} from "@/lib/domain/types";
+import type { SkillLayerRepository } from "@/lib/storage/repository";
+
+function createSources(): SourceRecord[] {
+  return [
+    {
+      id: "src_slack_support",
+      type: "slack",
+      displayName: "Slack",
+      status: "connected",
+      scope: ["#support", "#billing", "#customer-escalations"],
+      objectCount: 312,
+      permissionsMode: "source_acl",
+      lastSyncAt: "2026-04-29T09:42:00Z",
+      rateLimitedUntil: null,
+    },
+    {
+      id: "src_notion_policies",
+      type: "notion",
+      displayName: "Notion",
+      status: "connected",
+      scope: ["Policies", "Runbooks", "Support Templates"],
+      objectCount: 18,
+      permissionsMode: "source_acl",
+      lastSyncAt: "2026-04-29T09:39:00Z",
+      rateLimitedUntil: null,
+    },
+    {
+      id: "src_gmail_support",
+      type: "gmail",
+      displayName: "Gmail",
+      status: "connected",
+      scope: ["support@", "billing@", "escalation threads"],
+      objectCount: 247,
+      permissionsMode: "source_acl",
+      lastSyncAt: "2026-04-29T09:35:00Z",
+      rateLimitedUntil: null,
+    },
+    {
+      id: "src_linear_support",
+      type: "linear",
+      displayName: "Linear",
+      status: "connected",
+      scope: ["Support bugs", "product handoffs", "escalations"],
+      objectCount: 126,
+      permissionsMode: "source_acl",
+      lastSyncAt: "2026-04-29T09:30:00Z",
+      rateLimitedUntil: null,
+    },
+  ];
+}
+
+function createEvidence(): EvidenceChunkRecord[] {
+  return [
+    {
+      id: "ev_refund_policy_doc_001",
+      sourceObjectId: "obj_notion_refund",
+      sourceType: "notion",
+      sourceUrl: "https://www.notion.so/Refund_Policy-351d930d21e08034b786ee7d89fee3ff",
+      title: "Refund Policy",
+      author: "Support Ops",
+      text: "Small refunds may be handled by frontline support when no risk flag exists.",
+      capturedAt: "2026-04-29T00:00:00Z",
+      acl: ["support_team"],
+      status: "current",
+    },
+    {
+      id: "ev_refund_policy_doc_002",
+      sourceObjectId: "obj_notion_refund",
+      sourceType: "notion",
+      sourceUrl: "https://www.notion.so/Refund_Policy-351d930d21e08034b786ee7d89fee3ff",
+      title: "Refund Policy - Manager approval",
+      author: "Support Ops",
+      text: "Refunds above $1 require manager approval. Enterprise refunds always require approval.",
+      capturedAt: "2026-04-29T00:00:00Z",
+      acl: ["support_team"],
+      status: "current",
+    },
+    {
+      id: "ev_refund_policy_doc_003",
+      sourceObjectId: "obj_notion_refund",
+      sourceType: "notion",
+      sourceUrl: "https://www.notion.so/Refund_Policy-351d930d21e08034b786ee7d89fee3ff",
+      title: "Refund Policy - Customer template",
+      author: "Support Ops",
+      text: "If approved, issue refund and send customer response using approved template.",
+      capturedAt: "2026-04-29T00:00:00Z",
+      acl: ["support_team"],
+      status: "current",
+    },
+    {
+      id: "ev_slack_refunds_014",
+      sourceObjectId: "obj_slack_refund",
+      sourceType: "slack",
+      sourceUrl: "https://slack.example/billing/14",
+      title: "Old refund threshold note",
+      author: "@taylor",
+      text: "We've been bumping anything > $500 to managers.",
+      capturedAt: "2024-06-01T00:00:00Z",
+      acl: ["support_team"],
+      status: "conflicting",
+    },
+  ];
+}
+
+function createSkillVersions(): SkillVersionRecord[] {
+  return [
+    {
+      id: "skillver_refund_v1",
+      skillId: "customer_ops.refunds.handle_refund_request",
+      version: "1.0.0",
+      status: "approved",
+      ownerId: "user_support_ops_lead",
+      compiledYamlUri: "s3://skilllayer/skills/customer_ops/refunds/1.0.0.yaml",
+      approvedAt: "2026-04-29T00:00:00Z",
+      expiresAt: "2026-05-29T00:00:00Z",
+      skill: buildRefundSkill("approved", "1.0.0"),
+    },
+  ];
+}
+
+export function createDemoRepository(): SkillLayerRepository {
+  const sources = createSources();
+  const evidence = createEvidence();
+  const skillVersions = createSkillVersions();
+  const connectorAccounts = new Map<SourceType, ConnectorAccountRecord>();
+
+  return {
+    async listSources(): Promise<SourceRecord[]> {
+      return structuredClone(sources);
+    },
+    async saveConnectorAccount(account: ConnectorAccountRecord): Promise<ConnectorAccountRecord> {
+      connectorAccounts.set(account.source, structuredClone(account));
+      return structuredClone(account);
+    },
+    async getConnectorAccount(source: SourceType): Promise<ConnectorAccountRecord | null> {
+      const account = connectorAccounts.get(source);
+      return account ? structuredClone(account) : null;
+    },
+    async listSkillVersions(): Promise<SkillVersionRecord[]> {
+      return structuredClone(skillVersions);
+    },
+    async getSkillVersion(skillId: string): Promise<SkillVersionRecord | null> {
+      const version = skillVersions.find((item) => item.skillId === skillId);
+      return version ? structuredClone(version) : null;
+    },
+    async saveSkillVersion(version: SkillVersionRecord): Promise<SkillVersionRecord> {
+      const index = skillVersions.findIndex((item) => item.skillId === version.skillId);
+      if (index === -1) {
+        skillVersions.push(structuredClone(version));
+      } else {
+        skillVersions[index] = structuredClone(version);
+      }
+      return structuredClone(version);
+    },
+    async setSkillStatus(skillId: string, status: SkillStatus): Promise<void> {
+      const version = skillVersions.find((item) => item.skillId === skillId);
+      if (!version) {
+        return;
+      }
+      version.status = status;
+      version.skill.skill.status = status;
+    },
+    async listEvidenceByIds(evidenceIds: string[]): Promise<EvidenceChunkRecord[]> {
+      const idSet = new Set(evidenceIds);
+      return structuredClone(evidence.filter((item) => idSet.has(item.id)));
+    },
+    async listEvidence(): Promise<EvidenceChunkRecord[]> {
+      return structuredClone(evidence);
+    },
+  };
+}

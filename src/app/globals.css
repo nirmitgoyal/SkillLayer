@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  --skilllayer-ink: #000e38;
+  --skilllayer-muted: #46507a;
+  --skilllayer-surface: #ffffff;
+  --skilllayer-bg: #f8f7fc;
+  --skilllayer-border: #e7e2f5;
+  --skilllayer-lavender: #f1ecfe;
+  --skilllayer-lavender-strong: #d8cafd;
+  --skilllayer-accent: #3d2e7c;
+  --skilllayer-danger: #9f1239;
+  --skilllayer-warning: #92400e;
+  --skilllayer-success: #047857;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--skilllayer-bg);
+  color: var(--skilllayer-ink);
+  font-family:
+    ui-sans-serif,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  letter-spacing: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+code,
+pre,
+textarea.skill-yaml {
+  font-family:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    monospace;
+}

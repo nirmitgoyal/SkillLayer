@@ -1,0 +1,1038 @@
+"use client";
+
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardCheck,
+  Database,
+  ExternalLink,
+  FileQuestion,
+  FileText,
+  Filter,
+  GitCommit,
+  Home,
+  Library,
+  MessageSquare,
+  Pencil,
+  RefreshCw,
+  Save,
+  Search,
+  ShieldCheck,
+  UserPlus,
+  X,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+
+type View = "home" | "sources" | "review-queue" | "review" | "registry";
+
+type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "muted" | "lavender";
+
+type SkillStatus = "approved" | "draft" | "stale" | "disabled" | "conflict_detected";
+
+interface RegistryRow {
+  id: string;
+  title: string;
+  domain: string;
+  version: string;
+  status: "approved" | "draft" | "stale" | "disabled";
+  owner: string;
+  usage: string;
+}
+
+interface EditingSkill {
+  id: string;
+  title: string;
+  owner: string;
+  domain: string;
+  yaml: string;
+}
+
+const toneClasses: Record<Tone, string> = {
+  neutral: "bg-[#F8F7FC] text-[#000E38] border-[#E7E2F5]",
+  success: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  warning: "bg-amber-50 text-amber-800 border-amber-200",
+  danger: "bg-rose-50 text-rose-700 border-rose-200",
+  info: "bg-blue-50 text-blue-700 border-blue-200",
+  muted: "bg-slate-50 text-slate-600 border-slate-200",
+  lavender: "bg-[#F1ECFE] text-[#3D2E7C] border-[#D8CAFD]",
+};
+
+const refundYaml = `skill:
+  id: customer_ops.refunds.handle_refund_request
+  title: Handle customer refund request
+  domain: Customer Operations
+  version: "1.0.0"
+  status: approved
+  owner:
+    name: Support Ops Lead
+    team: Customer Operations
+    contact: support-ops@example.com
+  summary: Determine whether a customer refund can be granted, requires approval, or must be denied.
+  decision_rules:
+    - id: rule_refund_small_amount
+      if: "refund_amount <= 1 and no fraud_flag and account is not enterprise"
+      then: "Agent may approve refund using billing tool."
+      risk_level: low
+      evidence_ids: [ev_refund_policy_doc_001]
+    - id: rule_refund_manager_approval
+      if: "refund_amount > 1 or account is enterprise"
+      then: "Escalate to Support Manager before action."
+      risk_level: high
+      evidence_ids: [ev_refund_policy_doc_002, ev_slack_refunds_014]
+  freshness:
+    review_interval_days: 30
+    last_reviewed_at: "2026-04-29"
+    expires_at: "2026-05-29"`;
+
+const initialRegistryRows: RegistryRow[] = [
+  {
+    id: "customer_ops.refunds.handle_refund_request",
+    title: "Handle customer refund request",
+    domain: "Customer Operations",
+    version: "draft",
+    status: "draft",
+    owner: "Support Ops Lead",
+    usage: "0 retrievals",
+  },
+  {
+    id: "customer_ops.escalation.route_customer_escalation",
+    title: "Route customer escalation",
+    domain: "Customer Operations",
+    version: "1.0.0",
+    status: "approved",
+    owner: "CX Manager",
+    usage: "92 retrievals · 14 reviews",
+  },
+  {
+    id: "customer_ops.handoff.technical_handoff",
+    title: "Technical handoff to engineering / product",
+    domain: "Customer Operations",
+    version: "0.9.0",
+    status: "draft",
+    owner: "—",
+    usage: "Not retrievable by agents",
+  },
+  {
+    id: "customer_ops.pricing.exception_request",
+    title: "Pricing exception request",
+    domain: "Customer Operations",
+    version: "1.2.0",
+    status: "stale",
+    owner: "Billing Lead",
+    usage: "31 retrievals · 5 reviews",
+  },
+];
+
+export function SkillLayerApp(): React.ReactElement {
+  const [view, setView] = useState<View>("home");
+  const [syncing, setSyncing] = useState(false);
+  const [lastSync, setLastSync] = useState("Apr 29, 2026, 09:42");
+  const [toast, setToast] = useState<string | null>(null);
+  const [conflictResolved, setConflictResolved] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [registryRows, setRegistryRows] = useState<RegistryRow[]>(initialRegistryRows);
+
+  function showToast(message: string): void {
+    setToast(message);
+    window.setTimeout(() => setToast(null), 3_000);
+  }
+
+  function runSync(): void {
+    setSyncing(true);
+    showToast("Incremental sync started · honoring source ACLs");
+    window.setTimeout(() => {
+      setSyncing(false);
+      setLastSync("Apr 29, 2026, 09:48");
+      showToast("Sync complete — 12 new objects indexed");
+    }, 700);
+  }
+
+  function approveRefundSkill(): void {
+    setApproved(true);
+    setRegistryRows((rows) =>
+      rows.map((row) =>
+        row.id === "customer_ops.refunds.handle_refund_request"
+          ? {
+              ...row,
+              version: "1.0.0",
+              status: "approved",
+              usage: "148 retrievals · 39 reviews",
+            }
+          : row,
+      ),
+    );
+    showToast("Approved skill v1 · now retrievable by agents");
+  }
+
+  function saveRegistrySkill(id: string, values: EditingSkill, mode: "draft" | "commit"): void {
+    setRegistryRows((rows) =>
+      rows.map((row) =>
+        row.id === id
+          ? {
+              ...row,
+              title: values.title,
+              owner: values.owner,
+              domain: values.domain,
+              status: mode === "draft" ? "draft" : "approved",
+              version: mode === "draft" ? "draft" : "1.0.1",
+              usage: mode === "draft" ? "Not retrievable by agents" : "0 retrievals · newly committed",
+            }
+          : row,
+      ),
+    );
+    showToast(
+      mode === "draft"
+        ? `Saved as draft · ${id} not retrievable by agents`
+        : `Committed ${id} · new approved version published`,
+    );
+  }
+
+  return (
+    <div className="flex h-screen w-full bg-[#F8F7FC] text-[#000E38]">
+      <Shell view={view} setView={setView} lastSync={lastSync} />
+      <main className="flex-1 overflow-auto">
+        {view === "home" && <HomeScreen setView={setView} onSync={runSync} />}
+        {view === "sources" && <SourcesScreen syncing={syncing} onSync={runSync} />}
+        {view === "review-queue" && <ReviewQueueScreen setView={setView} />}
+        {view === "review" && (
+          <SkillReviewScreen
+            approved={approved}
+            conflictResolved={conflictResolved}
+            setConflictResolved={setConflictResolved}
+            setView={setView}
+            onApprove={approveRefundSkill}
+          />
+        )}
+        {view === "registry" && (
+          <RegistryScreen rows={registryRows} setView={setView} onSave={saveRegistrySkill} />
+        )}
+      </main>
+      {toast ? (
+        <div className="fixed bottom-6 right-6 z-50 max-w-[360px] rounded-xl border border-[#D8CAFD] bg-white px-4 py-3 text-[13px] text-[#000E38] shadow-lg">
+          {toast}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Shell(props: {
+  view: View;
+  setView: (view: View) => void;
+  lastSync: string;
+}): React.ReactElement {
+  const items: Array<{ id: View; label: string; icon: typeof Home; badge: string | null }> = [
+    { id: "home", label: "Home", icon: Home, badge: null },
+    { id: "sources", label: "Sources", icon: Database, badge: null },
+    { id: "review-queue", label: "Review Skills", icon: ClipboardCheck, badge: "4" },
+    { id: "registry", label: "Skill Registry", icon: Library, badge: null },
+  ];
+
+  return (
+    <aside className="flex w-[240px] shrink-0 flex-col border-r border-[#E7E2F5] bg-white">
+      <div className="flex items-center gap-2.5 border-b border-[#E7E2F5] px-5 py-5">
+        <LogoMark />
+        <span className="text-[18px] font-semibold">SkillLayer</span>
+      </div>
+      <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const active = props.view === item.id || (props.view === "review" && item.id === "review-queue");
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => props.setView(item.id)}
+              className="flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors"
+              style={{
+                background: active ? "#F1ECFE" : "transparent",
+                color: active ? "#000E38" : "#46507A",
+              }}
+            >
+              <Icon size={16} />
+              <span className="flex-1 text-[14px]">{item.label}</span>
+              {item.badge ? (
+                <span className="rounded-full bg-[#D8CAFD] px-2 py-0.5 text-[11px] text-[#3D2E7C]">
+                  {item.badge}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+      <div className="border-t border-[#E7E2F5] px-4 py-4 text-[12px] text-[#46507A]">
+        Evidence first. Human approved. Agent ready.
+      </div>
+      <div className="border-t border-[#E7E2F5] px-4 py-3 text-[12px] text-[#46507A]">
+        Last sync: {props.lastSync}
+      </div>
+    </aside>
+  );
+}
+
+function LogoMark(): React.ReactElement {
+  return (
+    <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#000E38] text-[13px] font-semibold text-white">
+      SL
+    </div>
+  );
+}
+
+function ScreenHeader(props: {
+  title: string;
+  subtitle: string;
+  action: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="mb-6 flex items-end justify-between gap-4">
+      <div>
+        <h1 className="m-0 text-[22px] font-semibold text-[#000E38]">{props.title}</h1>
+        <p className="mt-1 text-[13px] text-[#46507A]">{props.subtitle}</p>
+      </div>
+      {props.action}
+    </div>
+  );
+}
+
+function Badge(props: { tone: Tone; children: React.ReactNode; dot: boolean }): React.ReactElement {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${toneClasses[props.tone]}`}
+    >
+      {props.dot ? <span className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
+      {props.children}
+    </span>
+  );
+}
+
+function SkillStatusBadge(props: { status: SkillStatus }): React.ReactElement {
+  const map: Record<SkillStatus, { tone: Tone; label: string }> = {
+    approved: { tone: "success", label: "Approved" },
+    draft: { tone: "muted", label: "Draft" },
+    stale: { tone: "warning", label: "Stale" },
+    disabled: { tone: "danger", label: "Disabled" },
+    conflict_detected: { tone: "danger", label: "Conflict detected" },
+  };
+  const meta = map[props.status];
+  return <Badge tone={meta.tone} dot={false}>{meta.label}</Badge>;
+}
+
+function RiskBadge(props: { risk: "low" | "medium" | "high" }): React.ReactElement {
+  const tone = props.risk === "high" ? "danger" : props.risk === "medium" ? "warning" : "success";
+  return <Badge tone={tone} dot={false}>Risk: {props.risk[0].toUpperCase() + props.risk.slice(1)}</Badge>;
+}
+
+function HomeScreen(props: {
+  setView: (view: View) => void;
+  onSync: () => void;
+}): React.ReactElement {
+  return (
+    <section className="relative mx-auto max-w-[1200px] px-10 py-8">
+      <div className="mb-8 flex items-start justify-between">
+        <div className="flex items-start gap-4">
+          <LogoMark />
+          <div>
+            <div className="text-[24px] font-semibold text-[#000E38]">SkillLayer</div>
+            <div className="mt-0.5 text-[#46507A]">Turn company knowledge into AI-ready skills.</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={props.onSync}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
+          >
+            <RefreshCw size={14} />
+            Run incremental sync
+          </button>
+          <button
+            type="button"
+            onClick={() => props.setView("review-queue")}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#000E38] px-4 py-2 text-[13px] text-white"
+          >
+            Review skills
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      </div>
+      <div className="mb-6 grid grid-cols-4 gap-4">
+        <Kpi label="Connected sources" value="4" tone="lavender" />
+        <Kpi label="Source objects indexed" value="1,284" tone="neutral" />
+        <Kpi label="Workflows discovered" value="10" tone="neutral" />
+        <Kpi label="Approved skills live" value="3" tone="success" />
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <RiskCard
+          count="3"
+          label="Unresolved conflicts"
+          hint="Docs vs. Slack disagree on refund threshold."
+          tone="danger"
+          onClick={() => props.setView("review-queue")}
+        />
+        <RiskCard
+          count="2"
+          label="Stale skills"
+          hint="Source documents updated since last review."
+          tone="warning"
+          onClick={() => props.setView("review-queue")}
+        />
+        <RiskCard
+          count="7"
+          label="High-risk challenges need human review"
+          hint="Verdict: needs_human · refund_amount > $1"
+          tone="warning"
+          onClick={() => props.setView("review-queue")}
+        />
+      </div>
+    </section>
+  );
+}
+
+function Kpi(props: {
+  label: string;
+  value: string;
+  tone: "lavender" | "success" | "neutral";
+}): React.ReactElement {
+  const accent = props.tone === "lavender" ? "#D8CAFD" : props.tone === "success" ? "#86EFAC" : "#E7E2F5";
+  return (
+    <div className="rounded-2xl border border-[#E7E2F5] bg-white p-5">
+      <div className="text-[12px] text-[#46507A]">{props.label}</div>
+      <div className="mt-2 flex items-baseline gap-2">
+        <div className="text-[28px] font-semibold text-[#000E38]">{props.value}</div>
+        <div className="h-1.5 flex-1 rounded-full" style={{ background: accent }} />
+      </div>
+    </div>
+  );
+}
+
+function RiskCard(props: {
+  count: string;
+  label: string;
+  hint: string;
+  tone: "danger" | "warning";
+  onClick: () => void;
+}): React.ReactElement {
+  const colors =
+    props.tone === "danger"
+      ? { border: "#FECACA", bg: "#FEF2F2", text: "#9F1239" }
+      : { border: "#FDE68A", bg: "#FFFBEB", text: "#92400E" };
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border p-5" style={{ borderColor: colors.border, background: colors.bg }}>
+      <div className="flex items-baseline gap-2">
+        <div className="text-[28px] font-semibold" style={{ color: colors.text }}>{props.count}</div>
+        <div className="text-[13px]" style={{ color: colors.text }}>{props.label}</div>
+      </div>
+      <div className="text-[12px] text-[#46507A]">{props.hint}</div>
+      <button
+        type="button"
+        onClick={props.onClick}
+        className="inline-flex self-start items-center gap-1 rounded-lg border bg-white px-3 py-1.5 text-[12px]"
+        style={{ borderColor: colors.border, color: colors.text }}
+      >
+        Open queue
+        <ArrowRight size={12} />
+      </button>
+    </div>
+  );
+}
+
+function SourcesScreen(props: { syncing: boolean; onSync: () => void }): React.ReactElement {
+  const sources = [
+    ["Slack", "#support, #billing, #customer-escalations", "312 messages", "#4A154B", "S"],
+    ["Notion", "Policies, Runbooks, Support Templates", "18 docs", "#000000", "N"],
+    ["Gmail", "support@, billing@, escalation threads", "247 conversations", "#EA4335", "G"],
+    ["Linear", "Support bugs, product handoffs, escalations", "126 tickets", "#5E6AD2", "L"],
+  ];
+  return (
+    <section className="mx-auto max-w-[1200px] px-10 py-8">
+      <ScreenHeader
+        title="Sources & Ingestion"
+        subtitle="Connected sources preserve scopes, source_acl, object counts, redaction, and sync state."
+        action={
+          <button
+            type="button"
+            onClick={props.onSync}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
+          >
+            <RefreshCw size={14} className={props.syncing ? "animate-spin" : ""} />
+            {props.syncing ? "Syncing…" : "Run incremental sync"}
+          </button>
+        }
+      />
+      <div className="grid grid-cols-2 gap-4">
+        {sources.map((source) => (
+          <div key={source[0]} className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="grid h-9 w-9 place-items-center rounded-lg text-[14px] text-white" style={{ background: source[3] }}>
+                  {source[4]}
+                </div>
+                <div className="font-medium">{source[0]}</div>
+              </div>
+              <Badge tone={props.syncing ? "info" : "success"} dot>{props.syncing ? "Syncing" : "Connected"}</Badge>
+            </div>
+            <Row label="Scope" value={source[1]} />
+            <Row label="Objects indexed" value={source[2]} />
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="lavender" dot={false}>ACL captured</Badge>
+              <Badge tone="muted" dot={false}>source_acl</Badge>
+              <Badge tone="muted" dot={false}>Redacted PII</Badge>
+            </div>
+            <div className="border-t border-[#E7E2F5] pt-2 text-[12px] text-[#46507A]">Last sync: Apr 29, 2026, 09:42</div>
+          </div>
+        ))}
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#0F9D58] text-[14px] text-white">S</div>
+              <div className="font-medium">Google Sheets</div>
+            </div>
+            <Badge tone="muted" dot>Optional · Not connected</Badge>
+          </div>
+          <p className="text-[13px] text-[#46507A]">Not part of the public source enum for this cut.</p>
+        </div>
+      </div>
+      <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
+        <AlertTriangle size={18} color="#92400E" />
+        <div>
+          <div className="text-[13px] text-[#92400E]">Sync paused — Slack rate limits reached for #customer-escalations.</div>
+          <div className="mt-0.5 text-[12px] text-[#46507A]">Resumes automatically in 4 minutes. Indexed evidence remains queryable.</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Row(props: { label: string; value: string }): React.ReactElement {
+  return (
+    <div className="flex items-start gap-3">
+      <div className="w-[110px] text-[12px] text-[#46507A]">{props.label}</div>
+      <div className="text-[13px] text-[#000E38]">{props.value}</div>
+    </div>
+  );
+}
+
+function ReviewQueueScreen(props: { setView: (view: View) => void }): React.ReactElement {
+  const [filter, setFilter] = useState("all");
+  const items = useMemo(
+    () => [
+      {
+        title: "Handle customer refund request",
+        id: "customer_ops.refunds.handle_refund_request",
+        state: "conflict_detected",
+        label: "Conflict detected",
+        risk: "high",
+        owner: "Support Ops Lead",
+        detail: "Notion Refund Policy says >$1 needs approval. Slack #billing note says $500.",
+      },
+      {
+        title: "Pricing exception request",
+        id: "customer_ops.pricing.exception_request",
+        state: "stale",
+        label: "Stale",
+        risk: "high",
+        owner: "Billing Lead",
+        detail: "Approved source document was updated. Skill marked stale until evidence is re-validated.",
+      },
+      {
+        title: "Technical handoff to engineering / product",
+        id: "customer_ops.handoff.technical_handoff",
+        state: "needs_owner",
+        label: "Needs owner",
+        risk: "medium",
+        owner: "—",
+        detail: "Candidate skill discovered from Linear handoff patterns. Assign an owner to proceed.",
+      },
+      {
+        title: "De-escalate angry customer message",
+        id: "customer_ops.support.angry_customer_template",
+        state: "needs_evidence",
+        label: "Needs evidence",
+        risk: "medium",
+        owner: "CX Manager",
+        detail: "Two decision rules lack citations. No citation, no approval.",
+      },
+    ],
+    [],
+  );
+  const filtered = filter === "all" ? items : items.filter((item) => item.state === filter);
+  return (
+    <section className="mx-auto max-w-[1200px] px-10 py-8">
+      <ScreenHeader
+        title="Review Skills"
+        subtitle="Candidate and stale skills awaiting human review. Drafts are not retrievable by agents."
+        action={<button type="button" className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-3 py-2 text-[13px]"><Filter size={14} /> Filter</button>}
+      />
+      <div className="mb-4 flex flex-wrap gap-2">
+        {[
+          ["all", "All"],
+          ["conflict_detected", "Conflicts"],
+          ["stale", "Stale"],
+          ["needs_owner", "Needs owner"],
+          ["needs_evidence", "Needs evidence"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setFilter(id)}
+            className="rounded-full border px-3 py-1.5 text-[12px]"
+            style={{
+              background: filter === id ? "#000E38" : "#FFFFFF",
+              borderColor: filter === id ? "#000E38" : "#E7E2F5",
+              color: filter === id ? "#FFFFFF" : "#46507A",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-[#E7E2F5] bg-white">
+        {filtered.map((item, index) => (
+          <div key={item.id} className="flex items-start gap-4 px-5 py-4" style={{ borderBottom: index === filtered.length - 1 ? "none" : "1px solid #F1ECFE" }}>
+            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#FEF2F2] text-[#9F1239]">
+              {item.state === "needs_owner" ? <UserPlus size={16} /> : item.state === "needs_evidence" ? <FileQuestion size={16} /> : <AlertTriangle size={16} />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[14px] font-medium">{item.title}</span>
+                <Badge tone={item.state === "conflict_detected" ? "danger" : "warning"} dot={false}>{item.label}</Badge>
+                <RiskBadge risk={item.risk as "medium" | "high"} />
+              </div>
+              <div className="mt-1 text-[11px] text-[#46507A]"><code>{item.id}</code> · Customer Operations · Owner: {item.owner}</div>
+              <div className="mt-1.5 text-[13px] text-[#46507A]">{item.detail}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => props.setView("review")}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#000E38] px-3 py-2 text-[13px] text-white"
+            >
+              {item.state === "conflict_detected" ? "Open review" : "Review"}
+              <ArrowRight size={13} />
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-6 flex items-center gap-3 rounded-xl border border-[#D8CAFD] bg-[#F1ECFE] p-4 text-[#3D2E7C]">
+        <AlertTriangle size={16} />
+        <div className="text-[13px]">No citation, no approval. Approval is blocked until every decision rule is backed by fresh, authorized evidence.</div>
+      </div>
+    </section>
+  );
+}
+
+function SkillReviewScreen(props: {
+  approved: boolean;
+  conflictResolved: boolean;
+  setConflictResolved: (resolved: boolean) => void;
+  setView: (view: View) => void;
+  onApprove: () => void;
+}): React.ReactElement {
+  const [tab, setTab] = useState<"yaml" | "procedure" | "evidence" | "tests">("yaml");
+  const [modalOpen, setModalOpen] = useState(false);
+  const canApprove = props.conflictResolved && !props.approved;
+  return (
+    <section className="mx-auto max-w-[1280px] px-10 py-6">
+      <button type="button" onClick={() => props.setView("review-queue")} className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-[#46507A]">
+        <ArrowLeft size={14} /> Back to Review Skills
+      </button>
+      <div className="mb-6 rounded-2xl border border-[#E7E2F5] bg-white p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="mb-2 flex flex-wrap gap-2">
+              <SkillStatusBadge status={props.approved ? "approved" : "conflict_detected"} />
+              <RiskBadge risk="high" />
+              <Badge tone="lavender" dot={false}>Confidence 0.86</Badge>
+              <Badge tone="muted" dot={false}>Freshness: review every 30 days</Badge>
+            </div>
+            <h1 className="m-0 text-[22px] font-semibold">Handle customer refund request</h1>
+            <div className="mt-1.5 text-[12px] text-[#46507A]">
+              <code>customer_ops.refunds.handle_refund_request</code> · Domain: Customer Operations · Version: {props.approved ? "v1" : "draft"}
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <ActionButton icon={<Save size={14} />} label="Save draft" tone="neutral" />
+            <ActionButton icon={<FileQuestion size={14} />} label="Request more evidence" tone="neutral" />
+            <ActionButton icon={<XCircle size={14} />} label="Reject" tone="danger" />
+            <button
+              type="button"
+              disabled={!canApprove}
+              onClick={() => {
+                props.onApprove();
+                setModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] text-white disabled:opacity-50"
+              style={{ background: canApprove ? "#000E38" : "#46507A" }}
+            >
+              <CheckCircle2 size={14} /> Approve v1
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="mb-6 rounded-2xl border p-5" style={{ borderColor: props.conflictResolved ? "#A7F3D0" : "#FECACA", background: props.conflictResolved ? "#ECFDF5" : "#FEF2F2" }}>
+        <div className="flex items-start gap-3">
+          {props.conflictResolved ? <CheckCircle2 size={18} color="#047857" /> : <AlertTriangle size={18} color="#9F1239" />}
+          <div className="flex-1">
+            <div className="text-[14px] font-medium" style={{ color: props.conflictResolved ? "#065F46" : "#9F1239" }}>
+              {props.conflictResolved ? "Conflict resolved · Docs override Slack." : "Conflict detected: refund threshold disagreement"}
+            </div>
+            <div className="mt-1 text-[12px] text-[#46507A]">
+              Notion <strong>Refund Policy</strong> says refunds above <code>$1</code> require manager approval. A 2024 Slack note in <code>#billing</code> says <code>$500</code>. SkillLayer recommends <strong>Docs override Slack</strong>.
+            </div>
+            {!props.conflictResolved ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => props.setConflictResolved(true)} className="inline-flex items-center gap-1 rounded-md bg-[#000E38] px-3 py-1.5 text-[12px] text-white">
+                  Keep doc rule (≥ $1) <CheckCircle2 size={12} />
+                </button>
+                <button type="button" className="rounded-md border border-[#E7E2F5] bg-white px-3 py-1.5 text-[12px]">Keep Slack rule</button>
+                <button type="button" className="rounded-md border border-[#E7E2F5] bg-white px-3 py-1.5 text-[12px]">Override with reason</button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <div className="rounded-2xl border border-[#E7E2F5] bg-white">
+        <div className="flex gap-1 border-b border-[#E7E2F5] px-2 pt-2">
+          {[
+            ["yaml", "Skill YAML"],
+            ["procedure", "Procedure & rules"],
+            ["evidence", "Evidence"],
+            ["tests", "Tests"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id as "yaml" | "procedure" | "evidence" | "tests")}
+              className="rounded-t-lg px-3 py-2 text-[13px]"
+              style={{ background: tab === id ? "#F1ECFE" : "transparent", color: tab === id ? "#3D2E7C" : "#46507A" }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="p-5">
+          {tab === "yaml" ? <YamlPanel /> : null}
+          {tab === "procedure" ? <ProcedurePanel /> : null}
+          {tab === "evidence" ? <EvidencePanel /> : null}
+          {tab === "tests" ? <TestsPanel /> : null}
+        </div>
+      </div>
+      {modalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6">
+            <div className="mb-2 flex items-center gap-2">
+              <CheckCircle2 size={18} color="#047857" />
+              <div className="text-[16px] font-semibold">Approved skill v1 is now available to agents.</div>
+            </div>
+            <div className="text-[13px] text-[#46507A]">
+              <code>customer_ops.refunds.handle_refund_request@1</code> compiled to YAML. Retrieval enabled for approved version only.
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setModalOpen(false)} className="rounded-md border border-[#E7E2F5] bg-white px-3 py-1.5 text-[13px]">Close</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalOpen(false);
+                  props.setView("registry");
+                }}
+                className="rounded-md bg-[#000E38] px-3 py-1.5 text-[13px] text-white"
+              >
+                View in Skill Registry
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ActionButton(props: {
+  icon: React.ReactNode;
+  label: string;
+  tone: "neutral" | "danger";
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1.5 rounded-lg border bg-white px-3 py-2 text-[13px]"
+      style={{ borderColor: props.tone === "danger" ? "#FECACA" : "#E7E2F5", color: props.tone === "danger" ? "#9F1239" : "#000E38" }}
+    >
+      {props.icon}
+      {props.label}
+    </button>
+  );
+}
+
+function YamlPanel(): React.ReactElement {
+  return (
+    <div className="overflow-hidden rounded-lg border border-[#E7E2F5] bg-[#0B1230]">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
+        <div className="flex items-center gap-2 text-[12px] text-[#D8CAFD]">
+          <FileText size={12} /> customer_ops.refunds.handle_refund_request.yaml
+        </div>
+        <span className="text-[11px] text-gray-400">Editable · YAML</span>
+      </div>
+      <textarea className="skill-yaml min-h-[420px] w-full bg-transparent p-4 text-[12px] leading-6 text-gray-100 outline-none" value={refundYaml} readOnly />
+    </div>
+  );
+}
+
+function ProcedurePanel(): React.ReactElement {
+  const steps = [
+    ["1", "Confirm customer identity and account ownership.", "crm.read", "ev_refund_policy_doc_001"],
+    ["2", "Check account status, invoice history, refund amount, fraud flag, and contract type.", "billing.read", "ev_refund_policy_doc_001"],
+    ["3", "Apply decision rules.", "—", "ev_refund_policy_doc_002"],
+    ["4", "If approved, issue refund and send customer response using approved template.", "billing.refund.create", "ev_refund_policy_doc_003"],
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      {steps.map((step) => (
+        <div key={step[0]} className="flex items-start gap-3 rounded-lg border border-[#E7E2F5] p-3">
+          <div className="grid h-6 w-6 place-items-center rounded-full bg-[#F1ECFE] text-[12px] text-[#3D2E7C]">{step[0]}</div>
+          <div className="flex-1">
+            <div className="text-[13px]">{step[1]}</div>
+            <div className="mt-1.5 flex gap-2">
+              <Badge tone="lavender" dot={false}>tool: {step[2]}</Badge>
+              <Badge tone="muted" dot={false}>{step[3]}</Badge>
+            </div>
+          </div>
+        </div>
+      ))}
+      <div className="rounded-lg border border-[#E7E2F5] bg-[#F8F7FC] p-3">
+        <div className="mb-2 flex items-center gap-2">
+          <RiskBadge risk="high" />
+          <Badge tone="muted" dot={false}>if</Badge>
+          <span className="text-[13px]">refund_amount &gt; $1 OR account is enterprise</span>
+        </div>
+        <div className="flex items-start gap-2">
+          <Badge tone="lavender" dot={false}>then</Badge>
+          <span className="text-[13px]">Escalate to support_manager_queue before action.</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EvidencePanel(): React.ReactElement {
+  const items = [
+    ["ev_refund_policy_doc_001", "Notion", "Refund Policy", "current", "Small refunds may be handled by frontline support when no risk flag exists.", FileText],
+    ["ev_refund_policy_doc_002", "Notion", "Refund Policy · Manager approval", "current", "Refunds above $1 require manager approval. Enterprise refunds always require approval.", FileText],
+    ["ev_slack_refunds_014", "Slack #billing", "Old refund threshold note", "conflicting", "We've been bumping anything > $500 to managers.", MessageSquare],
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      {items.map((item) => {
+        const Icon = item[5] as typeof FileText;
+        return (
+          <div key={item[0] as string} className="flex gap-3 rounded-lg border border-[#E7E2F5] bg-white p-3">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[#F1ECFE] text-[#3D2E7C]">
+              <Icon size={14} />
+            </div>
+            <div className="flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] font-medium">{item[2] as string}</span>
+                <Badge tone={item[3] === "current" ? "success" : "danger"} dot={false}>{item[3] as string}</Badge>
+                <Badge tone="muted" dot={false}>{item[1] as string}</Badge>
+              </div>
+              <div className="mt-2 rounded-md border-l-2 border-[#D8CAFD] bg-[#F8F7FC] p-2 text-[12px]">“{item[4] as string}”</div>
+              <div className="mt-2 inline-flex items-center gap-1 text-[12px] text-[#3D2E7C]">Open source <ExternalLink size={11} /></div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function TestsPanel(): React.ReactElement {
+  return (
+    <div className="flex flex-col gap-2">
+      {[
+        "Small refund, standard account",
+        "Refund over threshold blocks without approval",
+        "Enterprise account always escalates",
+      ].map((name) => (
+        <div key={name} className="rounded-lg border border-[#E7E2F5] bg-white p-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={14} color="#047857" />
+            <span className="text-[13px]">{name}</span>
+            <Badge tone="success" dot={false}>Pass</Badge>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RegistryScreen(props: {
+  rows: RegistryRow[];
+  setView: (view: View) => void;
+  onSave: (id: string, values: EditingSkill, mode: "draft" | "commit") => void;
+}): React.ReactElement {
+  const [editing, setEditing] = useState<EditingSkill | null>(null);
+  return (
+    <section className="mx-auto max-w-[1280px] px-10 py-8">
+      <ScreenHeader
+        title="Skill Registry"
+        subtitle="Approved, versioned, immutable Skills Files. Drafts are not retrievable by agents."
+        action={
+          <div className="flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-3 py-2">
+            <Search size={14} color="#46507A" />
+            <input className="w-[240px] bg-transparent text-[13px] outline-none" placeholder="Search skills, IDs, owners…" />
+          </div>
+        }
+      />
+      <div className="overflow-hidden rounded-2xl border border-[#E7E2F5] bg-white">
+        <table className="w-full text-[13px]">
+          <thead className="bg-[#F8F7FC] text-left text-[12px] text-[#46507A]">
+            <tr>
+              <th className="border-b border-[#E7E2F5] px-4 py-3" />
+              <th className="border-b border-[#E7E2F5] px-4 py-3">Skill</th>
+              <th className="border-b border-[#E7E2F5] px-4 py-3">ID</th>
+              <th className="border-b border-[#E7E2F5] px-4 py-3">Domain</th>
+              <th className="border-b border-[#E7E2F5] px-4 py-3">Version</th>
+              <th className="border-b border-[#E7E2F5] px-4 py-3">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {props.rows.map((row) => (
+              <tr key={row.id} className="border-b border-[#F1ECFE]">
+                <td className="w-[60px] px-4 py-3">
+                  <button
+                    type="button"
+                    title="Edit skill"
+                    onClick={() =>
+                      setEditing({
+                        id: row.id,
+                        title: row.title,
+                        owner: row.owner,
+                        domain: row.domain,
+                        yaml: refundYaml,
+                      })
+                    }
+                    className="grid h-7 w-7 place-items-center rounded-md border border-[#E7E2F5] bg-white text-[#3D2E7C]"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                </td>
+                <td className="px-4 py-3 font-medium">{row.title}</td>
+                <td className="px-4 py-3 text-[11px] text-[#46507A]"><code>{row.id}</code></td>
+                <td className="px-4 py-3 text-[#46507A]">{row.domain}</td>
+                <td className="px-4 py-3">{row.version}</td>
+                <td className="px-4 py-3"><SkillStatusBadge status={row.status} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-6 grid grid-cols-3 gap-4">
+        <RegistryTile title="Compiled YAML" body="Approved skills compile to YAML. Draft and disabled skills are excluded from API surfaces." />
+        <RegistryTile title="Retrieval API" body="POST /api/v1/context/retrieve returns matching skill, citations, missing inputs, and deterministic action guidance." />
+        <RegistryTile title="Draft safety" body="Drafts are not retrievable by agents. Stale and disabled skills fail closed." />
+      </div>
+      {editing ? (
+        <EditSkillModal
+          editing={editing}
+          setEditing={setEditing}
+          onSave={(mode) => {
+            props.onSave(editing.id, editing, mode);
+            setEditing(null);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function RegistryTile(props: { title: string; body: string }): React.ReactElement {
+  return (
+    <div className="rounded-2xl border border-[#E7E2F5] bg-white p-5">
+      <div className="text-[14px] font-medium">{props.title}</div>
+      <div className="mt-1.5 text-[12px] text-[#46507A]">{props.body}</div>
+    </div>
+  );
+}
+
+function EditSkillModal(props: {
+  editing: EditingSkill;
+  setEditing: (editing: EditingSkill | null) => void;
+  onSave: (mode: "draft" | "commit") => void;
+}): React.ReactElement {
+  function updateField(key: keyof EditingSkill, value: string): void {
+    props.setEditing({
+      ...props.editing,
+      [key]: value,
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#000E38]/30">
+      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-[#E7E2F5] bg-white">
+        <div className="flex items-center justify-between border-b border-[#E7E2F5] px-6 py-4">
+          <div>
+            <div className="text-[16px] font-semibold">Edit skill</div>
+            <div className="text-[11px] text-[#46507A]"><code>{props.editing.id}</code></div>
+          </div>
+          <button type="button" aria-label="Close" onClick={() => props.setEditing(null)} className="grid h-8 w-8 place-items-center rounded-md text-[#46507A]">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="flex flex-col gap-4 overflow-auto px-6 py-5">
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Title" value={props.editing.title} onChange={(value) => updateField("title", value)} />
+            <Field label="Owner" value={props.editing.owner} onChange={(value) => updateField("owner", value)} />
+            <Field label="Domain" value={props.editing.domain} onChange={(value) => updateField("domain", value)} />
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] text-[#46507A]">Skill ID</span>
+              <input value={props.editing.id} disabled className="rounded-lg border border-[#E7E2F5] bg-[#F8F7FC] px-3 py-2 text-[13px] text-[#46507A]" />
+            </label>
+          </div>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[12px] text-[#46507A]">Skill file (YAML)</span>
+            <textarea
+              className="skill-yaml min-h-[220px] rounded-lg border border-[#E7E2F5] bg-[#0B1230] p-3 text-[12px] leading-6 text-gray-100 outline-none"
+              value={props.editing.yaml}
+              onChange={(event) => updateField("yaml", event.target.value)}
+            />
+          </label>
+          <div className="rounded-md bg-[#F1ECFE] p-3 text-[12px] text-[#3D2E7C]">
+            Save as Draft makes the skill not retrievable by agents. Save & Commit publishes a new approved version after validation.
+          </div>
+        </div>
+        <div className="flex items-center justify-between border-t border-[#E7E2F5] px-6 py-4">
+          <button type="button" onClick={() => props.setEditing(null)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#FECACA] bg-white px-4 py-2 text-[13px] text-[#9F1239]">
+            <X size={14} /> Discard
+          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => props.onSave("draft")} className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]">
+              <Save size={14} /> Save as Draft
+            </button>
+            <button type="button" onClick={() => props.onSave("commit")} className="inline-flex items-center gap-1.5 rounded-lg bg-[#000E38] px-4 py-2 text-[13px] text-white">
+              <GitCommit size={14} /> Save & Commit
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Field(props: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}): React.ReactElement {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-[12px] text-[#46507A]">{props.label}</span>
+      <input
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+        className="rounded-lg border border-[#E7E2F5] bg-white px-3 py-2 text-[13px] outline-none"
+      />
+    </label>
+  );
+}

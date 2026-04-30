@@ -1,18 +1,12 @@
 import pg from "pg";
+import { loadScriptEnv, scriptDatabaseUrl } from "./runtime-env";
 import { buildRefundSkill, compileSkillToYaml } from "@/lib/skills/schema";
 
 const { Client } = pg;
 
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`${name} is required to seed SkillLayer.`);
-  }
-  return value;
-}
-
 async function main(): Promise<void> {
-  const databaseUrl = requiredEnv("DATABASE_URL");
+  const env = await loadScriptEnv(process.cwd(), process.env);
+  const databaseUrl = scriptDatabaseUrl(env);
   const client = new Client({ connectionString: databaseUrl });
   const skill = buildRefundSkill("approved", "1.0.0");
   const yaml = compileSkillToYaml(skill);

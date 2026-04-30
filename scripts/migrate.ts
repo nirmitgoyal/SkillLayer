@@ -1,19 +1,13 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
+import { loadScriptEnv, scriptDatabaseUrl } from "./runtime-env";
 
 const { Client } = pg;
 
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`${name} is required to run migrations.`);
-  }
-  return value;
-}
-
 async function main(): Promise<void> {
-  const databaseUrl = requiredEnv("DATABASE_URL");
+  const env = await loadScriptEnv(process.cwd(), process.env);
+  const databaseUrl = scriptDatabaseUrl(env);
   const migrationsDir = path.join(process.cwd(), "migrations");
   const files = (await readdir(migrationsDir)).filter((file) => file.endsWith(".sql")).sort();
   const client = new Client({ connectionString: databaseUrl });

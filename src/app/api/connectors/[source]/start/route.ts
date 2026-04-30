@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildConnectorAuthStartUrl } from "@/lib/connectors/auth-service";
-import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
+import { loadConnectorAuthRuntimeConfig } from "@/lib/runtime/config";
 import { assertSupportedSource } from "@/lib/runtime/demo-state";
 import { errorToResponse } from "@/lib/runtime/http";
 
@@ -12,7 +12,7 @@ interface RouteContext {
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
   try {
-    const config = loadOperationalRuntimeConfig(process.env);
+    const config = loadConnectorAuthRuntimeConfig(process.env);
     return await handleConnectorStartPOST(request, context, {
       authServiceUrl: config.authServiceUrl,
     });

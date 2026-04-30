@@ -23,7 +23,7 @@ describe("connector auth service client", () => {
 
     expect(url.toString()).toContain("/slack/oauth/start");
     expect(url.searchParams.get("state")).toBe("state_123");
-    expect(url.searchParams.has("required_scopes")).toBe(false);
+    expect(url.searchParams.get("required_scopes")).toBeNull();
   });
 
   it("rejects unsupported connector sources explicitly", () => {

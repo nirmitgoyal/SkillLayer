@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { GET as reviewsGET } from "@/app/api/reviews/route";
 import { POST as resolveConflictPOST } from "@/app/api/reviews/refund/resolve-conflict/route";
 import { POST as approvePOST } from "@/app/api/reviews/refund/approve/route";
-import { handleConnectorStartPOST } from "@/app/api/connectors/[source]/start/route";
+import {
+  POST as connectorStartPOST,
+  handleConnectorStartPOST,
+} from "@/app/api/connectors/[source]/start/route";
 import { handleConnectorClaimPOST } from "@/app/api/connectors/[source]/claim/route";
 import { handleConnectorRefreshPOST } from "@/app/api/connectors/[source]/refresh/route";
-import { handleSourcesGET } from "@/app/api/sources/route";
+import { GET as sourcesGET, handleSourcesGET } from "@/app/api/sources/route";
 import { GET as skillsGET } from "@/app/api/skills/route";
 import { POST as saveDraftPOST } from "@/app/api/skills/[skillId]/save-draft/route";
 import { POST as commitPOST } from "@/app/api/skills/[skillId]/commit/route";
@@ -24,6 +27,43 @@ function jsonRequest(path: string, body: Record<string, unknown>): Request {
 }
 
 const encryptionKey = Buffer.alloc(32, 8).toString("base64");
+
+const connectorStartEnvNames = [
+  "CONNECTOR_AUTH_BASE_URL",
+  "CONNECTOR_AUTH_SERVICE_URL",
+  "DATABASE_URL",
+  "SKILLLAYER_WORKSPACE_ID",
+  "SLACK_AUTH_SERVICE_URL",
+  "SLACK_SYNC_PAGE_SIZE",
+  "SLACK_SYNC_RETRY_COUNT",
+  "TOKEN_ENCRYPTION_KEY_BASE64",
+] as const;
+
+type ConnectorStartEnvName = (typeof connectorStartEnvNames)[number];
+
+function captureEnv(names: readonly ConnectorStartEnvName[]): Record<ConnectorStartEnvName, string | undefined> {
+  const snapshot: Partial<Record<ConnectorStartEnvName, string | undefined>> = {};
+  for (const name of names) {
+    snapshot[name] = process.env[name];
+  }
+  return snapshot as Record<ConnectorStartEnvName, string | undefined>;
+}
+
+function clearEnv(names: readonly ConnectorStartEnvName[]): void {
+  for (const name of names) {
+    delete process.env[name];
+  }
+}
+
+function restoreEnv(snapshot: Record<ConnectorStartEnvName, string | undefined>): void {
+  for (const [name, value] of Object.entries(snapshot)) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+}
 
 describe("MVP route surface", () => {
   beforeEach(() => {
@@ -74,7 +114,7 @@ describe("MVP route surface", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.authorizationUrl).toContain("https://auth.tracesearch.tech/slack/oauth/start");
-    expect(body.authorizationUrl).not.toContain("required_scopes");
+    expect(body.authorizationUrl).not.toContain("required_scopes=");
     expect(body.authorizationUrl).not.toContain("caller_controlled_state");
     expect(body.authorizationUrl).not.toContain("caller_controlled_session");
     expect(body.source).toBe("slack");
@@ -83,6 +123,26 @@ describe("MVP route surface", () => {
     expect(body.state).not.toBe("state_slack_demo");
     expect(body.state).not.toBe("caller_controlled_state");
     expect(body.sessionId).not.toBe("caller_controlled_session");
+  });
+
+  it("starts hosted OAuth without operational persistence env", async () => {
+    const envSnapshot = captureEnv(connectorStartEnvNames);
+    clearEnv(connectorStartEnvNames);
+    try {
+      const response = await connectorStartPOST(
+        jsonRequest("/api/connectors/slack/start", {}),
+        { params: Promise.resolve({ source: "slack" }) },
+      );
+
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.authorizationUrl).toContain("https://auth.tracesearch.tech/slack/oauth/start");
+      expect(body.authorizationUrl).not.toContain("required_scopes=");
+      expect(body.state).toMatch(/^state_slack_/);
+      expect(body.sessionId).toMatch(/^session_slack_/);
+    } finally {
+      restoreEnv(envSnapshot);
+    }
   });
 
   it("returns 202 while hosted OAuth claims are pending", async () => {
@@ -167,6 +227,25 @@ describe("MVP route surface", () => {
       displayName: "Slack",
       status: "connected",
     });
+  });
+
+  it("returns a runtime configuration error when operational source env is not configured", async () => {
+    const envSnapshot = captureEnv(connectorStartEnvNames);
+    clearEnv(connectorStartEnvNames);
+    try {
+      const response = await sourcesGET();
+
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        error: {
+          code: "runtime_configuration_error",
+          context: { name: "TOKEN_ENCRYPTION_KEY_BASE64" },
+          message: "Required runtime environment variable is missing: TOKEN_ENCRYPTION_KEY_BASE64",
+        },
+      });
+    } finally {
+      restoreEnv(envSnapshot);
+    }
   });
 
   it("runs a real Slack sync lifecycle through injected dependencies", async () => {

@@ -4,8 +4,10 @@ import type {
   EvidenceChunkRecord,
   SkillStatus,
   SkillVersionRecord,
+  SourceObjectRecord,
   SourceRecord,
   SourceType,
+  SyncJobRecord,
 } from "@/lib/domain/types";
 import type { SkillLayerRepository } from "@/lib/storage/repository";
 
@@ -129,13 +131,24 @@ function createSkillVersions(): SkillVersionRecord[] {
 
 export function createDemoRepository(): SkillLayerRepository {
   const sources = createSources();
+  const sourceObjects: SourceObjectRecord[] = [];
   const evidence = createEvidence();
   const skillVersions = createSkillVersions();
   const connectorAccounts = new Map<SourceType, ConnectorAccountRecord>();
+  const syncJobs: SyncJobRecord[] = [];
 
   return {
     async listSources(): Promise<SourceRecord[]> {
       return structuredClone(sources);
+    },
+    async saveSourceRecord(source: SourceRecord): Promise<SourceRecord> {
+      const index = sources.findIndex((item) => item.id === source.id);
+      if (index === -1) {
+        sources.push(structuredClone(source));
+      } else {
+        sources[index] = structuredClone(source);
+      }
+      return structuredClone(source);
     },
     async saveConnectorAccount(account: ConnectorAccountRecord): Promise<ConnectorAccountRecord> {
       connectorAccounts.set(account.source, structuredClone(account));
@@ -144,6 +157,36 @@ export function createDemoRepository(): SkillLayerRepository {
     async getConnectorAccount(source: SourceType): Promise<ConnectorAccountRecord | null> {
       const account = connectorAccounts.get(source);
       return account ? structuredClone(account) : null;
+    },
+    async saveSourceObject(sourceObject: SourceObjectRecord): Promise<SourceObjectRecord> {
+      const index = sourceObjects.findIndex((item) => item.id === sourceObject.id);
+      if (index === -1) {
+        sourceObjects.push(structuredClone(sourceObject));
+      } else {
+        sourceObjects[index] = structuredClone(sourceObject);
+      }
+      return structuredClone(sourceObject);
+    },
+    async saveEvidenceChunk(evidenceChunk: EvidenceChunkRecord): Promise<EvidenceChunkRecord> {
+      const index = evidence.findIndex((item) => item.id === evidenceChunk.id);
+      if (index === -1) {
+        evidence.push(structuredClone(evidenceChunk));
+      } else {
+        evidence[index] = structuredClone(evidenceChunk);
+      }
+      return structuredClone(evidenceChunk);
+    },
+    async saveSyncJob(job: SyncJobRecord): Promise<SyncJobRecord> {
+      const index = syncJobs.findIndex((item) => item.id === job.id);
+      if (index === -1) {
+        syncJobs.push(structuredClone(job));
+      } else {
+        syncJobs[index] = structuredClone(job);
+      }
+      return structuredClone(job);
+    },
+    async countSourceObjects(sourceId: string): Promise<number> {
+      return sourceObjects.filter((item) => item.sourceId === sourceId).length;
     },
     async listSkillVersions(): Promise<SkillVersionRecord[]> {
       return structuredClone(skillVersions);

@@ -1,5 +1,9 @@
-import { refreshConnectorAccount } from "@/lib/connectors/oauth";
-import { assertSupportedSource, getDemoRepository } from "@/lib/runtime/demo-state";
+import { refreshStoredConnectorAccount } from "@/lib/connectors/auth-service";
+import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
+import { assertSupportedSource } from "@/lib/runtime/demo-state";
+import { errorToResponse } from "@/lib/runtime/http";
+import { createOperationalRepository } from "@/lib/runtime/repository";
+import type { SkillLayerRepository } from "@/lib/storage/repository";
 
 interface RouteContext {
   params: Promise<{
@@ -7,21 +11,41 @@ interface RouteContext {
   }>;
 }
 
-const DEMO_ENCRYPTION_KEY = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+interface ConnectorRefreshHandlerArgs {
+  authServiceUrl: string;
+  encryptionKeyBase64: string;
+  fetcher: Fetcher;
+  repository: SkillLayerRepository;
+}
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
+  try {
+    const config = loadOperationalRuntimeConfig(process.env);
+    return await handleConnectorRefreshPOST(request, context, {
+      authServiceUrl: config.authServiceUrl,
+      encryptionKeyBase64: config.encryptionKeyBase64,
+      fetcher: fetch,
+      repository: createOperationalRepository(config),
+    });
+  } catch (error) {
+    return errorToResponse(error);
+  }
+}
+
+export async function handleConnectorRefreshPOST(
+  _request: Request,
+  context: RouteContext,
+  args: ConnectorRefreshHandlerArgs,
+): Promise<Response> {
   const params = await context.params;
   const source = assertSupportedSource(params.source);
-  const body = (await request.json()) as { refreshToken?: string };
-  if (!body.refreshToken) {
-    return Response.json({ error: "refreshToken is required" }, { status: 400 });
-  }
-  const account = await refreshConnectorAccount(getDemoRepository(), {
-    authBaseUrl: process.env.CONNECTOR_AUTH_BASE_URL ?? "https://auth.tracesearch.tech",
+  const account = await refreshStoredConnectorAccount(args.repository, {
+    authServiceUrl: args.authServiceUrl,
     source,
-    refreshToken: body.refreshToken,
-    encryptionKeyBase64: process.env.TOKEN_ENCRYPTION_KEY_BASE64 ?? DEMO_ENCRYPTION_KEY,
-    fetcher: fetch,
+    encryptionKeyBase64: args.encryptionKeyBase64,
+    fetcher: args.fetcher,
   });
   return Response.json({ account });
 }

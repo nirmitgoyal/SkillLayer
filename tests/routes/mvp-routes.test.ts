@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { GET as reviewsGET } from "@/app/api/reviews/route";
 import { POST as resolveConflictPOST } from "@/app/api/reviews/refund/resolve-conflict/route";
 import { POST as approvePOST } from "@/app/api/reviews/refund/approve/route";
-import { POST as connectorStartPOST } from "@/app/api/connectors/[source]/start/route";
-import { POST as connectorClaimPOST } from "@/app/api/connectors/[source]/claim/route";
-import { POST as connectorRefreshPOST } from "@/app/api/connectors/[source]/refresh/route";
+import { handleConnectorStartPOST } from "@/app/api/connectors/[source]/start/route";
+import { handleConnectorClaimPOST } from "@/app/api/connectors/[source]/claim/route";
+import { handleConnectorRefreshPOST } from "@/app/api/connectors/[source]/refresh/route";
+import { handleSourcesGET } from "@/app/api/sources/route";
 import { GET as skillsGET } from "@/app/api/skills/route";
 import { POST as saveDraftPOST } from "@/app/api/skills/[skillId]/save-draft/route";
 import { POST as commitPOST } from "@/app/api/skills/[skillId]/commit/route";
-import { POST as syncPOST } from "@/app/api/sync/run/route";
+import { handleSyncPOST } from "@/app/api/sync/run/route";
 import { resetDemoRuntime } from "@/lib/runtime/demo-state";
+import { encryptConnectorToken } from "@/lib/connectors/tokens";
+import { createDemoRepository } from "@/lib/storage/demo-repository";
+import type { ConnectorAccountRecord } from "@/lib/domain/types";
 
 function jsonRequest(path: string, body: Record<string, unknown>): Request {
   return new Request(`http://localhost${path}`, {
@@ -18,6 +22,8 @@ function jsonRequest(path: string, body: Record<string, unknown>): Request {
     body: JSON.stringify(body),
   });
 }
+
+const encryptionKey = Buffer.alloc(32, 8).toString("base64");
 
 describe("MVP route surface", () => {
   beforeEach(() => {
@@ -56,72 +62,159 @@ describe("MVP route surface", () => {
   });
 
   it("builds connector start URLs through the hosted OAuth adapter", async () => {
-    const response = await connectorStartPOST(
-      jsonRequest("/api/connectors/slack/start", {}),
+    const response = await handleConnectorStartPOST(
+      jsonRequest("/api/connectors/slack/start", {
+        state: "caller_controlled_state",
+        sessionId: "caller_controlled_session",
+      }),
       { params: Promise.resolve({ source: "slack" }) },
+      { authServiceUrl: "https://auth.tracesearch.tech" },
     );
 
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.authorizationUrl).toContain("https://auth.tracesearch.tech/slack/oauth/start");
+    expect(body.authorizationUrl).not.toContain("required_scopes");
+    expect(body.authorizationUrl).not.toContain("caller_controlled_state");
+    expect(body.authorizationUrl).not.toContain("caller_controlled_session");
     expect(body.source).toBe("slack");
+    expect(body.state).toMatch(/^state_slack_/);
+    expect(body.sessionId).toMatch(/^session_slack_/);
+    expect(body.state).not.toBe("state_slack_demo");
+    expect(body.state).not.toBe("caller_controlled_state");
+    expect(body.sessionId).not.toBe("caller_controlled_session");
   });
 
-  it("claims and refreshes connector accounts through hosted OAuth", async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        Response.json({
-          ready: true,
-          accessToken: "access-token",
-          refreshToken: "refresh-token",
-          expiresAt: 1_800_000_000_000,
-          teamId: "T123",
-          teamName: "Support",
-          userId: "U123",
-          scope: ["channels:history"],
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          accessToken: "new-access-token",
-          refreshToken: "new-refresh-token",
-          expiresAt: 1_800_000_100_000,
-          scope: ["channels:history"],
-        }),
-      );
-
-    const claimResponse = await connectorClaimPOST(
+  it("returns 202 while hosted OAuth claims are pending", async () => {
+    const repository = createDemoRepository();
+    const response = await handleConnectorClaimPOST(
       jsonRequest("/api/connectors/slack/claim", {
         state: "state_123",
         sessionId: "session_123",
       }),
       { params: Promise.resolve({ source: "slack" }) },
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () => Response.json({ ready: false }),
+        repository,
+        workspaceId: "ws_demo",
+      },
+    );
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ ready: false, source: "slack" });
+  });
+
+  it("claims and refreshes connector accounts through hosted OAuth", async () => {
+    const repository = createDemoRepository();
+    const claimResponse = await handleConnectorClaimPOST(
+      jsonRequest("/api/connectors/slack/claim", {
+        state: "state_123",
+        sessionId: "session_123",
+      }),
+      { params: Promise.resolve({ source: "slack" }) },
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () =>
+          Response.json({
+            ready: true,
+            accessToken: "access-token",
+            refreshToken: "refresh-token",
+            expiresAt: 1_800_000_000_000,
+            teamId: "T123",
+            teamName: "Support",
+            userId: "U123",
+            scope: ["channels:history"],
+          }),
+        repository,
+        workspaceId: "ws_demo",
+      },
     );
     expect(claimResponse.status).toBe(200);
     expect((await claimResponse.json()).account.externalAccountName).toBe("Support");
 
-    const refreshResponse = await connectorRefreshPOST(
-      jsonRequest("/api/connectors/slack/refresh", {
-        refreshToken: "refresh-token",
-      }),
+    const refreshResponse = await handleConnectorRefreshPOST(
+      jsonRequest("/api/connectors/slack/refresh", {}),
       { params: Promise.resolve({ source: "slack" }) },
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () =>
+          Response.json({
+            accessToken: "new-access-token",
+            refreshToken: "new-refresh-token",
+            expiresAt: 1_800_000_100_000,
+            scope: ["channels:history"],
+          }),
+        repository,
+      },
     );
     expect(refreshResponse.status).toBe(200);
     expect((await refreshResponse.json()).account.expiresAt).toBe(
       "2027-01-15T08:01:40.000Z",
     );
-
-    fetchMock.mockRestore();
   });
 
-  it("runs a visible incremental sync lifecycle", async () => {
-    const response = await syncPOST(jsonRequest("/api/sync/run", {}));
+  it("lists persisted sources from the route repository", async () => {
+    const repository = createDemoRepository();
+    const response = await handleSourcesGET({ repository });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.sources.find((source: { type: string }) => source.type === "slack")).toMatchObject({
+      displayName: "Slack",
+      status: "connected",
+    });
+  });
+
+  it("runs a real Slack sync lifecycle through injected dependencies", async () => {
+    const repository = createDemoRepository();
+    const account: ConnectorAccountRecord = {
+      id: "conn_slack_T123",
+      source: "slack",
+      externalAccountId: "T123",
+      externalAccountName: "Support",
+      encryptedAccessToken: encryptConnectorToken("access-token", encryptionKey),
+      encryptedRefreshToken: encryptConnectorToken("refresh-token", encryptionKey),
+      scopes: ["channels:read", "channels:history"],
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      createdAt: "2026-04-29T00:00:00.000Z",
+      updatedAt: "2026-04-29T00:00:00.000Z",
+    };
+    await repository.saveConnectorAccount(account);
+
+    const response = await handleSyncPOST(jsonRequest("/api/sync/run", {}), {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      encryptionKeyBase64: encryptionKey,
+      fetcher: async (input: RequestInfo | URL) => {
+        const url = input.toString();
+        if (url.includes("conversations.list")) {
+          return Response.json({
+            ok: true,
+            channels: [{ id: "C123", name: "support", is_channel: true }],
+            response_metadata: { next_cursor: "" },
+          });
+        }
+        return Response.json({
+          ok: true,
+          messages: [{ type: "message", ts: "1714370400.000000", text: "Refund note.", user: "U123" }],
+          response_metadata: { next_cursor: "" },
+        });
+      },
+      now: () => new Date("2026-04-30T14:09:04.000Z"),
+      pageSize: 100,
+      repository,
+      retryCount: 0,
+      sleep: async () => undefined,
+      workspaceId: "ws_demo",
+    });
 
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.job.status).toBe("completed");
-    expect(body.job.objectsIndexed).toBe(12);
+    expect(body.job.objectsIndexed).toBe(1);
   });
 
   it("saves draft skills as non-retrievable and commits approved versions", async () => {

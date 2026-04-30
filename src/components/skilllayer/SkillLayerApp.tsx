@@ -24,7 +24,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type View = "home" | "sources" | "review-queue" | "review" | "registry";
 
@@ -48,6 +48,33 @@ interface EditingSkill {
   owner: string;
   domain: string;
   yaml: string;
+}
+
+interface SourceSummary {
+  id: string;
+  type: "slack" | "notion" | "gmail" | "linear";
+  displayName: string;
+  status: "connected" | "syncing" | "paused" | "error";
+  scope: string[];
+  objectCount: number;
+  permissionsMode: "source_acl";
+  lastSyncAt: string | null;
+  rateLimitedUntil: string | null;
+}
+
+interface SyncJobSummary {
+  id: string;
+  sourceId: string | null;
+  status: "started" | "completed" | "paused" | "error";
+  startedAt: string;
+  completedAt: string | null;
+  objectsIndexed: number;
+  message: string;
+}
+
+interface PendingSlackAuth {
+  state: string;
+  sessionId: string;
 }
 
 const toneClasses: Record<Tone, string> = {
@@ -126,28 +153,182 @@ const initialRegistryRows: RegistryRow[] = [
   },
 ];
 
+async function responseErrorMessage(response: Response): Promise<string> {
+  const body = await response.text();
+  if (body.length === 0) {
+    return `Request failed with status ${response.status}`;
+  }
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } };
+    return parsed.error?.message ?? body;
+  } catch {
+    return body;
+  }
+}
+
+async function fetchSourceSummaries(): Promise<SourceSummary[]> {
+  const response = await fetch("/api/sources");
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response));
+  }
+  const body = (await response.json()) as { sources: SourceSummary[] };
+  return body.sources;
+}
+
+function formatDateTime(value: string | null): string {
+  if (!value) {
+    return "Never";
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function latestSyncLabel(sources: SourceSummary[]): string {
+  const latestTimestamp = sources
+    .map((source) => source.lastSyncAt)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => new Date(right).getTime() - new Date(left).getTime())[0];
+  return latestTimestamp ? formatDateTime(latestTimestamp) : "Never";
+}
+
 export function SkillLayerApp(): React.ReactElement {
   const [view, setView] = useState<View>("home");
   const [syncing, setSyncing] = useState(false);
-  const [lastSync, setLastSync] = useState("Apr 29, 2026, 09:42");
+  const [lastSync, setLastSync] = useState("Never");
   const [toast, setToast] = useState<string | null>(null);
   const [conflictResolved, setConflictResolved] = useState(false);
   const [approved, setApproved] = useState(false);
   const [registryRows, setRegistryRows] = useState<RegistryRow[]>(initialRegistryRows);
+  const [sources, setSources] = useState<SourceSummary[]>([]);
+  const [sourcesLoading, setSourcesLoading] = useState(true);
+  const [sourcesError, setSourcesError] = useState<string | null>(null);
+  const [pendingSlackAuth, setPendingSlackAuth] = useState<PendingSlackAuth | null>(null);
 
   function showToast(message: string): void {
     setToast(message);
     window.setTimeout(() => setToast(null), 3_000);
   }
 
-  function runSync(): void {
+  async function loadSources(): Promise<void> {
+    setSourcesLoading(true);
+    setSourcesError(null);
+    try {
+      const nextSources = await fetchSourceSummaries();
+      setSources(nextSources);
+      setLastSync(latestSyncLabel(nextSources));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load sources";
+      setSourcesError(message);
+    } finally {
+      setSourcesLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    void fetchSourceSummaries()
+      .then((nextSources) => {
+        if (!active) {
+          return;
+        }
+        setSources(nextSources);
+        setSourcesError(null);
+        setLastSync(latestSyncLabel(nextSources));
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        setSourcesError(error instanceof Error ? error.message : "Failed to load sources");
+      })
+      .finally(() => {
+        if (active) {
+          setSourcesLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function connectSlack(): Promise<void> {
+    try {
+      const response = await fetch("/api/connectors/slack/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!response.ok) {
+        throw new Error(await responseErrorMessage(response));
+      }
+      const body = (await response.json()) as {
+        authorizationUrl: string;
+        state: string;
+        sessionId: string;
+      };
+      setPendingSlackAuth({
+        state: body.state,
+        sessionId: body.sessionId,
+      });
+      window.open(body.authorizationUrl, "_blank", "noopener,noreferrer");
+      showToast("Slack OAuth started · finish install in the opened tab");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Slack OAuth start failed");
+    }
+  }
+
+  async function claimSlack(): Promise<void> {
+    if (!pendingSlackAuth) {
+      showToast("No Slack OAuth session is pending");
+      return;
+    }
+    try {
+      const response = await fetch("/api/connectors/slack/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(pendingSlackAuth),
+      });
+      if (response.status === 202) {
+        showToast("Slack OAuth is not ready yet");
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(await responseErrorMessage(response));
+      }
+      setPendingSlackAuth(null);
+      await loadSources();
+      showToast("Slack connected");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Slack OAuth claim failed");
+    }
+  }
+
+  async function runSync(): Promise<void> {
     setSyncing(true);
     showToast("Incremental sync started · honoring source ACLs");
-    window.setTimeout(() => {
+    try {
+      const response = await fetch("/api/sync/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: "slack" }),
+      });
+      if (!response.ok) {
+        throw new Error(await responseErrorMessage(response));
+      }
+      const body = (await response.json()) as { job: SyncJobSummary };
+      await loadSources();
+      setLastSync(formatDateTime(body.job.completedAt ?? body.job.startedAt));
+      showToast(`Sync complete — ${body.job.objectsIndexed} messages indexed`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Slack sync failed");
+    } finally {
       setSyncing(false);
-      setLastSync("Apr 29, 2026, 09:48");
-      showToast("Sync complete — 12 new objects indexed");
-    }, 700);
+    }
   }
 
   function approveRefundSkill(): void {
@@ -195,7 +376,18 @@ export function SkillLayerApp(): React.ReactElement {
       <Shell view={view} setView={setView} lastSync={lastSync} />
       <main className="flex-1 overflow-auto">
         {view === "home" && <HomeScreen setView={setView} onSync={runSync} />}
-        {view === "sources" && <SourcesScreen syncing={syncing} onSync={runSync} />}
+        {view === "sources" && (
+          <SourcesScreen
+            error={sourcesError}
+            loading={sourcesLoading}
+            onClaimSlack={claimSlack}
+            onConnectSlack={connectSlack}
+            onSync={runSync}
+            pendingSlackAuth={pendingSlackAuth}
+            sources={sources}
+            syncing={syncing}
+          />
+        )}
         {view === "review-queue" && <ReviewQueueScreen setView={setView} />}
         {view === "review" && (
           <SkillReviewScreen
@@ -439,69 +631,149 @@ function RiskCard(props: {
   );
 }
 
-function SourcesScreen(props: { syncing: boolean; onSync: () => void }): React.ReactElement {
-  const sources = [
-    ["Slack", "#support, #billing, #customer-escalations", "312 messages", "#4A154B", "S"],
-    ["Notion", "Policies, Runbooks, Support Templates", "18 docs", "#000000", "N"],
-    ["Gmail", "support@, billing@, escalation threads", "247 conversations", "#EA4335", "G"],
-    ["Linear", "Support bugs, product handoffs, escalations", "126 tickets", "#5E6AD2", "L"],
-  ];
+function sourceColor(source: SourceSummary): string {
+  const colors: Record<SourceSummary["type"], string> = {
+    slack: "#4A154B",
+    notion: "#000000",
+    gmail: "#EA4335",
+    linear: "#5E6AD2",
+  };
+  return colors[source.type];
+}
+
+function sourceStatusTone(status: SourceSummary["status"]): Tone {
+  const tones: Record<SourceSummary["status"], Tone> = {
+    connected: "success",
+    syncing: "info",
+    paused: "warning",
+    error: "danger",
+  };
+  return tones[status];
+}
+
+function sourceObjectLabel(source: SourceSummary): string {
+  if (source.type === "slack") {
+    return `${source.objectCount} messages`;
+  }
+  if (source.type === "notion") {
+    return `${source.objectCount} docs`;
+  }
+  if (source.type === "gmail") {
+    return `${source.objectCount} conversations`;
+  }
+  return `${source.objectCount} tickets`;
+}
+
+function SourcesScreen(props: {
+  error: string | null;
+  loading: boolean;
+  onClaimSlack: () => void;
+  onConnectSlack: () => void;
+  onSync: () => void;
+  pendingSlackAuth: PendingSlackAuth | null;
+  sources: SourceSummary[];
+  syncing: boolean;
+}): React.ReactElement {
+  const rateLimitedSource = props.sources.find((source) => source.rateLimitedUntil);
   return (
     <section className="mx-auto max-w-[1200px] px-10 py-8">
       <ScreenHeader
         title="Sources & Ingestion"
         subtitle="Connected sources preserve scopes, source_acl, object counts, redaction, and sync state."
         action={
-          <button
-            type="button"
-            onClick={props.onSync}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
-          >
-            <RefreshCw size={14} className={props.syncing ? "animate-spin" : ""} />
-            {props.syncing ? "Syncing…" : "Run incremental sync"}
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={props.onConnectSlack}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
+            >
+              <ExternalLink size={14} />
+              Connect Slack
+            </button>
+            {props.pendingSlackAuth ? (
+              <button
+                type="button"
+                onClick={props.onClaimSlack}
+                className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
+              >
+                <CheckCircle2 size={14} />
+                Check Slack
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={props.onSync}
+              disabled={props.syncing}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px] disabled:opacity-60"
+            >
+              <RefreshCw size={14} className={props.syncing ? "animate-spin" : ""} />
+              {props.syncing ? "Syncing…" : "Run incremental sync"}
+            </button>
+          </div>
         }
       />
+      {props.error ? (
+        <div className="mb-4 flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4">
+          <XCircle size={16} color="#BE123C" />
+          <div className="text-[13px] text-rose-700">{props.error}</div>
+        </div>
+      ) : null}
+      {props.loading ? (
+        <div className="mb-4 rounded-lg border border-[#E7E2F5] bg-white p-4 text-[13px] text-[#46507A]">
+          Loading sources…
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-4">
-        {sources.map((source) => (
-          <div key={source[0]} className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
+        {props.sources.map((source) => (
+          <div key={source.id} className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="grid h-9 w-9 place-items-center rounded-lg text-[14px] text-white" style={{ background: source[3] }}>
-                  {source[4]}
+                <div className="grid h-9 w-9 place-items-center rounded-lg text-[14px] text-white" style={{ background: sourceColor(source) }}>
+                  {source.displayName.slice(0, 1)}
                 </div>
-                <div className="font-medium">{source[0]}</div>
+                <div className="font-medium">{source.displayName}</div>
               </div>
-              <Badge tone={props.syncing ? "info" : "success"} dot>{props.syncing ? "Syncing" : "Connected"}</Badge>
+              <Badge tone={sourceStatusTone(source.status)} dot>{source.status}</Badge>
             </div>
-            <Row label="Scope" value={source[1]} />
-            <Row label="Objects indexed" value={source[2]} />
+            <Row label="Scope" value={source.scope.join(", ")} />
+            <Row label="Objects indexed" value={sourceObjectLabel(source)} />
             <div className="flex flex-wrap gap-2">
               <Badge tone="lavender" dot={false}>ACL captured</Badge>
-              <Badge tone="muted" dot={false}>source_acl</Badge>
-              <Badge tone="muted" dot={false}>Redacted PII</Badge>
+              <Badge tone="muted" dot={false}>{source.permissionsMode}</Badge>
             </div>
-            <div className="border-t border-[#E7E2F5] pt-2 text-[12px] text-[#46507A]">Last sync: Apr 29, 2026, 09:42</div>
+            <div className="border-t border-[#E7E2F5] pt-2 text-[12px] text-[#46507A]">Last sync: {formatDateTime(source.lastSyncAt)}</div>
           </div>
         ))}
-        <div className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
-          <div className="flex items-center justify-between">
+        {props.sources.length === 0 && !props.loading ? (
+          <div className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
             <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#0F9D58] text-[14px] text-white">S</div>
-              <div className="font-medium">Google Sheets</div>
+              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#4A154B] text-[14px] text-white">S</div>
+              <div className="font-medium">Slack</div>
             </div>
-            <Badge tone="muted" dot>Optional · Not connected</Badge>
+            <Row label="Scope" value="Not connected" />
+            <Row label="Objects indexed" value="0 messages" />
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="muted" dot={false}>source_acl</Badge>
+            </div>
+            <div className="border-t border-[#E7E2F5] pt-2 text-[12px] text-[#46507A]">Last sync: Never</div>
           </div>
-          <p className="text-[13px] text-[#46507A]">Not part of the public source enum for this cut.</p>
-        </div>
+        ) : null}
       </div>
-      <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
-        <AlertTriangle size={18} color="#92400E" />
-        <div>
-          <div className="text-[13px] text-[#92400E]">Sync paused — Slack rate limits reached for #customer-escalations.</div>
-          <div className="mt-0.5 text-[12px] text-[#46507A]">Resumes automatically in 4 minutes. Indexed evidence remains queryable.</div>
+      {rateLimitedSource ? (
+        <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
+          <AlertTriangle size={18} color="#92400E" />
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[13px] text-[#92400E]">
+                Sync paused — {rateLimitedSource.displayName} rate limit reached.
+              </div>
+              <div className="mt-0.5 text-[12px] text-[#46507A]">
+                Resumes after {formatDateTime(rateLimitedSource.rateLimitedUntil)}.
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      ) : null}
     </section>
   );
 }

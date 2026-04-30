@@ -4,8 +4,10 @@ import type {
   EvidenceChunkRecord,
   SkillStatus,
   SkillVersionRecord,
+  SourceObjectRecord,
   SourceRecord,
   SourceType,
+  SyncJobRecord,
 } from "@/lib/domain/types";
 import type { SkillLayerRepository } from "@/lib/storage/repository";
 
@@ -45,6 +47,23 @@ function accountRowToRecord(row: Record<string, unknown>): ConnectorAccountRecor
   };
 }
 
+function sourceObjectRowToRecord(row: Record<string, unknown>): SourceObjectRecord {
+  return {
+    id: String(row.id),
+    sourceId: String(row.source_id),
+    externalId: String(row.external_id),
+    type: row.type as SourceObjectRecord["type"],
+    url: String(row.url),
+    title: String(row.title),
+    author: String(row.author),
+    createdAt: new Date(String(row.created_at)).toISOString(),
+    updatedAt: new Date(String(row.updated_at)).toISOString(),
+    acl: row.acl as string[],
+    contentHash: String(row.content_hash),
+    rawSnapshotUri: row.raw_snapshot_uri ? String(row.raw_snapshot_uri) : null,
+  };
+}
+
 function evidenceRowToRecord(row: Record<string, unknown>): EvidenceChunkRecord {
   return {
     id: String(row.id),
@@ -57,6 +76,18 @@ function evidenceRowToRecord(row: Record<string, unknown>): EvidenceChunkRecord 
     capturedAt: new Date(String(row.captured_at)).toISOString(),
     acl: row.acl as string[],
     status: row.status as EvidenceChunkRecord["status"],
+  };
+}
+
+function syncJobRowToRecord(row: Record<string, unknown>): SyncJobRecord {
+  return {
+    id: String(row.id),
+    sourceId: row.source_id ? String(row.source_id) : null,
+    status: row.status as SyncJobRecord["status"],
+    startedAt: new Date(String(row.started_at)).toISOString(),
+    completedAt: row.completed_at ? new Date(String(row.completed_at)).toISOString() : null,
+    objectsIndexed: Number(row.objects_indexed),
+    message: String(row.message),
   };
 }
 
@@ -83,6 +114,36 @@ export function createPostgresRepository(args: PostgresRepositoryArgs): SkillLay
         args.workspaceId,
       ]);
       return result.rows.map(sourceRowToRecord);
+    },
+    async saveSourceRecord(source: SourceRecord): Promise<SourceRecord> {
+      const result = await pool.query(
+        `insert into sources (
+          id, workspace_id, type, display_name, status, scope, object_count,
+          permissions_mode, last_sync_at, rate_limited_until
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        on conflict (id) do update set
+          display_name = excluded.display_name,
+          status = excluded.status,
+          scope = excluded.scope,
+          object_count = excluded.object_count,
+          permissions_mode = excluded.permissions_mode,
+          last_sync_at = excluded.last_sync_at,
+          rate_limited_until = excluded.rate_limited_until
+        returning *`,
+        [
+          source.id,
+          args.workspaceId,
+          source.type,
+          source.displayName,
+          source.status,
+          source.scope,
+          source.objectCount,
+          source.permissionsMode,
+          source.lastSyncAt,
+          source.rateLimitedUntil,
+        ],
+      );
+      return sourceRowToRecord(result.rows[0]);
     },
     async saveConnectorAccount(account: ConnectorAccountRecord): Promise<ConnectorAccountRecord> {
       const result = await pool.query(
@@ -121,6 +182,109 @@ export function createPostgresRepository(args: PostgresRepositoryArgs): SkillLay
         [args.workspaceId, source],
       );
       return result.rows[0] ? accountRowToRecord(result.rows[0]) : null;
+    },
+    async saveSourceObject(sourceObject: SourceObjectRecord): Promise<SourceObjectRecord> {
+      const result = await pool.query(
+        `insert into source_objects (
+          id, workspace_id, source_id, external_id, type, url, title, author,
+          created_at, updated_at, acl, content_hash, raw_snapshot_uri
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        on conflict (id) do update set
+          source_id = excluded.source_id,
+          external_id = excluded.external_id,
+          type = excluded.type,
+          url = excluded.url,
+          title = excluded.title,
+          author = excluded.author,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at,
+          acl = excluded.acl,
+          content_hash = excluded.content_hash,
+          raw_snapshot_uri = excluded.raw_snapshot_uri
+        returning *`,
+        [
+          sourceObject.id,
+          args.workspaceId,
+          sourceObject.sourceId,
+          sourceObject.externalId,
+          sourceObject.type,
+          sourceObject.url,
+          sourceObject.title,
+          sourceObject.author,
+          sourceObject.createdAt,
+          sourceObject.updatedAt,
+          sourceObject.acl,
+          sourceObject.contentHash,
+          sourceObject.rawSnapshotUri,
+        ],
+      );
+      return sourceObjectRowToRecord(result.rows[0]);
+    },
+    async saveEvidenceChunk(evidence: EvidenceChunkRecord): Promise<EvidenceChunkRecord> {
+      const result = await pool.query(
+        `insert into evidence_chunks (
+          id, workspace_id, source_object_id, source_type, source_url, title,
+          author, text, captured_at, acl, status
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        on conflict (id) do update set
+          source_object_id = excluded.source_object_id,
+          source_type = excluded.source_type,
+          source_url = excluded.source_url,
+          title = excluded.title,
+          author = excluded.author,
+          text = excluded.text,
+          captured_at = excluded.captured_at,
+          acl = excluded.acl,
+          status = excluded.status
+        returning *`,
+        [
+          evidence.id,
+          args.workspaceId,
+          evidence.sourceObjectId,
+          evidence.sourceType,
+          evidence.sourceUrl,
+          evidence.title,
+          evidence.author,
+          evidence.text,
+          evidence.capturedAt,
+          evidence.acl,
+          evidence.status,
+        ],
+      );
+      return evidenceRowToRecord(result.rows[0]);
+    },
+    async saveSyncJob(job: SyncJobRecord): Promise<SyncJobRecord> {
+      const result = await pool.query(
+        `insert into sync_jobs (
+          id, workspace_id, source_id, status, started_at, completed_at,
+          objects_indexed, message
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8)
+        on conflict (id) do update set
+          source_id = excluded.source_id,
+          status = excluded.status,
+          completed_at = excluded.completed_at,
+          objects_indexed = excluded.objects_indexed,
+          message = excluded.message
+        returning *`,
+        [
+          job.id,
+          args.workspaceId,
+          job.sourceId,
+          job.status,
+          job.startedAt,
+          job.completedAt,
+          job.objectsIndexed,
+          job.message,
+        ],
+      );
+      return syncJobRowToRecord(result.rows[0]);
+    },
+    async countSourceObjects(sourceId: string): Promise<number> {
+      const result = await pool.query(
+        "select count(*)::integer as count from source_objects where workspace_id = $1 and source_id = $2",
+        [args.workspaceId, sourceId],
+      );
+      return Number(result.rows[0]?.count ?? 0);
     },
     async listSkillVersions(): Promise<SkillVersionRecord[]> {
       const result = await pool.query(

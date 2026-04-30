@@ -1,6 +1,7 @@
-import { createCipheriv, randomBytes } from "node:crypto";
 import { UpstreamServiceError, ValidationFailureError } from "@/lib/domain/errors";
 import type { ConnectorAccountRecord, SourceType } from "@/lib/domain/types";
+import { decryptConnectorToken, encryptConnectorToken } from "@/lib/connectors/tokens";
+import { buildConnectorAccountId } from "@/lib/runtime/workspace-ids";
 import type { SkillLayerRepository } from "@/lib/storage/repository";
 
 export class UnsupportedConnectorSourceError extends ValidationFailureError {
@@ -17,26 +18,34 @@ export class ConnectorClaimNotReadyError extends UpstreamServiceError {
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-interface BuildConnectorStartUrlArgs {
-  authBaseUrl: string;
+interface BuildConnectorAuthStartUrlArgs {
+  authServiceUrl: string;
   source: string;
   state: string;
   sessionId: string;
 }
 
 interface ClaimConnectorAccountArgs {
-  authBaseUrl: string;
+  authServiceUrl: string;
   source: SourceType;
   state: string;
   sessionId: string;
+  workspaceId: string;
   encryptionKeyBase64: string;
   fetcher: Fetcher;
 }
 
 interface RefreshConnectorAccountArgs {
-  authBaseUrl: string;
+  authServiceUrl: string;
   source: SourceType;
   refreshToken: string;
+  encryptionKeyBase64: string;
+  fetcher: Fetcher;
+}
+
+interface RefreshStoredConnectorAccountArgs {
+  authServiceUrl: string;
+  source: SourceType;
   encryptionKeyBase64: string;
   fetcher: Fetcher;
 }
@@ -57,28 +66,6 @@ interface HostedClaimResponse {
   userName?: string;
   scope?: string[];
 }
-
-const REQUIRED_SCOPES: Record<SourceType, readonly string[]> = {
-  slack: [
-    "channels:read",
-    "groups:read",
-    "im:read",
-    "mpim:read",
-    "channels:history",
-    "groups:history",
-    "im:history",
-    "mpim:history",
-    "users:read",
-  ],
-  notion: [],
-  gmail: [
-    "openid",
-    "email",
-    "profile",
-    "https://www.googleapis.com/auth/gmail.readonly",
-  ],
-  linear: ["read"],
-};
 
 function assertSourceType(source: string): SourceType {
   if (source === "slack" || source === "notion" || source === "gmail" || source === "linear") {
@@ -121,35 +108,6 @@ function externalAccountName(source: SourceType, claim: HostedClaimResponse): st
   return claim.userName ?? claim.userEmail ?? "Linear";
 }
 
-export function buildConnectorStartUrl(args: BuildConnectorStartUrlArgs): URL {
-  const source = assertSourceType(args.source);
-  const url = new URL(`/${connectorPath(source)}/oauth/start`, args.authBaseUrl);
-  url.searchParams.set("state", args.state);
-  url.searchParams.set("session_id", args.sessionId);
-  const scopes = REQUIRED_SCOPES[source];
-  if (scopes.length > 0) {
-    url.searchParams.set("required_scopes", scopes.join(","));
-  }
-  return url;
-}
-
-export function encryptConnectorToken(token: string, encryptionKeyBase64: string): string {
-  if (token.startsWith("plain:")) {
-    return token;
-  }
-  const key = Buffer.from(encryptionKeyBase64, "base64");
-  if (key.length !== 32) {
-    throw new ValidationFailureError("TOKEN_ENCRYPTION_KEY_BASE64 must decode to 32 bytes", {
-      actualLength: key.length,
-    });
-  }
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString("base64")}:${authTag.toString("base64")}:${encrypted.toString("base64")}`;
-}
-
 async function readJsonResponse<T>(response: Response, source: SourceType): Promise<T> {
   const responseBody = await response.text();
   if (!response.ok) {
@@ -162,11 +120,19 @@ async function readJsonResponse<T>(response: Response, source: SourceType): Prom
   return JSON.parse(responseBody) as T;
 }
 
+export function buildConnectorAuthStartUrl(args: BuildConnectorAuthStartUrlArgs): URL {
+  const source = assertSourceType(args.source);
+  const url = new URL(`/${connectorPath(source)}/oauth/start`, args.authServiceUrl);
+  url.searchParams.set("state", args.state);
+  url.searchParams.set("session_id", args.sessionId);
+  return url;
+}
+
 export async function claimConnectorAccount(
   repository: SkillLayerRepository,
   args: ClaimConnectorAccountArgs,
 ): Promise<ConnectorAccountRecord> {
-  const url = new URL(`/${connectorPath(args.source)}/oauth/claim`, args.authBaseUrl);
+  const url = new URL(`/${connectorPath(args.source)}/oauth/claim`, args.authServiceUrl);
   const response = await args.fetcher(url, {
     method: "POST",
     headers: {
@@ -190,14 +156,20 @@ export async function claimConnectorAccount(
   }
 
   const now = new Date().toISOString();
+  const accountExternalId = externalAccountId(args.source, claim);
+  const accountExternalName = externalAccountName(args.source, claim);
   const account: ConnectorAccountRecord = {
-    id: `conn_${args.source}_${externalAccountId(args.source, claim)}`,
+    id: buildConnectorAccountId({
+      externalAccountId: accountExternalId,
+      source: args.source,
+      workspaceId: args.workspaceId,
+    }),
     source: args.source,
-    externalAccountId: externalAccountId(args.source, claim),
-    externalAccountName: externalAccountName(args.source, claim),
+    externalAccountId: accountExternalId,
+    externalAccountName: accountExternalName,
     encryptedAccessToken: encryptConnectorToken(claim.accessToken, args.encryptionKeyBase64),
     encryptedRefreshToken: encryptConnectorToken(claim.refreshToken, args.encryptionKeyBase64),
-    scopes: claim.scope ?? REQUIRED_SCOPES[args.source].slice(),
+    scopes: claim.scope ?? [],
     expiresAt: expiryToIso(claim.expiresAt),
     createdAt: now,
     updatedAt: now,
@@ -216,7 +188,7 @@ export async function refreshConnectorAccount(
       source: args.source,
     });
   }
-  const url = new URL(`/${connectorPath(args.source)}/oauth/refresh`, args.authBaseUrl);
+  const url = new URL(`/${connectorPath(args.source)}/oauth/refresh`, args.authServiceUrl);
   const response = await args.fetcher(url, {
     method: "POST",
     headers: {
@@ -242,4 +214,27 @@ export async function refreshConnectorAccount(
     updatedAt: new Date().toISOString(),
   };
   return repository.saveConnectorAccount(refreshedAccount);
+}
+
+export async function refreshStoredConnectorAccount(
+  repository: SkillLayerRepository,
+  args: RefreshStoredConnectorAccountArgs,
+): Promise<ConnectorAccountRecord> {
+  const existingAccount = await repository.getConnectorAccount(args.source);
+  if (!existingAccount) {
+    throw new ValidationFailureError("Connector account must exist before refresh", {
+      source: args.source,
+    });
+  }
+  const refreshToken = decryptConnectorToken(
+    existingAccount.encryptedRefreshToken,
+    args.encryptionKeyBase64,
+  );
+  return refreshConnectorAccount(repository, {
+    authServiceUrl: args.authServiceUrl,
+    source: args.source,
+    refreshToken,
+    encryptionKeyBase64: args.encryptionKeyBase64,
+    fetcher: args.fetcher,
+  });
 }

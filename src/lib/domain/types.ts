@@ -210,6 +210,16 @@ export interface IngestionResult {
   rateLimitedUntil: string | null;
 }
 
+export interface SyncJobRecord {
+  id: string;
+  sourceId: string | null;
+  status: "started" | "completed" | "paused" | "error";
+  startedAt: string;
+  completedAt: string | null;
+  objectsIndexed: number;
+  message: string;
+}
+
 export interface RetrieveContextRequest {
   actor: {
     id: string;

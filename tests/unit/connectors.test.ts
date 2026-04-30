@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  ConnectorClaimNotReadyError,
   UnsupportedConnectorSourceError,
-  buildConnectorStartUrl,
+  buildConnectorAuthStartUrl,
   claimConnectorAccount,
-  encryptConnectorToken,
-} from "@/lib/connectors/oauth";
+  refreshStoredConnectorAccount,
+} from "@/lib/connectors/auth-service";
+import { decryptConnectorToken, encryptConnectorToken } from "@/lib/connectors/tokens";
 import { createDemoRepository } from "@/lib/storage/demo-repository";
+import type { ConnectorAccountRecord } from "@/lib/domain/types";
 
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 
-describe("hosted connector OAuth adapter", () => {
-  it("builds hosted Slack start URLs with required scopes", () => {
-    const url = buildConnectorStartUrl({
-      authBaseUrl: "https://auth.tracesearch.tech",
+describe("connector auth service client", () => {
+  it("builds hosted Slack start URLs without provider-owned scope policy", () => {
+    const url = buildConnectorAuthStartUrl({
+      authServiceUrl: "https://auth.tracesearch.tech",
       source: "slack",
       state: "state_123",
       sessionId: "session_123",
@@ -20,13 +23,13 @@ describe("hosted connector OAuth adapter", () => {
 
     expect(url.toString()).toContain("/slack/oauth/start");
     expect(url.searchParams.get("state")).toBe("state_123");
-    expect(url.searchParams.get("required_scopes")).toContain("channels:history");
+    expect(url.searchParams.has("required_scopes")).toBe(false);
   });
 
   it("rejects unsupported connector sources explicitly", () => {
     expect(() =>
-      buildConnectorStartUrl({
-        authBaseUrl: "https://auth.tracesearch.tech",
+      buildConnectorAuthStartUrl({
+        authServiceUrl: "https://auth.tracesearch.tech",
         source: "google_sheets",
         state: "state",
         sessionId: "session",
@@ -51,20 +54,60 @@ describe("hosted connector OAuth adapter", () => {
       );
 
     const account = await claimConnectorAccount(repository, {
-      authBaseUrl: "https://auth.tracesearch.tech",
+      authServiceUrl: "https://auth.tracesearch.tech",
       source: "slack",
       state: "state_123",
       sessionId: "session_123",
+      workspaceId: "ws_demo",
       encryptionKeyBase64: encryptionKey,
       fetcher,
     });
 
     expect(account.encryptedAccessToken).not.toContain("access-token");
     expect(account.encryptedRefreshToken).not.toContain("refresh-token");
+    expect(decryptConnectorToken(account.encryptedAccessToken, encryptionKey)).toBe("access-token");
+    expect(decryptConnectorToken(account.encryptedRefreshToken, encryptionKey)).toBe("refresh-token");
     expect(repository.getConnectorAccount("slack")).resolves.toMatchObject({
       source: "slack",
       externalAccountName: "Support",
     });
+  });
+
+  it("namespaces claimed connector account ids by workspace", async () => {
+    const alphaRepository = createDemoRepository();
+    const betaRepository = createDemoRepository();
+    const fetcher = async () =>
+      Response.json({
+        ready: true,
+        accessToken: "access-token",
+        refreshToken: "refresh-token",
+        expiresAt: 1_800_000_000_000,
+        teamId: "T123",
+        teamName: "Support",
+        scope: ["channels:history"],
+      });
+
+    const alphaAccount = await claimConnectorAccount(alphaRepository, {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "slack",
+      state: "state_alpha",
+      sessionId: "session_alpha",
+      workspaceId: "ws_alpha",
+      encryptionKeyBase64: encryptionKey,
+      fetcher,
+    });
+    const betaAccount = await claimConnectorAccount(betaRepository, {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "slack",
+      state: "state_beta",
+      sessionId: "session_beta",
+      workspaceId: "ws_beta",
+      encryptionKeyBase64: encryptionKey,
+      fetcher,
+    });
+
+    expect(alphaAccount.id).toBe("conn_ws_alpha_slack_T123");
+    expect(betaAccount.id).toBe("conn_ws_beta_slack_T123");
   });
 
   it("round-trips encrypted token payloads", () => {
@@ -72,5 +115,64 @@ describe("hosted connector OAuth adapter", () => {
 
     expect(encrypted).not.toBe("secret-token");
     expect(encrypted.split(":")).toHaveLength(3);
+    expect(decryptConnectorToken(encrypted, encryptionKey)).toBe("secret-token");
+  });
+
+  it("raises a typed not-ready error when the hosted claim is pending", async () => {
+    const repository = createDemoRepository();
+    const fetcher = async () => Response.json({ ready: false });
+
+    await expect(
+      claimConnectorAccount(repository, {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        source: "slack",
+        state: "state_123",
+        sessionId: "session_123",
+        workspaceId: "ws_demo",
+        encryptionKeyBase64: encryptionKey,
+        fetcher,
+      }),
+    ).rejects.toBeInstanceOf(ConnectorClaimNotReadyError);
+  });
+
+  it("refreshes stored connector accounts without accepting a client refresh token", async () => {
+    const repository = createDemoRepository();
+    const existingAccount: ConnectorAccountRecord = {
+      id: "conn_slack_T123",
+      source: "slack",
+      externalAccountId: "T123",
+      externalAccountName: "Support",
+      encryptedAccessToken: encryptConnectorToken("old-access-token", encryptionKey),
+      encryptedRefreshToken: encryptConnectorToken("old-refresh-token", encryptionKey),
+      scopes: ["channels:history"],
+      expiresAt: "2026-04-29T00:00:00.000Z",
+      createdAt: "2026-04-29T00:00:00.000Z",
+      updatedAt: "2026-04-29T00:00:00.000Z",
+    };
+    await repository.saveConnectorAccount(existingAccount);
+
+    const fetcher = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(init?.body)).toContain("old-refresh-token");
+      return Response.json({
+        accessToken: "new-access-token",
+        refreshToken: "new-refresh-token",
+        expiresAt: 1_800_000_000_000,
+        scope: ["channels:history", "channels:read"],
+      });
+    };
+
+    const refreshed = await refreshStoredConnectorAccount(repository, {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "slack",
+      encryptionKeyBase64: encryptionKey,
+      fetcher,
+    });
+
+    expect(decryptConnectorToken(refreshed.encryptedAccessToken, encryptionKey)).toBe(
+      "new-access-token",
+    );
+    expect(decryptConnectorToken(refreshed.encryptedRefreshToken, encryptionKey)).toBe(
+      "new-refresh-token",
+    );
   });
 });

@@ -1,5 +1,8 @@
-import { buildConnectorStartUrl } from "@/lib/connectors/oauth";
+import { randomUUID } from "node:crypto";
+import { buildConnectorAuthStartUrl } from "@/lib/connectors/auth-service";
+import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
 import { assertSupportedSource } from "@/lib/runtime/demo-state";
+import { errorToResponse } from "@/lib/runtime/http";
 
 interface RouteContext {
   params: Promise<{
@@ -8,13 +11,27 @@ interface RouteContext {
 }
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
+  try {
+    const config = loadOperationalRuntimeConfig(process.env);
+    return await handleConnectorStartPOST(request, context, {
+      authServiceUrl: config.authServiceUrl,
+    });
+  } catch (error) {
+    return errorToResponse(error);
+  }
+}
+
+export async function handleConnectorStartPOST(
+  _request: Request,
+  context: RouteContext,
+  args: { authServiceUrl: string },
+): Promise<Response> {
   const params = await context.params;
   const source = assertSupportedSource(params.source);
-  const body = (await request.json()) as { state?: string; sessionId?: string };
-  const state = body.state ?? `state_${source}_demo`;
-  const sessionId = body.sessionId ?? `session_${source}_demo`;
-  const authorizationUrl = buildConnectorStartUrl({
-    authBaseUrl: process.env.CONNECTOR_AUTH_BASE_URL ?? "https://auth.tracesearch.tech",
+  const state = `state_${source}_${randomUUID()}`;
+  const sessionId = `session_${source}_${randomUUID()}`;
+  const authorizationUrl = buildConnectorAuthStartUrl({
+    authServiceUrl: args.authServiceUrl,
     source,
     state,
     sessionId,

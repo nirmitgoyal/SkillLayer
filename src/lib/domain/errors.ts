@@ -29,3 +29,9 @@ export class RuntimeConfigurationError extends SkillLayerError {
     super("runtime_configuration_error", message, 500, context);
   }
 }
+
+export class SourceRateLimitError extends SkillLayerError {
+  constructor(message: string, context: Record<string, unknown>) {
+    super("source_rate_limited", message, 429, context);
+  }
+}

@@ -14,17 +14,20 @@ import {
   GitCommit,
   Home,
   Library,
+  Loader2,
   MessageSquare,
   Pencil,
   RefreshCw,
   Save,
   Search,
-  ShieldCheck,
   UserPlus,
   X,
   XCircle,
 } from "lucide-react";
+import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
+import { authClient } from "@/lib/auth/client";
+import type { AuthorizedSessionUser } from "@/lib/auth/authorization";
 
 type View = "home" | "sources" | "review-queue" | "review" | "registry";
 
@@ -66,6 +69,48 @@ interface SourceSummary {
 
 type ConnectableSource = "slack" | "notion" | "linear";
 
+type SourceType = SourceSummary["type"];
+
+type SourceCardStatus = SourceSummary["status"] | "optional";
+
+type SourceCardKind = "live" | "optional";
+
+type SourceSyncState = "in-progress" | "completed" | "paused" | "error";
+
+type SourceSyncIcon = "loader" | "check" | "x" | "alert";
+
+interface SourceLogoMetadata {
+  color: string;
+  iconSlug: string;
+  shortLabel: string;
+}
+
+interface SourceStatusMetadata {
+  tone: Tone;
+  label: string;
+}
+
+interface SourceCardViewModel {
+  connector: ConnectableSource | null;
+  displayName: string;
+  id: string;
+  kind: SourceCardKind;
+  lastSyncAt: string | null;
+  objectLabel: string;
+  permissionsMode: SourceSummary["permissionsMode"] | null;
+  rateLimitedUntil: string | null;
+  status: SourceCardStatus;
+  type: SourceType;
+}
+
+interface SourceSyncMetadata {
+  background: string;
+  border: string;
+  color: string;
+  icon: SourceSyncIcon;
+  label: string;
+}
+
 interface SyncJobSummary {
   id: string;
   sourceId: string | null;
@@ -83,6 +128,42 @@ interface PendingConnectorAuth {
 }
 
 type PendingConnectorAuths = Partial<Record<ConnectableSource, PendingConnectorAuth>>;
+
+interface SkillLayerAppProps {
+  user: AuthorizedSessionUser;
+}
+
+const CONNECTABLE_SOURCES: ConnectableSource[] = ["slack", "notion", "linear"];
+
+const SOURCE_TYPE_ORDER: Record<SourceType, number> = {
+  slack: 0,
+  notion: 1,
+  gmail: 2,
+  linear: 3,
+};
+
+const SOURCE_LOGOS: Record<SourceType, SourceLogoMetadata> = {
+  slack: {
+    color: "#4A154B",
+    iconSlug: "slack",
+    shortLabel: "S",
+  },
+  notion: {
+    color: "#000000",
+    iconSlug: "notion/000000",
+    shortLabel: "N",
+  },
+  gmail: {
+    color: "#EA4335",
+    iconSlug: "gmail",
+    shortLabel: "G",
+  },
+  linear: {
+    color: "#5E6AD2",
+    iconSlug: "linear",
+    shortLabel: "L",
+  },
+};
 
 const toneClasses: Record<Tone, string> = {
   neutral: "bg-[#F8F7FC] text-[#000E38] border-[#E7E2F5]",
@@ -152,6 +233,38 @@ async function fetchSkillRegistryRows(): Promise<RegistryRow[]> {
   return body.skills;
 }
 
+function openConnectorAuthWindow(label: string): Window {
+  const authWindow = window.open("about:blank", "_blank");
+  if (!authWindow) {
+    throw new Error(`${label} OAuth window was blocked. Allow pop-ups and try again.`);
+  }
+  authWindow.opener = null;
+  return authWindow;
+}
+
+function navigateConnectorAuthWindow(authWindow: Window, authorizationUrl: string): void {
+  authWindow.location.href = authorizationUrl;
+}
+
+function pendingConnectorAuthsWithoutSource(
+  pending: PendingConnectorAuths,
+  source: ConnectableSource,
+): PendingConnectorAuths {
+  return CONNECTABLE_SOURCES.reduce<PendingConnectorAuths>(
+    (nextPending, pendingSource): PendingConnectorAuths => {
+      const pendingAuth = pending[pendingSource];
+      if (pendingSource === source || !pendingAuth) {
+        return nextPending;
+      }
+      return {
+        ...nextPending,
+        [pendingSource]: pendingAuth,
+      };
+    },
+    {},
+  );
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) {
     return "Never";
@@ -165,25 +278,16 @@ function formatDateTime(value: string | null): string {
   }).format(new Date(value));
 }
 
-function latestSyncLabel(sources: SourceSummary[]): string {
-  const latestTimestamp = sources
-    .map((source) => source.lastSyncAt)
-    .filter((value): value is string => Boolean(value))
-    .sort((left, right) => new Date(right).getTime() - new Date(left).getTime())[0];
-  return latestTimestamp ? formatDateTime(latestTimestamp) : "Never";
-}
-
-export function SkillLayerApp(): React.ReactElement {
+export function SkillLayerApp(props: SkillLayerAppProps): React.ReactElement {
   const [view, setView] = useState<View>("home");
   const [syncingSource, setSyncingSource] = useState<ConnectableSource | null>(null);
-  const [lastSync, setLastSync] = useState("Never");
+  const [signingOut, setSigningOut] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [conflictResolved, setConflictResolved] = useState(false);
   const [approved, setApproved] = useState(false);
   const [registryRows, setRegistryRows] = useState<RegistryRow[]>([]);
   const [sources, setSources] = useState<SourceSummary[]>([]);
-  const [sourcesLoading, setSourcesLoading] = useState(true);
-  const [sourcesError, setSourcesError] = useState<string | null>(null);
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
   const [skillsLoading, setSkillsLoading] = useState(true);
   const [skillsError, setSkillsError] = useState<string | null>(null);
   const [pendingConnectorAuths, setPendingConnectorAuths] = useState<PendingConnectorAuths>({});
@@ -193,18 +297,27 @@ export function SkillLayerApp(): React.ReactElement {
     window.setTimeout(() => setToast(null), 3_000);
   }
 
-  async function loadSources(): Promise<void> {
-    setSourcesLoading(true);
-    setSourcesError(null);
+  async function signOut(): Promise<void> {
+    setSigningOut(true);
     try {
-      const nextSources = await fetchSourceSummaries();
-      setSources(nextSources);
-      setLastSync(latestSyncLabel(nextSources));
+      const response = await authClient.signOut();
+      if (response.error) {
+        throw new Error(response.error.message ?? "Sign out failed");
+      }
+      window.location.assign("/auth/sign-in");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to load sources";
-      setSourcesError(message);
+      setSigningOut(false);
+      showToast(error instanceof Error ? error.message : "Sign out failed");
+    }
+  }
+
+  async function loadSources(): Promise<void> {
+    try {
+      setSources(await fetchSourceSummaries());
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to load sources");
     } finally {
-      setSourcesLoading(false);
+      setSourcesLoaded(true);
     }
   }
 
@@ -228,18 +341,18 @@ export function SkillLayerApp(): React.ReactElement {
           return;
         }
         setSources(nextSources);
-        setSourcesError(null);
-        setLastSync(latestSyncLabel(nextSources));
       })
       .catch((error: unknown) => {
         if (!active) {
           return;
         }
-        setSourcesError(error instanceof Error ? error.message : "Failed to load sources");
+        const message = error instanceof Error ? error.message : "Failed to load sources";
+        setToast(message);
+        window.setTimeout(() => setToast(null), 3_000);
       })
       .finally(() => {
         if (active) {
-          setSourcesLoading(false);
+          setSourcesLoaded(true);
         }
       });
     return () => {
@@ -275,7 +388,10 @@ export function SkillLayerApp(): React.ReactElement {
 
   async function connectConnector(source: ConnectableSource): Promise<void> {
     const label = connectorLabel(source);
+    let authWindow: Window | null = null;
     try {
+      authWindow = openConnectorAuthWindow(label);
+      setPendingConnectorAuths((pending) => pendingConnectorAuthsWithoutSource(pending, source));
       const response = await fetch(`/api/connectors/${source}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -297,9 +413,10 @@ export function SkillLayerApp(): React.ReactElement {
           sessionId: body.sessionId,
         },
       }));
-      window.open(body.authorizationUrl, "_blank", "noopener,noreferrer");
+      navigateConnectorAuthWindow(authWindow, body.authorizationUrl);
       showToast(`${label} OAuth started · finish install in the opened tab`);
     } catch (error) {
+      authWindow?.close();
       showToast(error instanceof Error ? error.message : `${label} OAuth start failed`);
     }
   }
@@ -354,7 +471,6 @@ export function SkillLayerApp(): React.ReactElement {
       }
       const body = (await response.json()) as { job: SyncJobSummary };
       await loadSources();
-      setLastSync(formatDateTime(body.job.completedAt ?? body.job.startedAt));
       showToast(`Sync complete · ${syncObjectLabel(source, body.job.objectsIndexed)}`);
     } catch (error) {
       showToast(error instanceof Error ? error.message : `${label} sync failed`);
@@ -409,42 +525,44 @@ export function SkillLayerApp(): React.ReactElement {
   }
 
   return (
-    <div className="flex h-screen w-full bg-[#F8F7FC] text-[#000E38]">
-      <Shell view={view} setView={setView} lastSync={lastSync} />
-      <main className="flex-1 overflow-auto">
-        {view === "home" && <HomeScreen setView={setView} onSync={runSlackSync} />}
-        {view === "sources" && (
-          <SourcesScreen
-            error={sourcesError}
-            loading={sourcesLoading}
-            onClaimConnector={claimConnector}
-            onConnectConnector={connectConnector}
-            onSync={runSync}
-            pendingConnectorAuths={pendingConnectorAuths}
-            sources={sources}
-            syncingSource={syncingSource}
-          />
-        )}
-        {view === "review-queue" && <ReviewQueueScreen setView={setView} />}
-        {view === "review" && (
-          <SkillReviewScreen
-            approved={approved}
-            conflictResolved={conflictResolved}
-            setConflictResolved={setConflictResolved}
-            setView={setView}
-            onApprove={approveRefundSkill}
-          />
-        )}
-        {view === "registry" && (
-          <RegistryScreen
-            error={skillsError}
-            loading={skillsLoading}
-            rows={registryRows}
-            setView={setView}
-            onSave={saveRegistrySkill}
-          />
-        )}
-      </main>
+    <div className="flex min-h-screen w-full flex-col bg-[#F8F7FC] text-[#000E38] sm:h-screen sm:flex-row">
+      <Shell view={view} setView={setView} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar onSignOut={signOut} signingOut={signingOut} user={props.user} />
+        <main className="min-w-0 flex-1 overflow-auto">
+          {view === "home" && <HomeScreen setView={setView} onSync={runSlackSync} />}
+          {view === "sources" && (
+            <SourcesScreen
+              onClaimConnector={claimConnector}
+              onConnectConnector={connectConnector}
+              onSync={runSync}
+              pendingConnectorAuths={pendingConnectorAuths}
+              sourcesLoaded={sourcesLoaded}
+              sources={sources}
+              syncingSource={syncingSource}
+            />
+          )}
+          {view === "review-queue" && <ReviewQueueScreen setView={setView} />}
+          {view === "review" && (
+            <SkillReviewScreen
+              approved={approved}
+              conflictResolved={conflictResolved}
+              setConflictResolved={setConflictResolved}
+              setView={setView}
+              onApprove={approveRefundSkill}
+            />
+          )}
+          {view === "registry" && (
+            <RegistryScreen
+              error={skillsError}
+              loading={skillsLoading}
+              rows={registryRows}
+              setView={setView}
+              onSave={saveRegistrySkill}
+            />
+          )}
+        </main>
+      </div>
       {toast ? (
         <div className="fixed bottom-6 right-6 z-50 max-w-[360px] rounded-xl border border-[#D8CAFD] bg-white px-4 py-3 text-[13px] text-[#000E38] shadow-lg">
           {toast}
@@ -457,7 +575,6 @@ export function SkillLayerApp(): React.ReactElement {
 function Shell(props: {
   view: View;
   setView: (view: View) => void;
-  lastSync: string;
 }): React.ReactElement {
   const items: Array<{ id: View; label: string; icon: typeof Home; badge: string | null }> = [
     { id: "home", label: "Home", icon: Home, badge: null },
@@ -467,12 +584,12 @@ function Shell(props: {
   ];
 
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col border-r border-[#E7E2F5] bg-white">
+    <aside className="flex w-full shrink-0 flex-col border-b border-[#E7E2F5] bg-white sm:w-[240px] sm:border-b-0 sm:border-r">
       <div className="flex items-center gap-2.5 border-b border-[#E7E2F5] px-5 py-5">
         <LogoMark />
         <span className="text-[18px] font-semibold">SkillLayer</span>
       </div>
-      <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
+      <nav className="flex gap-1 overflow-x-auto px-3 py-2 sm:flex-1 sm:flex-col sm:overflow-visible sm:py-4">
         {items.map((item) => {
           const Icon = item.icon;
           const active = props.view === item.id || (props.view === "review" && item.id === "review-queue");
@@ -481,7 +598,7 @@ function Shell(props: {
               key={item.id}
               type="button"
               onClick={() => props.setView(item.id)}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors"
+              className="flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors sm:w-full"
               style={{
                 background: active ? "#F1ECFE" : "transparent",
                 color: active ? "#000E38" : "#46507A",
@@ -498,13 +615,52 @@ function Shell(props: {
           );
         })}
       </nav>
-      <div className="border-t border-[#E7E2F5] px-4 py-4 text-[12px] text-[#46507A]">
+      <div className="hidden border-t border-[#E7E2F5] px-4 py-4 text-[12px] text-[#46507A] sm:block">
         Evidence first. Human approved. Agent ready.
       </div>
-      <div className="border-t border-[#E7E2F5] px-4 py-3 text-[12px] text-[#46507A]">
-        Last sync: {props.lastSync}
-      </div>
     </aside>
+  );
+}
+
+function TopBar(props: {
+  onSignOut: () => void;
+  signingOut: boolean;
+  user: AuthorizedSessionUser;
+}): React.ReactElement {
+  return (
+    <header className="flex items-center justify-between border-b border-[#E7E2F5] bg-white px-4 py-3 sm:px-8">
+      <div className="flex items-center gap-3">
+        <div
+          aria-label="Current workspace"
+          className="rounded-lg border border-[#E7E2F5] bg-[#F8F7FC] px-3 py-1.5 text-[13px] text-[#000E38]"
+          role="status"
+        >
+          Pilot Workspace 1
+        </div>
+      </div>
+      <div className="flex items-center gap-3 text-[12px] text-[#46507A]">
+        <div className="hidden text-right sm:block">
+          <div className="text-[13px] font-medium text-[#000E38]">{props.user.name}</div>
+          <div className="text-[11px] text-[#46507A]">{props.user.email}</div>
+        </div>
+        <div
+          aria-label={`${props.user.name} account`}
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F1ECFE] text-[13px] text-[#3D2E7C]"
+          role="img"
+        >
+          {props.user.initials}
+        </div>
+        <button
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E7E2F5] bg-white px-3 py-1.5 text-[12px] text-[#46507A] disabled:opacity-60"
+          disabled={props.signingOut}
+          onClick={props.onSignOut}
+          type="button"
+        >
+          {props.signingOut ? <Loader2 className="animate-spin" size={12} /> : null}
+          Sign out
+        </button>
+      </div>
+    </header>
   );
 }
 
@@ -535,7 +691,7 @@ function ScreenHeader(props: {
 function Badge(props: { tone: Tone; children: React.ReactNode; dot: boolean }): React.ReactElement {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${toneClasses[props.tone]}`}
+      className={`inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${toneClasses[props.tone]}`}
     >
       {props.dot ? <span className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
       {props.children}
@@ -674,37 +830,136 @@ function RiskCard(props: {
   );
 }
 
-function sourceColor(source: SourceSummary): string {
-  const colors: Record<SourceSummary["type"], string> = {
-    slack: "#4A154B",
-    notion: "#000000",
-    gmail: "#EA4335",
-    linear: "#5E6AD2",
-  };
-  return colors[source.type];
+function sourceObjectLabel(type: SourceType, count: number): string {
+  if (type === "slack") {
+    return `${count} messages`;
+  }
+  if (type === "notion") {
+    return `${count} docs`;
+  }
+  if (type === "gmail") {
+    return `${count} conversations`;
+  }
+  return `${count} tickets`;
 }
 
-function sourceStatusTone(status: SourceSummary["status"]): Tone {
-  const tones: Record<SourceSummary["status"], Tone> = {
-    connected: "success",
-    syncing: "info",
-    paused: "warning",
-    error: "danger",
-  };
-  return tones[status];
+function sourceConnector(type: SourceType): ConnectableSource | null {
+  if (type === "slack" || type === "notion" || type === "linear") {
+    return type;
+  }
+  return null;
 }
 
-function sourceObjectLabel(source: SourceSummary): string {
-  if (source.type === "slack") {
-    return `${source.objectCount} messages`;
+function sourceCardViewModels(sources: SourceSummary[]): SourceCardViewModel[] {
+  const presentConnectors = new Set(
+    sources
+      .map((source) => sourceConnector(source.type))
+      .filter((connector): connector is ConnectableSource => connector !== null),
+  );
+  const liveCards = sources.map(sourceCardViewModelFromSummary);
+  const optionalCards = CONNECTABLE_SOURCES.filter((source) => !presentConnectors.has(source)).map(
+    optionalSourceCardViewModel,
+  );
+  return [...liveCards, ...optionalCards].sort(sourceCardViewModelSort);
+}
+
+function sourceCardViewModelFromSummary(source: SourceSummary): SourceCardViewModel {
+  return {
+    connector: sourceConnector(source.type),
+    displayName: source.displayName,
+    id: source.id,
+    kind: "live",
+    lastSyncAt: source.lastSyncAt,
+    objectLabel: sourceObjectLabel(source.type, source.objectCount),
+    permissionsMode: source.permissionsMode,
+    rateLimitedUntil: source.rateLimitedUntil,
+    status: source.status,
+    type: source.type,
+  };
+}
+
+function optionalSourceCardViewModel(source: ConnectableSource): SourceCardViewModel {
+  return {
+    connector: source,
+    displayName: connectorLabel(source),
+    id: `optional_${source}`,
+    kind: "optional",
+    lastSyncAt: null,
+    objectLabel: sourceObjectLabel(source, 0),
+    permissionsMode: null,
+    rateLimitedUntil: null,
+    status: "optional",
+    type: source,
+  };
+}
+
+function sourceCardViewModelSort(left: SourceCardViewModel, right: SourceCardViewModel): number {
+  const orderDifference = SOURCE_TYPE_ORDER[left.type] - SOURCE_TYPE_ORDER[right.type];
+  if (orderDifference !== 0) {
+    return orderDifference;
   }
-  if (source.type === "notion") {
-    return `${source.objectCount} docs`;
+  return left.displayName.localeCompare(right.displayName);
+}
+
+function sourceStatusMetadata(status: SourceCardStatus): SourceStatusMetadata {
+  const metadata: Record<SourceCardStatus, SourceStatusMetadata> = {
+    connected: { tone: "success", label: "Connected" },
+    syncing: { tone: "info", label: "Syncing" },
+    paused: { tone: "warning", label: "Paused" },
+    error: { tone: "danger", label: "Error" },
+    optional: { tone: "neutral", label: "Optional" },
+  };
+  return metadata[status];
+}
+
+function sourceSyncState(source: SourceCardViewModel, syncingSource: ConnectableSource | null): SourceSyncState {
+  if (source.connector && syncingSource === source.connector) {
+    return "in-progress";
   }
-  if (source.type === "gmail") {
-    return `${source.objectCount} conversations`;
+  if (source.status === "syncing") {
+    return "in-progress";
   }
-  return `${source.objectCount} tickets`;
+  if (source.status === "error") {
+    return "error";
+  }
+  if (source.status === "paused" || source.rateLimitedUntil) {
+    return "paused";
+  }
+  return "completed";
+}
+
+function sourceSyncMetadata(state: SourceSyncState): SourceSyncMetadata {
+  const metadata: Record<SourceSyncState, SourceSyncMetadata> = {
+    "in-progress": {
+      background: "#EFF6FF",
+      border: "#BFDBFE",
+      color: "#1D4ED8",
+      icon: "loader",
+      label: "Sync in-progress",
+    },
+    completed: {
+      background: "#DCFCE7",
+      border: "#86EFAC",
+      color: "#15803D",
+      icon: "check",
+      label: "Sync Completed",
+    },
+    paused: {
+      background: "#FFFBEB",
+      border: "#FDE68A",
+      color: "#92400E",
+      icon: "alert",
+      label: "Sync paused",
+    },
+    error: {
+      background: "#FEE2E2",
+      border: "#FCA5A5",
+      color: "#B91C1C",
+      icon: "x",
+      label: "Error occurred while syncing",
+    },
+  };
+  return metadata[state];
 }
 
 function connectorLabel(source: ConnectableSource): string {
@@ -728,137 +983,256 @@ function syncObjectLabel(source: ConnectableSource, count: number): string {
 }
 
 function SourcesScreen(props: {
-  error: string | null;
-  loading: boolean;
   onClaimConnector: (source: ConnectableSource) => void;
   onConnectConnector: (source: ConnectableSource) => void;
   onSync: (source: ConnectableSource) => void;
   pendingConnectorAuths: PendingConnectorAuths;
+  sourcesLoaded: boolean;
   sources: SourceSummary[];
   syncingSource: ConnectableSource | null;
 }): React.ReactElement {
-  const rateLimitedSource = props.sources.find((source) => source.rateLimitedUntil);
-  const connectors: ConnectableSource[] = ["slack", "notion", "linear"];
+  const cards = props.sourcesLoaded ? sourceCardViewModels(props.sources) : [];
   const syncInProgress = props.syncingSource !== null;
   return (
-    <section className="mx-auto max-w-[1200px] px-10 py-8">
-      <ScreenHeader
-        title="Sources & Ingestion"
-        subtitle="Connected sources preserve scopes, source_acl, object counts, redaction, and sync state."
-        action={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {connectors.map((source) => {
-              const label = connectorLabel(source);
-              const pendingAuth = props.pendingConnectorAuths[source];
-              return (
-                <div key={source} className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => props.onConnectConnector(source)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
-                  >
-                    <ExternalLink size={14} />
-                    Connect {label}
-                  </button>
-                  {pendingAuth ? (
-                    <button
-                      type="button"
-                      onClick={() => props.onClaimConnector(source)}
-                      className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
-                    >
-                      <CheckCircle2 size={14} />
-                      Check {label}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => props.onSync(source)}
-                    disabled={syncInProgress}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px] disabled:opacity-60"
-                  >
-                    <RefreshCw
-                      size={14}
-                      className={props.syncingSource === source ? "animate-spin" : ""}
-                    />
-                    {props.syncingSource === source ? "Syncing…" : `Sync ${label}`}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        }
-      />
-      {props.error ? (
-        <div className="mb-4 flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4">
-          <XCircle size={16} color="#BE123C" />
-          <div className="text-[13px] text-rose-700">{props.error}</div>
-        </div>
-      ) : null}
-      {props.loading ? (
-        <div className="mb-4 rounded-lg border border-[#E7E2F5] bg-white p-4 text-[13px] text-[#46507A]">
-          Loading sources…
-        </div>
-      ) : null}
-      <div className="grid grid-cols-2 gap-4">
-        {props.sources.map((source) => (
-          <div key={source.id} className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="grid h-9 w-9 place-items-center rounded-lg text-[14px] text-white" style={{ background: sourceColor(source) }}>
-                  {source.displayName.slice(0, 1)}
-                </div>
-                <div className="font-medium">{source.displayName}</div>
-              </div>
-              <Badge tone={sourceStatusTone(source.status)} dot>{source.status}</Badge>
-            </div>
-            <Row label="Scope" value={source.scope.join(", ")} />
-            <Row label="Objects indexed" value={sourceObjectLabel(source)} />
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="lavender" dot={false}>ACL captured</Badge>
-              <Badge tone="muted" dot={false}>{source.permissionsMode}</Badge>
-            </div>
-            <div className="border-t border-[#E7E2F5] pt-2 text-[12px] text-[#46507A]">Last sync: {formatDateTime(source.lastSyncAt)}</div>
+    <section className="mx-auto max-w-[1200px] px-5 py-8 sm:px-10">
+      <div className="mb-6 flex items-end justify-between">
+        <h1 className="m-0 text-[22px] font-semibold text-[#000E38]">Sources & Ingestion</h1>
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {cards.map((source) => (
+          <div key={source.id} className="relative min-w-0">
+            {source.kind === "live" && source.status === "connected" && !syncInProgress ? (
+              <ConnectedSourcePill />
+            ) : null}
+            <SourceCard
+              onClaimConnector={props.onClaimConnector}
+              onConnectConnector={props.onConnectConnector}
+              onSync={props.onSync}
+              pendingConnectorAuths={props.pendingConnectorAuths}
+              source={source}
+              syncingSource={props.syncingSource}
+              syncInProgress={syncInProgress}
+            />
           </div>
         ))}
-        {props.sources.length === 0 && !props.loading ? (
-          <div className="flex flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5">
-            <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#4A154B] text-[14px] text-white">S</div>
-              <div className="font-medium">Slack</div>
-            </div>
-            <Row label="Scope" value="Not connected" />
-            <Row label="Objects indexed" value="0 messages" />
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="muted" dot={false}>source_acl</Badge>
-            </div>
-            <div className="border-t border-[#E7E2F5] pt-2 text-[12px] text-[#46507A]">Last sync: Never</div>
-          </div>
-        ) : null}
       </div>
-      {rateLimitedSource ? (
-        <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
-          <AlertTriangle size={18} color="#92400E" />
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-[13px] text-[#92400E]">
-                Sync paused — {rateLimitedSource.displayName} rate limit reached.
-              </div>
-              <div className="mt-0.5 text-[12px] text-[#46507A]">
-                Resumes after {formatDateTime(rateLimitedSource.rateLimitedUntil)}.
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <div className="mt-6 flex items-center justify-end" />
     </section>
   );
 }
 
+function ConnectedSourcePill(): React.ReactElement {
+  return (
+    <div
+      className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-full px-2 py-0.5"
+      style={{ background: "#DCFCE7", border: "1px solid #86EFAC" }}
+      title="Connected"
+    >
+      <span
+        className="h-1.5 w-1.5 rounded-full"
+        style={{ background: "#16A34A", boxShadow: "0 0 0 3px rgba(22,163,74,0.15)" }}
+      />
+      <span className="text-[10px] text-[#15803D]">Connected</span>
+    </div>
+  );
+}
+
+function SourceCard(props: {
+  onClaimConnector: (source: ConnectableSource) => void;
+  onConnectConnector: (source: ConnectableSource) => void;
+  onSync: (source: ConnectableSource) => void;
+  pendingConnectorAuths: PendingConnectorAuths;
+  source: SourceCardViewModel;
+  syncingSource: ConnectableSource | null;
+  syncInProgress: boolean;
+}): React.ReactElement {
+  const connector = props.source.connector;
+  const logo = SOURCE_LOGOS[props.source.type];
+  const status = sourceStatusMetadata(props.source.status);
+  const sync = sourceSyncMetadata(sourceSyncState(props.source, props.syncingSource));
+  const pendingAuth = connector ? props.pendingConnectorAuths[connector] : undefined;
+  const isCurrentSync = connector === props.syncingSource;
+
+  return (
+    <article
+      aria-label={`${props.source.displayName} source`}
+      className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[#E7E2F5] bg-white p-5"
+    >
+      {props.source.kind === "live" ? (
+        <div
+          className="flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px]"
+          style={{ background: sync.background, borderColor: sync.border, color: sync.color }}
+        >
+          <SourceSyncIcon icon={sync.icon} />
+          <span className="min-w-0 break-words leading-tight">{sync.label}</span>
+        </div>
+      ) : null}
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <SourceLogo logo={logo} name={props.source.displayName} />
+          <div className="min-w-0">
+            <div className="break-words text-[15px] font-medium leading-tight text-[#000E38]">
+              {props.source.displayName}
+            </div>
+          </div>
+        </div>
+        <Badge tone={status.tone} dot>
+          {status.label}
+        </Badge>
+      </div>
+
+      <div className="flex flex-1 flex-col gap-3">
+        <Row label="Objects indexed" value={props.source.objectLabel} />
+        {props.source.kind === "live" && props.source.permissionsMode ? (
+          <div className="flex items-center gap-2">
+            <Badge tone="lavender" dot={false}>ACL captured</Badge>
+            <Badge tone="muted" dot={false}>{props.source.permissionsMode}</Badge>
+            <Badge tone="muted" dot={false}>Redacted PII</Badge>
+          </div>
+        ) : null}
+        {props.source.kind === "live" ? (
+          <div className="break-words text-[12px] text-[#46507A]">
+            Last sync: {formatDateTime(props.source.lastSyncAt)}
+          </div>
+        ) : null}
+      </div>
+
+      {connector ? (
+        <div
+          className={`flex items-center border-t border-[#E7E2F5] pt-2 ${
+            props.source.kind === "optional" ? "justify-end" : "justify-between"
+          }`}
+        >
+          {props.source.kind === "optional" ? (
+            <SourceConnectButton
+              connector={connector}
+              onClaimConnector={props.onClaimConnector}
+              onConnectConnector={props.onConnectConnector}
+              pendingAuth={Boolean(pendingAuth)}
+              variant="primary"
+            />
+          ) : (
+            <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <SourceConnectButton
+                connector={connector}
+                onClaimConnector={props.onClaimConnector}
+                onConnectConnector={props.onConnectConnector}
+                pendingAuth={Boolean(pendingAuth)}
+                variant="secondary"
+              />
+              <button
+                type="button"
+                onClick={() => props.onSync(connector)}
+                disabled={props.syncInProgress}
+                className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#E7E2F5] bg-white px-2.5 py-1 text-[12px] text-[#46507A] disabled:opacity-60"
+              >
+                <RefreshCw size={12} className={isCurrentSync ? "animate-spin" : ""} />
+                Sync Data Manually
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function SourceConnectButton(props: {
+  connector: ConnectableSource;
+  onClaimConnector: (source: ConnectableSource) => void;
+  onConnectConnector: (source: ConnectableSource) => void;
+  pendingAuth: boolean;
+  variant: "primary" | "secondary";
+}): React.ReactElement {
+  const label = connectorLabel(props.connector);
+  if (props.pendingAuth) {
+    return (
+      <button
+        type="button"
+        onClick={() => props.onClaimConnector(props.connector)}
+        className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#E7E2F5] bg-white px-2.5 py-1 text-[12px] text-[#46507A]"
+      >
+        <CheckCircle2 size={12} />
+        Check {label}
+      </button>
+    );
+  }
+  if (props.variant === "primary") {
+    return (
+      <button
+        type="button"
+        onClick={() => props.onConnectConnector(props.connector)}
+        className="rounded-md px-3 py-1 text-[12px] text-white"
+        style={{ background: "#000E38" }}
+      >
+        Connect
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => props.onConnectConnector(props.connector)}
+      className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#E7E2F5] bg-white px-2.5 py-1 text-[12px] text-[#46507A]"
+    >
+      <RefreshCw size={12} />
+      Re-connect
+    </button>
+  );
+}
+
+function SourceLogo(props: { logo: SourceLogoMetadata; name: string }): React.ReactElement {
+  const [imageFailed, setImageFailed] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const imageUrl = `https://cdn.simpleicons.org/${props.logo.iconSlug}`;
+  const showImage = imageLoaded && !imageFailed;
+  return (
+    <div
+      aria-label={`${props.name} logo`}
+      className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#E7E2F5] text-[14px] font-semibold"
+      role="img"
+      style={{
+        background: showImage ? "#FFFFFF" : props.logo.color,
+        color: showImage ? props.logo.color : "#FFFFFF",
+      }}
+    >
+      {showImage ? null : props.logo.shortLabel}
+      {imageFailed ? null : (
+        <Image
+          alt=""
+          className="absolute h-5 w-5 object-contain"
+          height={20}
+          onLoad={() => setImageLoaded(true)}
+          onError={() => setImageFailed(true)}
+          src={imageUrl}
+          style={{ opacity: showImage ? 1 : 0 }}
+          unoptimized
+          width={20}
+        />
+      )}
+    </div>
+  );
+}
+
+function SourceSyncIcon(props: { icon: SourceSyncIcon }): React.ReactElement {
+  if (props.icon === "loader") {
+    return <Loader2 size={12} className="shrink-0 animate-spin" />;
+  }
+  if (props.icon === "check") {
+    return <CheckCircle2 size={12} className="shrink-0" />;
+  }
+  if (props.icon === "x") {
+    return <XCircle size={12} className="shrink-0" />;
+  }
+  return <AlertTriangle size={12} className="shrink-0" />;
+}
+
 function Row(props: { label: string; value: string }): React.ReactElement {
   return (
-    <div className="flex items-start gap-3">
-      <div className="w-[110px] text-[12px] text-[#46507A]">{props.label}</div>
-      <div className="text-[13px] text-[#000E38]">{props.value}</div>
+    <div className="flex min-w-0 items-start gap-3">
+      <div className="w-[110px] shrink-0 text-[12px] text-[#46507A]">{props.label}</div>
+      <div className="min-w-0 break-words text-[13px] text-[#000E38]">{props.value}</div>
     </div>
   );
 }

@@ -28,6 +28,7 @@
   },
   "homepage": "https://github.com/parthgupta812/SkillLayer#readme",
   "dependencies": {
+    "@neondatabase/auth": "^0.3.0-beta",
     "clsx": "^2.1.1",
     "lucide-react": "^1.14.0",
     "next": "^16.2.4",

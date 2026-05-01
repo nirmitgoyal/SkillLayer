@@ -2,6 +2,7 @@ import {
   ConnectorClaimNotReadyError,
   claimConnectorAccount,
 } from "@/lib/connectors/auth-service";
+import { rejectUnauthorizedApiRequest } from "@/lib/auth/api-route";
 import { ValidationFailureError } from "@/lib/domain/errors";
 import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
 import { assertSupportedSource } from "@/lib/runtime/demo-state";
@@ -27,6 +28,10 @@ interface ConnectorClaimHandlerArgs {
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
   try {
+    const authResponse = await rejectUnauthorizedApiRequest(request);
+    if (authResponse) {
+      return authResponse;
+    }
     const config = loadOperationalRuntimeConfig(process.env);
     return await handleConnectorClaimPOST(request, context, {
       authServiceUrl: config.authServiceUrl,

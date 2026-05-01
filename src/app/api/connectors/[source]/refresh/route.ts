@@ -1,3 +1,4 @@
+import { rejectUnauthorizedApiRequest } from "@/lib/auth/api-route";
 import { refreshStoredConnectorAccount } from "@/lib/connectors/auth-service";
 import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
 import { assertSupportedSource } from "@/lib/runtime/demo-state";
@@ -22,6 +23,10 @@ interface ConnectorRefreshHandlerArgs {
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
   try {
+    const authResponse = await rejectUnauthorizedApiRequest(request);
+    if (authResponse) {
+      return authResponse;
+    }
     const config = loadOperationalRuntimeConfig(process.env);
     return await handleConnectorRefreshPOST(request, context, {
       authServiceUrl: config.authServiceUrl,

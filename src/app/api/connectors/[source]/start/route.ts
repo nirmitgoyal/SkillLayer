@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { rejectUnauthorizedApiRequest } from "@/lib/auth/api-route";
 import { buildConnectorAuthStartUrl } from "@/lib/connectors/auth-service";
 import { loadConnectorAuthRuntimeConfig } from "@/lib/runtime/config";
 import { assertSupportedSource } from "@/lib/runtime/demo-state";
@@ -12,6 +13,10 @@ interface RouteContext {
 
 export async function POST(request: Request, context: RouteContext): Promise<Response> {
   try {
+    const authResponse = await rejectUnauthorizedApiRequest(request);
+    if (authResponse) {
+      return authResponse;
+    }
     const config = loadConnectorAuthRuntimeConfig(process.env);
     return await handleConnectorStartPOST(request, context, {
       authServiceUrl: config.authServiceUrl,

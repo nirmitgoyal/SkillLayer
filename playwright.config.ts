@@ -7,13 +7,14 @@ export default defineConfig({
     timeout: 5_000,
   },
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: "http://127.0.0.1:3100",
     trace: "on-first-retry",
   },
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 3000",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env.CI,
+    command:
+      "NEON_AUTH_BASE_URL=http://127.0.0.1:3100/api/auth-mock NEON_AUTH_COOKIE_SECRET=skilllayer-e2e-auth-cookie-secret-32 AUTH_ALLOWED_EMAILS=support-ops@example.com SKILLLAYER_E2E_AUTH_EMAIL=support-ops@example.com npm run dev -- --hostname 127.0.0.1 --port 3100",
+    url: "http://127.0.0.1:3100",
+    reuseExistingServer: false,
     timeout: 120_000,
   },
   projects: [

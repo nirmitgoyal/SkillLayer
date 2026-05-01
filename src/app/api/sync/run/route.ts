@@ -1,3 +1,4 @@
+import { rejectUnauthorizedApiRequest } from "@/lib/auth/api-route";
 import { ValidationFailureError } from "@/lib/domain/errors";
 import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
 import { errorToResponse } from "@/lib/runtime/http";
@@ -34,6 +35,10 @@ function sleep(milliseconds: number): Promise<void> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    const authResponse = await rejectUnauthorizedApiRequest(request);
+    if (authResponse) {
+      return authResponse;
+    }
     const config = loadOperationalRuntimeConfig(process.env);
     return await handleSyncPOST(request, {
       authServiceUrl: config.authServiceUrl,

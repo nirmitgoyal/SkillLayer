@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as reviewsGET } from "@/app/api/reviews/route";
 import { POST as resolveConflictPOST } from "@/app/api/reviews/refund/resolve-conflict/route";
 import { POST as approvePOST } from "@/app/api/reviews/refund/approve/route";
@@ -19,11 +19,21 @@ import { createDemoRepository } from "@/lib/storage/demo-repository";
 import { buildRefundSkill, compileSkillToYaml } from "@/lib/skills/schema";
 import type { ConnectorAccountRecord } from "@/lib/domain/types";
 
+vi.mock("@/lib/auth/api-route", () => ({
+  rejectUnauthorizedApiRequest: async () => null,
+}));
+
 function jsonRequest(path: string, body: Record<string, unknown>): Request {
   return new Request(`http://localhost${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+function getRequest(path: string): Request {
+  return new Request(`http://localhost${path}`, {
+    method: "GET",
   });
 }
 
@@ -76,7 +86,7 @@ describe("MVP route surface", () => {
   });
 
   it("lists review queue states and blocks approval before conflict resolution", async () => {
-    const response = await reviewsGET();
+    const response = await reviewsGET(getRequest("/api/reviews"));
     const body = await response.json();
 
     expect(body.items.map((item: { reviewState: string }) => item.reviewState)).toEqual([
@@ -338,7 +348,7 @@ describe("MVP route surface", () => {
     const envSnapshot = captureEnv(connectorStartEnvNames);
     clearEnv(connectorStartEnvNames);
     try {
-      const response = await sourcesGET();
+      const response = await sourcesGET(getRequest("/api/sources"));
 
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({

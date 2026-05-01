@@ -33,6 +33,8 @@ const connectorStartEnvNames = [
   "CONNECTOR_AUTH_BASE_URL",
   "CONNECTOR_AUTH_SERVICE_URL",
   "DATABASE_URL",
+  "LINEAR_SYNC_PAGE_SIZE",
+  "LINEAR_SYNC_RETRY_COUNT",
   "NOTION_SYNC_PAGE_SIZE",
   "NOTION_SYNC_RETRY_COUNT",
   "SKILLLAYER_WORKSPACE_ID",
@@ -141,6 +143,21 @@ describe("MVP route surface", () => {
     expect(body.source).toBe("notion");
     expect(body.state).toMatch(/^state_notion_/);
     expect(body.sessionId).toMatch(/^session_notion_/);
+  });
+
+  it("builds Linear connector start URLs through the hosted OAuth adapter", async () => {
+    const response = await handleConnectorStartPOST(
+      jsonRequest("/api/connectors/linear/start", {}),
+      { params: Promise.resolve({ source: "linear" }) },
+      { authServiceUrl: "https://auth.tracesearch.tech" },
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.authorizationUrl).toContain("https://auth.tracesearch.tech/linear/oauth/start");
+    expect(body.source).toBe("linear");
+    expect(body.state).toMatch(/^state_linear_/);
+    expect(body.sessionId).toMatch(/^session_linear_/);
   });
 
   it("starts hosted OAuth without operational persistence env", async () => {
@@ -270,6 +287,41 @@ describe("MVP route surface", () => {
     });
   });
 
+  it("claims Linear accounts through hosted OAuth", async () => {
+    const repository = createDemoRepository();
+    const claimResponse = await handleConnectorClaimPOST(
+      jsonRequest("/api/connectors/linear/claim", {
+        state: "state_linear",
+        sessionId: "session_linear",
+      }),
+      { params: Promise.resolve({ source: "linear" }) },
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () =>
+          Response.json({
+            ready: true,
+            accessToken: "linear-access-token",
+            refreshToken: "linear-refresh-token",
+            expiresAt: 1_900_000_000_000,
+            userId: "user_123",
+            userName: "Ada Lovelace",
+            userEmail: "ada@example.com",
+            scope: ["read"],
+          }),
+        repository,
+        workspaceId: "ws_demo",
+      },
+    );
+
+    expect(claimResponse.status).toBe(200);
+    expect((await claimResponse.json()).account).toMatchObject({
+      source: "linear",
+      externalAccountId: "ada@example.com",
+      externalAccountName: "Ada Lovelace",
+    });
+  });
+
   it("lists persisted sources from the route repository", async () => {
     const repository = createDemoRepository();
     const response = await handleSourcesGET({ repository });
@@ -336,6 +388,8 @@ describe("MVP route surface", () => {
         });
       },
       now: () => new Date("2026-04-30T14:09:04.000Z"),
+      linearPageSize: 50,
+      linearRetryCount: 0,
       notionPageSize: 50,
       notionRetryCount: 0,
       repository,
@@ -344,6 +398,68 @@ describe("MVP route surface", () => {
       slackRetryCount: 0,
       workspaceId: "ws_demo",
     });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.job.status).toBe("completed");
+    expect(body.job.objectsIndexed).toBe(1);
+  });
+
+  it("runs a real Linear sync lifecycle through injected dependencies", async () => {
+    const repository = createDemoRepository();
+    const account: ConnectorAccountRecord = {
+      id: "conn_ws_demo_linear_ada@example.com",
+      source: "linear",
+      externalAccountId: "ada@example.com",
+      externalAccountName: "Ada Lovelace",
+      encryptedAccessToken: encryptConnectorToken("access-token", encryptionKey),
+      encryptedRefreshToken: encryptConnectorToken("refresh-token", encryptionKey),
+      scopes: ["read"],
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      createdAt: "2026-04-29T00:00:00.000Z",
+      updatedAt: "2026-04-29T00:00:00.000Z",
+    };
+    await repository.saveConnectorAccount(account);
+
+    const response = await handleSyncPOST(
+      jsonRequest("/api/sync/run", { source: "linear" }),
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () =>
+          Response.json({
+            data: {
+              issues: {
+                nodes: [
+                  {
+                    id: "lin_1",
+                    identifier: "SUP-1",
+                    title: "Technical handoff",
+                    description: "Escalate product bug to engineering.",
+                    url: "https://linear.app/acme/issue/SUP-1",
+                    createdAt: "2026-04-29T00:00:00.000Z",
+                    updatedAt: "2026-04-29T00:00:00.000Z",
+                    comments: {
+                      nodes: [{ id: "comment_1", body: "Needs product owner." }],
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          }),
+        linearPageSize: 50,
+        linearRetryCount: 0,
+        notionPageSize: 50,
+        notionRetryCount: 0,
+        now: () => new Date("2026-04-30T14:09:04.000Z"),
+        repository,
+        sleep: async () => undefined,
+        slackPageSize: 100,
+        slackRetryCount: 0,
+        workspaceId: "ws_demo",
+      },
+    );
 
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -409,6 +525,8 @@ describe("MVP route surface", () => {
             next_cursor: null,
           });
         },
+        linearPageSize: 50,
+        linearRetryCount: 0,
         notionPageSize: 50,
         notionRetryCount: 0,
         now: () => new Date("2026-04-30T14:09:04.000Z"),

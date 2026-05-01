@@ -40,6 +40,20 @@ describe("connector auth service client", () => {
     expect(url.searchParams.get("required_scopes")).toBeNull();
   });
 
+  it("builds hosted Linear start URLs through connector-auth-service", () => {
+    const url = buildConnectorAuthStartUrl({
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "linear",
+      state: "state_123",
+      sessionId: "session_123",
+    });
+
+    expect(url.toString()).toContain("/linear/oauth/start");
+    expect(url.searchParams.get("state")).toBe("state_123");
+    expect(url.searchParams.get("session_id")).toBe("session_123");
+    expect(url.searchParams.get("required_scopes")).toBeNull();
+  });
+
   it("rejects unsupported connector sources explicitly", () => {
     expect(() =>
       buildConnectorAuthStartUrl({
@@ -157,6 +171,42 @@ describe("connector auth service client", () => {
     expect(decryptConnectorToken(account.encryptedRefreshToken, encryptionKey)).toBe("");
   });
 
+  it("stores Linear claims with user identity and encrypted rotating tokens", async () => {
+    const repository = createDemoRepository();
+    const fetcher = async () =>
+      Response.json({
+        ready: true,
+        accessToken: "linear-access-token",
+        refreshToken: "linear-refresh-token",
+        expiresAt: 1_900_000_000_000,
+        userId: "user_123",
+        userName: "Ada Lovelace",
+        userEmail: "ada@example.com",
+        scope: ["read"],
+      });
+
+    const account = await claimConnectorAccount(repository, {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "linear",
+      state: "state_linear",
+      sessionId: "session_linear",
+      workspaceId: "ws_demo",
+      encryptionKeyBase64: encryptionKey,
+      fetcher,
+    });
+
+    expect(account.id).toBe("conn_ws_demo_linear_ada@example.com");
+    expect(account.externalAccountId).toBe("ada@example.com");
+    expect(account.externalAccountName).toBe("Ada Lovelace");
+    expect(account.scopes).toEqual(["read"]);
+    expect(decryptConnectorToken(account.encryptedAccessToken, encryptionKey)).toBe(
+      "linear-access-token",
+    );
+    expect(decryptConnectorToken(account.encryptedRefreshToken, encryptionKey)).toBe(
+      "linear-refresh-token",
+    );
+  });
+
   it("round-trips encrypted token payloads", () => {
     const encrypted = encryptConnectorToken("secret-token", encryptionKey);
 
@@ -220,6 +270,45 @@ describe("connector auth service client", () => {
     );
     expect(decryptConnectorToken(refreshed.encryptedRefreshToken, encryptionKey)).toBe(
       "new-refresh-token",
+    );
+  });
+
+  it("refreshes stored Linear connector accounts through the hosted Linear route", async () => {
+    const repository = createDemoRepository();
+    await repository.saveConnectorAccount({
+      id: "conn_ws_demo_linear_ada@example.com",
+      source: "linear",
+      externalAccountId: "ada@example.com",
+      externalAccountName: "Ada Lovelace",
+      encryptedAccessToken: encryptConnectorToken("old-linear-access-token", encryptionKey),
+      encryptedRefreshToken: encryptConnectorToken("old-linear-refresh-token", encryptionKey),
+      scopes: ["read"],
+      expiresAt: "2026-04-29T00:00:00.000Z",
+      createdAt: "2026-04-29T00:00:00.000Z",
+      updatedAt: "2026-04-29T00:00:00.000Z",
+    });
+
+    const refreshed = await refreshStoredConnectorAccount(repository, {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "linear",
+      encryptionKeyBase64: encryptionKey,
+      fetcher: async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(input.toString()).toBe("https://auth.tracesearch.tech/linear/oauth/refresh");
+        expect(String(init?.body)).toContain("old-linear-refresh-token");
+        return Response.json({
+          accessToken: "new-linear-access-token",
+          refreshToken: "new-linear-refresh-token",
+          expiresAt: 1_900_000_000_000,
+          scope: ["read"],
+        });
+      },
+    });
+
+    expect(decryptConnectorToken(refreshed.encryptedAccessToken, encryptionKey)).toBe(
+      "new-linear-access-token",
+    );
+    expect(decryptConnectorToken(refreshed.encryptedRefreshToken, encryptionKey)).toBe(
+      "new-linear-refresh-token",
     );
   });
 

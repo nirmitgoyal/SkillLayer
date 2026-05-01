@@ -29,6 +29,8 @@ function createRuntimeConfig(args: PostgresRepositoryArgs): OperationalRuntimeCo
     authServiceUrl: "https://auth.example.com",
     databaseUrl: args.connectionString,
     encryptionKeyBase64: Buffer.alloc(32).toString("base64"),
+    linearPageSize: 50,
+    linearRetryCount: 3,
     notionPageSize: 50,
     notionRetryCount: 3,
     slackPageSize: 100,

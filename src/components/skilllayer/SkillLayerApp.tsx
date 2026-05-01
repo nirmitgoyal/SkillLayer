@@ -64,7 +64,7 @@ interface SourceSummary {
   rateLimitedUntil: string | null;
 }
 
-type ConnectableSource = "slack" | "notion";
+type ConnectableSource = "slack" | "notion" | "linear";
 
 interface SyncJobSummary {
   id: string;
@@ -711,12 +711,18 @@ function connectorLabel(source: ConnectableSource): string {
   if (source === "slack") {
     return "Slack";
   }
+  if (source === "linear") {
+    return "Linear";
+  }
   return "Notion";
 }
 
 function syncObjectLabel(source: ConnectableSource, count: number): string {
   if (source === "slack") {
     return `${count} messages indexed`;
+  }
+  if (source === "linear") {
+    return `${count} tickets indexed`;
   }
   return `${count} pages indexed`;
 }
@@ -732,7 +738,7 @@ function SourcesScreen(props: {
   syncingSource: ConnectableSource | null;
 }): React.ReactElement {
   const rateLimitedSource = props.sources.find((source) => source.rateLimitedUntil);
-  const connectors: ConnectableSource[] = ["slack", "notion"];
+  const connectors: ConnectableSource[] = ["slack", "notion", "linear"];
   const syncInProgress = props.syncingSource !== null;
   return (
     <section className="mx-auto max-w-[1200px] px-10 py-8">

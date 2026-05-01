@@ -4,6 +4,8 @@ export interface OperationalRuntimeConfig {
   authServiceUrl: string;
   databaseUrl: string;
   encryptionKeyBase64: string;
+  linearPageSize: number;
+  linearRetryCount: number;
   notionPageSize: number;
   notionRetryCount: number;
   slackPageSize: number;
@@ -18,6 +20,8 @@ export interface ConnectorAuthRuntimeConfig {
 type RuntimeEnv = Record<string, string | undefined>;
 
 const DEFAULT_CONNECTOR_AUTH_SERVICE_URL = "https://auth.tracesearch.tech";
+const DEFAULT_LINEAR_SYNC_PAGE_SIZE = 50;
+const DEFAULT_LINEAR_SYNC_RETRY_COUNT = 1;
 const DEFAULT_NOTION_SYNC_PAGE_SIZE = 50;
 const DEFAULT_NOTION_SYNC_RETRY_COUNT = 1;
 const DEFAULT_SLACK_SYNC_PAGE_SIZE = 100;
@@ -130,6 +134,8 @@ export function loadOperationalRuntimeConfig(env: RuntimeEnv): OperationalRuntim
     authServiceUrl: connectorAuthServiceUrl(env),
     databaseUrl: databaseUrl(env),
     encryptionKeyBase64,
+    linearPageSize: optionalPositiveInteger(env, "LINEAR_SYNC_PAGE_SIZE", DEFAULT_LINEAR_SYNC_PAGE_SIZE),
+    linearRetryCount: optionalPositiveInteger(env, "LINEAR_SYNC_RETRY_COUNT", DEFAULT_LINEAR_SYNC_RETRY_COUNT),
     notionPageSize: optionalPositiveInteger(env, "NOTION_SYNC_PAGE_SIZE", DEFAULT_NOTION_SYNC_PAGE_SIZE),
     notionRetryCount: optionalPositiveInteger(env, "NOTION_SYNC_RETRY_COUNT", DEFAULT_NOTION_SYNC_RETRY_COUNT),
     slackPageSize: optionalPositiveInteger(env, "SLACK_SYNC_PAGE_SIZE", DEFAULT_SLACK_SYNC_PAGE_SIZE),

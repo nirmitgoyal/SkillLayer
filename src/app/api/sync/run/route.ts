@@ -2,17 +2,20 @@ import { ValidationFailureError } from "@/lib/domain/errors";
 import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
 import { errorToResponse } from "@/lib/runtime/http";
 import { createOperationalRepository } from "@/lib/runtime/repository";
+import { runLinearSync } from "@/lib/sync/linear";
 import { runNotionSync } from "@/lib/sync/notion";
 import { runSlackSync } from "@/lib/sync/slack";
 import type { SkillLayerRepository } from "@/lib/storage/repository";
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-type RunnableSyncSource = "slack" | "notion";
+type RunnableSyncSource = "slack" | "notion" | "linear";
 
 interface SyncHandlerArgs {
   authServiceUrl: string;
   encryptionKeyBase64: string;
   fetcher: Fetcher;
+  linearPageSize: number;
+  linearRetryCount: number;
   notionPageSize: number;
   notionRetryCount: number;
   now: () => Date;
@@ -36,6 +39,8 @@ export async function POST(request: Request): Promise<Response> {
       authServiceUrl: config.authServiceUrl,
       encryptionKeyBase64: config.encryptionKeyBase64,
       fetcher: fetch,
+      linearPageSize: config.linearPageSize,
+      linearRetryCount: config.linearRetryCount,
       notionPageSize: config.notionPageSize,
       notionRetryCount: config.notionRetryCount,
       now: () => new Date(),
@@ -66,7 +71,7 @@ async function syncSourceFromRequest(request: Request): Promise<RunnableSyncSour
   if (body.source === undefined) {
     return "slack";
   }
-  if (body.source === "slack" || body.source === "notion") {
+  if (body.source === "slack" || body.source === "notion" || body.source === "linear") {
     return body.source;
   }
   throw new ValidationFailureError("Unsupported sync source", {
@@ -84,6 +89,19 @@ export async function handleSyncPOST(request: Request, args: SyncHandlerArgs): P
       now: args.now,
       pageSize: args.slackPageSize,
       retryCount: args.slackRetryCount,
+      sleep: args.sleep,
+      workspaceId: args.workspaceId,
+    });
+    return Response.json({ job });
+  }
+  if (source === "linear") {
+    const job = await runLinearSync(args.repository, {
+      authServiceUrl: args.authServiceUrl,
+      encryptionKeyBase64: args.encryptionKeyBase64,
+      fetcher: args.fetcher,
+      now: args.now,
+      pageSize: args.linearPageSize,
+      retryCount: args.linearRetryCount,
       sleep: args.sleep,
       workspaceId: args.workspaceId,
     });

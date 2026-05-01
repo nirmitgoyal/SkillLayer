@@ -69,7 +69,6 @@ function buildSourceObject(args: {
   createdAt: string;
   updatedAt: string;
   text: string;
-  rawSnapshotUri: string | null;
 }): SourceObjectRecord {
   return {
     id: objectId(args.sourceId, args.externalId),
@@ -83,7 +82,6 @@ function buildSourceObject(args: {
     updatedAt: args.updatedAt,
     acl: ["support_team"],
     contentHash: sha256Text(args.text),
-    rawSnapshotUri: args.rawSnapshotUri,
   };
 }
 
@@ -141,7 +139,6 @@ export async function ingestSlack(args: SlackIngestionArgs): Promise<IngestionRe
         createdAt: new Date(Number(message.ts.split(".")[0]) * 1000).toISOString(),
         updatedAt: new Date(Number(message.ts.split(".")[0]) * 1000).toISOString(),
         text,
-        rawSnapshotUri: `s3://skilllayer/raw/slack/${externalId}.json`,
       });
       objects.push(sourceObject);
       evidence.push(buildEvidence({ sourceObject, sourceType: "slack", text }));
@@ -214,7 +211,6 @@ export async function ingestNotion(args: BaseIngestionArgs): Promise<IngestionRe
       createdAt: page.last_edited_time ?? new Date().toISOString(),
       updatedAt: page.last_edited_time ?? new Date().toISOString(),
       text,
-      rawSnapshotUri: `s3://skilllayer/raw/notion/${page.id}.json`,
     });
     objects.push(sourceObject);
     evidence.push(buildEvidence({ sourceObject, sourceType: "notion", text }));
@@ -263,7 +259,6 @@ export async function ingestGmail(args: GmailIngestionArgs): Promise<IngestionRe
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       text,
-      rawSnapshotUri: `s3://skilllayer/raw/gmail/${message.id}.json`,
     });
     objects.push(sourceObject);
     evidence.push(buildEvidence({ sourceObject, sourceType: "gmail", text }));
@@ -324,7 +319,6 @@ export async function ingestLinear(args: BaseIngestionArgs): Promise<IngestionRe
       createdAt: issue.createdAt,
       updatedAt: issue.updatedAt,
       text,
-      rawSnapshotUri: `s3://skilllayer/raw/linear/${issue.id}.json`,
     });
     objects.push(sourceObject);
     evidence.push(buildEvidence({ sourceObject, sourceType: "linear", text }));

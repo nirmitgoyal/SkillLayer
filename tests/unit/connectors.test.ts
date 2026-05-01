@@ -26,6 +26,20 @@ describe("connector auth service client", () => {
     expect(url.searchParams.get("required_scopes")).toBeNull();
   });
 
+  it("builds hosted Notion start URLs through connector-auth-service", () => {
+    const url = buildConnectorAuthStartUrl({
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "notion",
+      state: "state_123",
+      sessionId: "session_123",
+    });
+
+    expect(url.toString()).toContain("/notion/oauth/start");
+    expect(url.searchParams.get("state")).toBe("state_123");
+    expect(url.searchParams.get("session_id")).toBe("session_123");
+    expect(url.searchParams.get("required_scopes")).toBeNull();
+  });
+
   it("rejects unsupported connector sources explicitly", () => {
     expect(() =>
       buildConnectorAuthStartUrl({
@@ -110,6 +124,39 @@ describe("connector auth service client", () => {
     expect(betaAccount.id).toBe("conn_ws_beta_slack_T123");
   });
 
+  it("stores Notion claims with workspace identity and valid empty refresh tokens", async () => {
+    const repository = createDemoRepository();
+    const fetcher = async () =>
+      Response.json({
+        ready: true,
+        accessToken: "notion-access-token",
+        refreshToken: "",
+        expiresAt: 2_100_000_000_000,
+        botId: "bot_123",
+        workspaceId: "workspace_123",
+        workspaceName: "Support Wiki",
+        scope: [],
+      });
+
+    const account = await claimConnectorAccount(repository, {
+      authServiceUrl: "https://auth.tracesearch.tech",
+      source: "notion",
+      state: "state_notion",
+      sessionId: "session_notion",
+      workspaceId: "ws_demo",
+      encryptionKeyBase64: encryptionKey,
+      fetcher,
+    });
+
+    expect(account.id).toBe("conn_ws_demo_notion_workspace_123");
+    expect(account.externalAccountId).toBe("workspace_123");
+    expect(account.externalAccountName).toBe("Support Wiki");
+    expect(decryptConnectorToken(account.encryptedAccessToken, encryptionKey)).toBe(
+      "notion-access-token",
+    );
+    expect(decryptConnectorToken(account.encryptedRefreshToken, encryptionKey)).toBe("");
+  });
+
   it("round-trips encrypted token payloads", () => {
     const encrypted = encryptConnectorToken("secret-token", encryptionKey);
 
@@ -174,5 +221,33 @@ describe("connector auth service client", () => {
     expect(decryptConnectorToken(refreshed.encryptedRefreshToken, encryptionKey)).toBe(
       "new-refresh-token",
     );
+  });
+
+  it("rejects refresh for connector accounts without refresh tokens", async () => {
+    const repository = createDemoRepository();
+    await repository.saveConnectorAccount({
+      id: "conn_ws_demo_notion_workspace_123",
+      source: "notion",
+      externalAccountId: "workspace_123",
+      externalAccountName: "Support Wiki",
+      encryptedAccessToken: encryptConnectorToken("access-token", encryptionKey),
+      encryptedRefreshToken: encryptConnectorToken("", encryptionKey),
+      scopes: [],
+      expiresAt: "2026-04-29T00:00:00.000Z",
+      createdAt: "2026-04-29T00:00:00.000Z",
+      updatedAt: "2026-04-29T00:00:00.000Z",
+    });
+
+    await expect(
+      refreshStoredConnectorAccount(repository, {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        source: "notion",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () => Response.json({}),
+      }),
+    ).rejects.toMatchObject({
+      code: "validation_failure",
+      context: { source: "notion" },
+    });
   });
 });

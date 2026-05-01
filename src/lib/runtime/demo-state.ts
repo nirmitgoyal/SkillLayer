@@ -119,18 +119,22 @@ export async function approveRefundSkill(): Promise<SkillVersionRecord> {
     version: "1.0.0",
     status: "approved",
     ownerId: "user_support_ops_lead",
-    compiledYamlUri: "s3://skilllayer/skills/customer_ops/refunds/1.0.0.yaml",
+    compiledYaml: compileSkillToYaml(skill),
     approvedAt: new Date().toISOString(),
     expiresAt: skill.skill.freshness.expires_at,
     skill,
   };
-  await runtime.repository.saveSkillVersion(version);
+  const existingVersion = await runtime.repository.getSkillVersion(skill.skill.id);
+  const approvedVersion =
+    existingVersion?.version === version.version
+      ? existingVersion
+      : await runtime.repository.saveSkillVersion(version);
   runtime.registryOverrides.set(skill.skill.id, {
     version: "1.0.0",
     status: "approved",
     retrievable: true,
   });
-  return structuredClone(version);
+  return structuredClone(approvedVersion);
 }
 
 function baseRegistryRows(): RegistrySkillRow[] {
@@ -224,7 +228,7 @@ export async function commitSkillVersion(
     version: "1.0.0",
     status: "approved",
     ownerId: "user_support_ops_lead",
-    compiledYamlUri: "s3://skilllayer/skills/customer_ops/refunds/1.0.0.yaml",
+    compiledYaml: yaml,
     approvedAt: new Date().toISOString(),
     expiresAt: skill.skill.freshness.expires_at,
     skill,

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { POST } from "@/app/api/v1/context/retrieve/route";
+import { handleRetrieveContextPOST } from "@/app/api/v1/context/retrieve/route";
+import { createDemoRepository } from "@/lib/storage/demo-repository";
 
 describe("POST /api/v1/context/retrieve", () => {
   it("returns n8n-ready deterministic retrieval guidance", async () => {
-    const response = await POST(
+    const response = await handleRetrieveContextPOST(
       new Request("http://localhost/api/v1/context/retrieve", {
         method: "POST",
         body: JSON.stringify({
@@ -20,6 +21,7 @@ describe("POST /api/v1/context/retrieve", () => {
           },
         }),
       }),
+      { repository: createDemoRepository() },
     );
 
     expect(response.status).toBe(200);

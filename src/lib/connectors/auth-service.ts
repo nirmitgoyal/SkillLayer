@@ -67,6 +67,10 @@ interface HostedClaimResponse {
   scope?: string[];
 }
 
+function hasTokenField(value: string | undefined): value is string {
+  return value !== undefined;
+}
+
 function assertSourceType(source: string): SourceType {
   if (source === "slack" || source === "notion" || source === "gmail" || source === "linear") {
     return source;
@@ -106,6 +110,41 @@ function externalAccountName(source: SourceType, claim: HostedClaimResponse): st
     return claim.email ?? "Gmail";
   }
   return claim.userName ?? claim.userEmail ?? "Linear";
+}
+
+type HostedTokenResponse = HostedClaimResponse & {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+};
+
+function assertResponseIncludesTokenFields(
+  source: SourceType,
+  claim: HostedClaimResponse,
+  message: string,
+): asserts claim is HostedTokenResponse {
+  const hasRefreshToken =
+    source === "notion" ? hasTokenField(claim.refreshToken) : Boolean(claim.refreshToken);
+  if (!claim.accessToken || !hasRefreshToken || typeof claim.expiresAt !== "number") {
+    throw new UpstreamServiceError(message, {
+      source,
+      claim,
+    });
+  }
+}
+
+function assertClaimIncludesTokenFields(
+  source: SourceType,
+  claim: HostedClaimResponse,
+): asserts claim is HostedTokenResponse {
+  assertResponseIncludesTokenFields(source, claim, "Connector claim omitted required token fields");
+}
+
+function assertRefreshIncludesTokenFields(
+  source: SourceType,
+  claim: HostedClaimResponse,
+): asserts claim is HostedTokenResponse {
+  assertResponseIncludesTokenFields(source, claim, "Connector refresh omitted required token fields");
 }
 
 async function readJsonResponse<T>(response: Response, source: SourceType): Promise<T> {
@@ -148,12 +187,7 @@ export async function claimConnectorAccount(
   if (!claim.ready) {
     throw new ConnectorClaimNotReadyError(args.source, args.state, args.sessionId);
   }
-  if (!claim.accessToken || !claim.refreshToken || !claim.expiresAt) {
-    throw new UpstreamServiceError("Connector claim omitted required token fields", {
-      source: args.source,
-      claim,
-    });
-  }
+  assertClaimIncludesTokenFields(args.source, claim);
 
   const now = new Date().toISOString();
   const accountExternalId = externalAccountId(args.source, claim);
@@ -199,12 +233,7 @@ export async function refreshConnectorAccount(
     }),
   });
   const claim = await readJsonResponse<HostedClaimResponse>(response, args.source);
-  if (!claim.accessToken || !claim.refreshToken || !claim.expiresAt) {
-    throw new UpstreamServiceError("Connector refresh omitted required token fields", {
-      source: args.source,
-      claim,
-    });
-  }
+  assertRefreshIncludesTokenFields(args.source, claim);
   const refreshedAccount: ConnectorAccountRecord = {
     ...existingAccount,
     encryptedAccessToken: encryptConnectorToken(claim.accessToken, args.encryptionKeyBase64),
@@ -230,6 +259,14 @@ export async function refreshStoredConnectorAccount(
     existingAccount.encryptedRefreshToken,
     args.encryptionKeyBase64,
   );
+  if (refreshToken.trim().length === 0) {
+    throw new ValidationFailureError(
+      "Connector account does not include a refresh token; reconnect the connector before refresh",
+      {
+        source: args.source,
+      },
+    );
+  }
   return refreshConnectorAccount(repository, {
     authServiceUrl: args.authServiceUrl,
     source: args.source,

@@ -56,7 +56,6 @@ export interface SourceObjectRecord {
   updatedAt: string;
   acl: string[];
   contentHash: string;
-  rawSnapshotUri: string | null;
 }
 
 export interface EvidenceChunkRecord {
@@ -173,8 +172,8 @@ export interface SkillVersionRecord {
   skillId: string;
   version: string;
   status: SkillStatus;
-  ownerId: string;
-  compiledYamlUri: string;
+  ownerId: string | null;
+  compiledYaml: string;
   approvedAt: string | null;
   expiresAt: string | null;
   skill: SkillFile;

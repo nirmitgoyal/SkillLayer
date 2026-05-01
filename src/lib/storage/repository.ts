@@ -20,6 +20,7 @@ export interface SkillLayerRepository {
   listSkillVersions(): Promise<SkillVersionRecord[]>;
   getSkillVersion(skillId: string): Promise<SkillVersionRecord | null>;
   saveSkillVersion(version: SkillVersionRecord): Promise<SkillVersionRecord>;
+  deleteSkillVersion(skillId: string, version: string): Promise<void>;
   setSkillStatus(skillId: string, status: SkillStatus): Promise<void>;
   listEvidenceByIds(evidenceIds: string[]): Promise<EvidenceChunkRecord[]>;
   listEvidence(): Promise<EvidenceChunkRecord[]>;

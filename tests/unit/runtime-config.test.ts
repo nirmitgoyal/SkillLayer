@@ -29,6 +29,8 @@ describe("operational runtime config", () => {
   it("parses explicit Slack sync tuning values", () => {
     const config = loadOperationalRuntimeConfig({
       DATABASE_URL: "postgres://skilllayer:skilllayer@localhost:5432/skilllayer",
+      NOTION_SYNC_PAGE_SIZE: "30",
+      NOTION_SYNC_RETRY_COUNT: "4",
       SKILLLAYER_WORKSPACE_ID: "ws_pilot_1",
       SLACK_SYNC_PAGE_SIZE: "25",
       SLACK_SYNC_RETRY_COUNT: "2",
@@ -37,6 +39,8 @@ describe("operational runtime config", () => {
 
     expect(config).toMatchObject({
       authServiceUrl: "https://auth.tracesearch.tech",
+      notionPageSize: 30,
+      notionRetryCount: 4,
       slackPageSize: 25,
       slackRetryCount: 2,
       workspaceId: "ws_pilot_1",
@@ -52,6 +56,8 @@ describe("operational runtime config", () => {
 
     expect(config.slackPageSize).toBe(100);
     expect(config.slackRetryCount).toBe(1);
+    expect(config.notionPageSize).toBe(50);
+    expect(config.notionRetryCount).toBe(1);
   });
 
   it("accepts NEON_DATABASE_URL for operational persistence", () => {

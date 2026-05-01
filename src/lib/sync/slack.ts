@@ -317,7 +317,6 @@ function buildSourceObject(args: {
     updatedAt: createdAt,
     acl: sourceAcl,
     contentHash: `sha256:${sha256Text(args.text)}`,
-    rawSnapshotUri: `s3://skilllayer/raw/slack/${args.account.externalAccountId}/${externalId}.json`,
   };
 }
 

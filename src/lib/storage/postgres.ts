@@ -9,6 +9,7 @@ import type {
   SourceType,
   SyncJobRecord,
 } from "@/lib/domain/types";
+import { ValidationFailureError } from "@/lib/domain/errors";
 import type { SkillLayerRepository } from "@/lib/storage/repository";
 
 const { Pool } = pg;
@@ -60,7 +61,6 @@ function sourceObjectRowToRecord(row: Record<string, unknown>): SourceObjectReco
     updatedAt: new Date(String(row.updated_at)).toISOString(),
     acl: row.acl as string[],
     contentHash: String(row.content_hash),
-    rawSnapshotUri: row.raw_snapshot_uri ? String(row.raw_snapshot_uri) : null,
   };
 }
 
@@ -97,8 +97,8 @@ function skillVersionRowToRecord(row: Record<string, unknown>): SkillVersionReco
     skillId: String(row.skill_id),
     version: String(row.version),
     status: row.status as SkillStatus,
-    ownerId: String(row.owner_id),
-    compiledYamlUri: String(row.compiled_yaml_uri),
+    ownerId: row.owner_id ? String(row.owner_id) : null,
+    compiledYaml: String(row.compiled_yaml),
     approvedAt: row.approved_at ? new Date(String(row.approved_at)).toISOString() : null,
     expiresAt: row.expires_at ? new Date(String(row.expires_at)).toISOString() : null,
     skill: row.skill_json as SkillVersionRecord["skill"],
@@ -187,8 +187,8 @@ export function createPostgresRepository(args: PostgresRepositoryArgs): SkillLay
       const result = await pool.query(
         `insert into source_objects (
           id, workspace_id, source_id, external_id, type, url, title, author,
-          created_at, updated_at, acl, content_hash, raw_snapshot_uri
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          created_at, updated_at, acl, content_hash
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
         on conflict (id) do update set
           source_id = excluded.source_id,
           external_id = excluded.external_id,
@@ -199,8 +199,7 @@ export function createPostgresRepository(args: PostgresRepositoryArgs): SkillLay
           created_at = excluded.created_at,
           updated_at = excluded.updated_at,
           acl = excluded.acl,
-          content_hash = excluded.content_hash,
-          raw_snapshot_uri = excluded.raw_snapshot_uri
+          content_hash = excluded.content_hash
         returning *`,
         [
           sourceObject.id,
@@ -215,7 +214,6 @@ export function createPostgresRepository(args: PostgresRepositoryArgs): SkillLay
           sourceObject.updatedAt,
           sourceObject.acl,
           sourceObject.contentHash,
-          sourceObject.rawSnapshotUri,
         ],
       );
       return sourceObjectRowToRecord(result.rows[0]);
@@ -304,33 +302,74 @@ export function createPostgresRepository(args: PostgresRepositoryArgs): SkillLay
       return result.rows[0] ? skillVersionRowToRecord(result.rows[0]) : null;
     },
     async saveSkillVersion(version: SkillVersionRecord): Promise<SkillVersionRecord> {
-      const result = await pool.query(
-        `insert into skill_versions (
-          id, workspace_id, skill_id, version, status, owner_id, compiled_yaml_uri,
-          skill_json, approved_at, expires_at
-        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        on conflict (skill_id, version) do update set
-          status = excluded.status,
-          owner_id = excluded.owner_id,
-          compiled_yaml_uri = excluded.compiled_yaml_uri,
-          skill_json = excluded.skill_json,
-          approved_at = excluded.approved_at,
-          expires_at = excluded.expires_at
-        returning *`,
-        [
-          version.id,
-          args.workspaceId,
-          version.skillId,
-          version.version,
-          version.status,
-          version.ownerId,
-          version.compiledYamlUri,
-          version.skill,
-          version.approvedAt,
-          version.expiresAt,
-        ],
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `insert into skills (id, workspace_id, title, domain, owner_id)
+           values ($1,$2,$3,$4,$5)
+           on conflict (workspace_id, id) do update set
+             title = excluded.title,
+             domain = excluded.domain,
+             owner_id = excluded.owner_id`,
+          [
+            version.skillId,
+            args.workspaceId,
+            version.skill.skill.title,
+            version.skill.skill.domain,
+            version.ownerId,
+          ],
+        );
+        const result = await client.query(
+          `insert into skill_versions (
+            id, workspace_id, skill_id, version, status, owner_id, compiled_yaml,
+            skill_json, approved_at, expires_at
+          ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+          on conflict (workspace_id, skill_id, version) do update set
+            status = excluded.status,
+            owner_id = excluded.owner_id,
+            compiled_yaml = excluded.compiled_yaml,
+            skill_json = excluded.skill_json,
+            approved_at = excluded.approved_at,
+            expires_at = excluded.expires_at
+          where excluded.version = 'draft'
+          returning *`,
+          [
+            version.id,
+            args.workspaceId,
+            version.skillId,
+            version.version,
+            version.status,
+            version.ownerId,
+            version.compiledYaml,
+            version.skill,
+            version.approvedAt,
+            version.expiresAt,
+          ],
+        );
+        if (!result.rows[0]) {
+          throw new ValidationFailureError(
+            "Skill version already exists and approved versions are immutable",
+            {
+              skillId: version.skillId,
+              version: version.version,
+            },
+          );
+        }
+        await client.query("commit");
+        return skillVersionRowToRecord(result.rows[0]);
+      } catch (error) {
+        await client.query("rollback").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async deleteSkillVersion(skillId: string, version: string): Promise<void> {
+      await pool.query(
+        "delete from skill_versions where workspace_id = $1 and skill_id = $2 and version = $3",
+        [args.workspaceId, skillId, version],
       );
-      return skillVersionRowToRecord(result.rows[0]);
     },
     async setSkillStatus(skillId: string, status: SkillStatus): Promise<void> {
       await pool.query(

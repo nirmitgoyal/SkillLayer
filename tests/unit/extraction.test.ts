@@ -4,7 +4,7 @@ import {
   markSkillsStaleForDeletedSource,
   resolveSkillConflict,
 } from "@/lib/extraction/customer-ops";
-import { buildRefundSkill } from "@/lib/skills/schema";
+import { buildRefundSkill, compileSkillToYaml } from "@/lib/skills/schema";
 import type { EvidenceChunkRecord, SkillVersionRecord } from "@/lib/domain/types";
 
 const evidence: EvidenceChunkRecord[] = [
@@ -62,16 +62,17 @@ describe("deterministic Customer Ops extraction", () => {
   });
 
   it("marks approved skills stale when their source evidence is deleted", () => {
+    const skill = buildRefundSkill("approved", "1.0.0");
     const version: SkillVersionRecord = {
       id: "skillver_001",
       skillId: "customer_ops.refunds.handle_refund_request",
       version: "1.0.0",
       status: "approved",
       ownerId: "user_support_ops_lead",
-      compiledYamlUri: "s3://skills/customer_ops/refunds/1.0.0.yaml",
+      compiledYaml: compileSkillToYaml(skill),
       approvedAt: "2026-04-29T00:00:00Z",
       expiresAt: "2026-05-29T00:00:00Z",
-      skill: buildRefundSkill("approved", "1.0.0"),
+      skill,
     };
 
     const [stale] = markSkillsStaleForDeletedSource([version], "obj_notion_refund");

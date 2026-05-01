@@ -39,7 +39,9 @@ interface RegistryRow {
   version: string;
   status: "approved" | "draft" | "stale" | "disabled";
   owner: string;
+  retrievable: boolean;
   usage: string;
+  compiledYaml: string;
 }
 
 interface EditingSkill {
@@ -62,6 +64,8 @@ interface SourceSummary {
   rateLimitedUntil: string | null;
 }
 
+type ConnectableSource = "slack" | "notion";
+
 interface SyncJobSummary {
   id: string;
   sourceId: string | null;
@@ -72,10 +76,13 @@ interface SyncJobSummary {
   message: string;
 }
 
-interface PendingSlackAuth {
+interface PendingConnectorAuth {
+  source: ConnectableSource;
   state: string;
   sessionId: string;
 }
+
+type PendingConnectorAuths = Partial<Record<ConnectableSource, PendingConnectorAuth>>;
 
 const toneClasses: Record<Tone, string> = {
   neutral: "bg-[#F8F7FC] text-[#000E38] border-[#E7E2F5]",
@@ -114,45 +121,6 @@ const refundYaml = `skill:
     last_reviewed_at: "2026-04-29"
     expires_at: "2026-05-29"`;
 
-const initialRegistryRows: RegistryRow[] = [
-  {
-    id: "customer_ops.refunds.handle_refund_request",
-    title: "Handle customer refund request",
-    domain: "Customer Operations",
-    version: "draft",
-    status: "draft",
-    owner: "Support Ops Lead",
-    usage: "0 retrievals",
-  },
-  {
-    id: "customer_ops.escalation.route_customer_escalation",
-    title: "Route customer escalation",
-    domain: "Customer Operations",
-    version: "1.0.0",
-    status: "approved",
-    owner: "CX Manager",
-    usage: "92 retrievals · 14 reviews",
-  },
-  {
-    id: "customer_ops.handoff.technical_handoff",
-    title: "Technical handoff to engineering / product",
-    domain: "Customer Operations",
-    version: "0.9.0",
-    status: "draft",
-    owner: "—",
-    usage: "Not retrievable by agents",
-  },
-  {
-    id: "customer_ops.pricing.exception_request",
-    title: "Pricing exception request",
-    domain: "Customer Operations",
-    version: "1.2.0",
-    status: "stale",
-    owner: "Billing Lead",
-    usage: "31 retrievals · 5 reviews",
-  },
-];
-
 async function responseErrorMessage(response: Response): Promise<string> {
   const body = await response.text();
   if (body.length === 0) {
@@ -173,6 +141,15 @@ async function fetchSourceSummaries(): Promise<SourceSummary[]> {
   }
   const body = (await response.json()) as { sources: SourceSummary[] };
   return body.sources;
+}
+
+async function fetchSkillRegistryRows(): Promise<RegistryRow[]> {
+  const response = await fetch("/api/skills");
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response));
+  }
+  const body = (await response.json()) as { skills: RegistryRow[] };
+  return body.skills;
 }
 
 function formatDateTime(value: string | null): string {
@@ -198,16 +175,18 @@ function latestSyncLabel(sources: SourceSummary[]): string {
 
 export function SkillLayerApp(): React.ReactElement {
   const [view, setView] = useState<View>("home");
-  const [syncing, setSyncing] = useState(false);
+  const [syncingSource, setSyncingSource] = useState<ConnectableSource | null>(null);
   const [lastSync, setLastSync] = useState("Never");
   const [toast, setToast] = useState<string | null>(null);
   const [conflictResolved, setConflictResolved] = useState(false);
   const [approved, setApproved] = useState(false);
-  const [registryRows, setRegistryRows] = useState<RegistryRow[]>(initialRegistryRows);
+  const [registryRows, setRegistryRows] = useState<RegistryRow[]>([]);
   const [sources, setSources] = useState<SourceSummary[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [sourcesError, setSourcesError] = useState<string | null>(null);
-  const [pendingSlackAuth, setPendingSlackAuth] = useState<PendingSlackAuth | null>(null);
+  const [skillsLoading, setSkillsLoading] = useState(true);
+  const [skillsError, setSkillsError] = useState<string | null>(null);
+  const [pendingConnectorAuths, setPendingConnectorAuths] = useState<PendingConnectorAuths>({});
 
   function showToast(message: string): void {
     setToast(message);
@@ -226,6 +205,18 @@ export function SkillLayerApp(): React.ReactElement {
       setSourcesError(message);
     } finally {
       setSourcesLoading(false);
+    }
+  }
+
+  async function loadSkills(): Promise<void> {
+    setSkillsLoading(true);
+    setSkillsError(null);
+    try {
+      setRegistryRows(await fetchSkillRegistryRows());
+    } catch (error) {
+      setSkillsError(error instanceof Error ? error.message : "Failed to load skills");
+    } finally {
+      setSkillsLoading(false);
     }
   }
 
@@ -256,9 +247,36 @@ export function SkillLayerApp(): React.ReactElement {
     };
   }, []);
 
-  async function connectSlack(): Promise<void> {
+  useEffect(() => {
+    let active = true;
+    void fetchSkillRegistryRows()
+      .then((skills) => {
+        if (!active) {
+          return;
+        }
+        setRegistryRows(skills);
+        setSkillsError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        setSkillsError(error instanceof Error ? error.message : "Failed to load skills");
+      })
+      .finally(() => {
+        if (active) {
+          setSkillsLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function connectConnector(source: ConnectableSource): Promise<void> {
+    const label = connectorLabel(source);
     try {
-      const response = await fetch("/api/connectors/slack/start", {
+      const response = await fetch(`/api/connectors/${source}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -271,51 +289,65 @@ export function SkillLayerApp(): React.ReactElement {
         state: string;
         sessionId: string;
       };
-      setPendingSlackAuth({
-        state: body.state,
-        sessionId: body.sessionId,
-      });
+      setPendingConnectorAuths((pending) => ({
+        ...pending,
+        [source]: {
+          source,
+          state: body.state,
+          sessionId: body.sessionId,
+        },
+      }));
       window.open(body.authorizationUrl, "_blank", "noopener,noreferrer");
-      showToast("Slack OAuth started · finish install in the opened tab");
+      showToast(`${label} OAuth started · finish install in the opened tab`);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Slack OAuth start failed");
+      showToast(error instanceof Error ? error.message : `${label} OAuth start failed`);
     }
   }
 
-  async function claimSlack(): Promise<void> {
-    if (!pendingSlackAuth) {
-      showToast("No Slack OAuth session is pending");
+  async function claimConnector(source: ConnectableSource): Promise<void> {
+    const label = connectorLabel(source);
+    const pendingAuth = pendingConnectorAuths[source];
+    if (!pendingAuth) {
+      showToast(`No ${label} OAuth session is pending`);
       return;
     }
     try {
-      const response = await fetch("/api/connectors/slack/claim", {
+      const response = await fetch(`/api/connectors/${source}/claim`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(pendingSlackAuth),
+        body: JSON.stringify({
+          state: pendingAuth.state,
+          sessionId: pendingAuth.sessionId,
+        }),
       });
       if (response.status === 202) {
-        showToast("Slack OAuth is not ready yet");
+        showToast(`${label} OAuth is not ready yet`);
         return;
       }
       if (!response.ok) {
         throw new Error(await responseErrorMessage(response));
       }
-      setPendingSlackAuth(null);
+      setPendingConnectorAuths((pending) => {
+        const nextPending = { ...pending };
+        delete nextPending[source];
+        return nextPending;
+      });
       await loadSources();
-      showToast("Slack connected");
+      showToast(`${label} connected`);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Slack OAuth claim failed");
+      showToast(error instanceof Error ? error.message : `${label} OAuth claim failed`);
     }
   }
 
-  async function runSync(): Promise<void> {
-    setSyncing(true);
-    showToast("Incremental sync started · honoring source ACLs");
+  async function runSync(source: ConnectableSource): Promise<void> {
+    const label = connectorLabel(source);
+    setSyncingSource(source);
+    showToast(`${label} incremental sync started · honoring source ACLs`);
     try {
       const response = await fetch("/api/sync/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "slack" }),
+        body: JSON.stringify({ source }),
       });
       if (!response.ok) {
         throw new Error(await responseErrorMessage(response));
@@ -323,12 +355,16 @@ export function SkillLayerApp(): React.ReactElement {
       const body = (await response.json()) as { job: SyncJobSummary };
       await loadSources();
       setLastSync(formatDateTime(body.job.completedAt ?? body.job.startedAt));
-      showToast(`Sync complete — ${body.job.objectsIndexed} messages indexed`);
+      showToast(`Sync complete · ${syncObjectLabel(source, body.job.objectsIndexed)}`);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Slack sync failed");
+      showToast(error instanceof Error ? error.message : `${label} sync failed`);
     } finally {
-      setSyncing(false);
+      setSyncingSource(null);
     }
+  }
+
+  async function runSlackSync(): Promise<void> {
+    await runSync("slack");
   }
 
   function approveRefundSkill(): void {
@@ -348,44 +384,45 @@ export function SkillLayerApp(): React.ReactElement {
     showToast("Approved skill v1 · now retrievable by agents");
   }
 
-  function saveRegistrySkill(id: string, values: EditingSkill, mode: "draft" | "commit"): void {
-    setRegistryRows((rows) =>
-      rows.map((row) =>
-        row.id === id
-          ? {
-              ...row,
-              title: values.title,
-              owner: values.owner,
-              domain: values.domain,
-              status: mode === "draft" ? "draft" : "approved",
-              version: mode === "draft" ? "draft" : "1.0.1",
-              usage: mode === "draft" ? "Not retrievable by agents" : "0 retrievals · newly committed",
-            }
-          : row,
-      ),
-    );
-    showToast(
-      mode === "draft"
-        ? `Saved as draft · ${id} not retrievable by agents`
-        : `Committed ${id} · new approved version published`,
-    );
+  async function saveRegistrySkill(id: string, values: EditingSkill, mode: "draft" | "commit"): Promise<boolean> {
+    const endpoint = mode === "draft" ? "save-draft" : "commit";
+    try {
+      const response = await fetch(`/api/skills/${id}/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      if (!response.ok) {
+        throw new Error(await responseErrorMessage(response));
+      }
+      await loadSkills();
+      showToast(
+        mode === "draft"
+          ? `Saved as draft · ${id} not retrievable by agents`
+          : `Committed ${id} · new approved version published`,
+      );
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : `Failed to save ${id}`);
+      return false;
+    }
   }
 
   return (
     <div className="flex h-screen w-full bg-[#F8F7FC] text-[#000E38]">
       <Shell view={view} setView={setView} lastSync={lastSync} />
       <main className="flex-1 overflow-auto">
-        {view === "home" && <HomeScreen setView={setView} onSync={runSync} />}
+        {view === "home" && <HomeScreen setView={setView} onSync={runSlackSync} />}
         {view === "sources" && (
           <SourcesScreen
             error={sourcesError}
             loading={sourcesLoading}
-            onClaimSlack={claimSlack}
-            onConnectSlack={connectSlack}
+            onClaimConnector={claimConnector}
+            onConnectConnector={connectConnector}
             onSync={runSync}
-            pendingSlackAuth={pendingSlackAuth}
+            pendingConnectorAuths={pendingConnectorAuths}
             sources={sources}
-            syncing={syncing}
+            syncingSource={syncingSource}
           />
         )}
         {view === "review-queue" && <ReviewQueueScreen setView={setView} />}
@@ -399,7 +436,13 @@ export function SkillLayerApp(): React.ReactElement {
           />
         )}
         {view === "registry" && (
-          <RegistryScreen rows={registryRows} setView={setView} onSave={saveRegistrySkill} />
+          <RegistryScreen
+            error={skillsError}
+            loading={skillsLoading}
+            rows={registryRows}
+            setView={setView}
+            onSave={saveRegistrySkill}
+          />
         )}
       </main>
       {toast ? (
@@ -664,17 +707,33 @@ function sourceObjectLabel(source: SourceSummary): string {
   return `${source.objectCount} tickets`;
 }
 
+function connectorLabel(source: ConnectableSource): string {
+  if (source === "slack") {
+    return "Slack";
+  }
+  return "Notion";
+}
+
+function syncObjectLabel(source: ConnectableSource, count: number): string {
+  if (source === "slack") {
+    return `${count} messages indexed`;
+  }
+  return `${count} pages indexed`;
+}
+
 function SourcesScreen(props: {
   error: string | null;
   loading: boolean;
-  onClaimSlack: () => void;
-  onConnectSlack: () => void;
-  onSync: () => void;
-  pendingSlackAuth: PendingSlackAuth | null;
+  onClaimConnector: (source: ConnectableSource) => void;
+  onConnectConnector: (source: ConnectableSource) => void;
+  onSync: (source: ConnectableSource) => void;
+  pendingConnectorAuths: PendingConnectorAuths;
   sources: SourceSummary[];
-  syncing: boolean;
+  syncingSource: ConnectableSource | null;
 }): React.ReactElement {
   const rateLimitedSource = props.sources.find((source) => source.rateLimitedUntil);
+  const connectors: ConnectableSource[] = ["slack", "notion"];
+  const syncInProgress = props.syncingSource !== null;
   return (
     <section className="mx-auto max-w-[1200px] px-10 py-8">
       <ScreenHeader
@@ -682,33 +741,44 @@ function SourcesScreen(props: {
         subtitle="Connected sources preserve scopes, source_acl, object counts, redaction, and sync state."
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={props.onConnectSlack}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
-            >
-              <ExternalLink size={14} />
-              Connect Slack
-            </button>
-            {props.pendingSlackAuth ? (
-              <button
-                type="button"
-                onClick={props.onClaimSlack}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
-              >
-                <CheckCircle2 size={14} />
-                Check Slack
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={props.onSync}
-              disabled={props.syncing}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px] disabled:opacity-60"
-            >
-              <RefreshCw size={14} className={props.syncing ? "animate-spin" : ""} />
-              {props.syncing ? "Syncing…" : "Run incremental sync"}
-            </button>
+            {connectors.map((source) => {
+              const label = connectorLabel(source);
+              const pendingAuth = props.pendingConnectorAuths[source];
+              return (
+                <div key={source} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => props.onConnectConnector(source)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
+                  >
+                    <ExternalLink size={14} />
+                    Connect {label}
+                  </button>
+                  {pendingAuth ? (
+                    <button
+                      type="button"
+                      onClick={() => props.onClaimConnector(source)}
+                      className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px]"
+                    >
+                      <CheckCircle2 size={14} />
+                      Check {label}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => props.onSync(source)}
+                    disabled={syncInProgress}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#E7E2F5] bg-white px-4 py-2 text-[13px] disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={props.syncingSource === source ? "animate-spin" : ""}
+                    />
+                    {props.syncingSource === source ? "Syncing…" : `Sync ${label}`}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         }
       />
@@ -1140,9 +1210,11 @@ function TestsPanel(): React.ReactElement {
 }
 
 function RegistryScreen(props: {
+  error: string | null;
+  loading: boolean;
   rows: RegistryRow[];
   setView: (view: View) => void;
-  onSave: (id: string, values: EditingSkill, mode: "draft" | "commit") => void;
+  onSave: (id: string, values: EditingSkill, mode: "draft" | "commit") => Promise<boolean>;
 }): React.ReactElement {
   const [editing, setEditing] = useState<EditingSkill | null>(null);
   return (
@@ -1170,7 +1242,21 @@ function RegistryScreen(props: {
             </tr>
           </thead>
           <tbody>
-            {props.rows.map((row) => (
+            {props.loading ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-6 text-center text-[#46507A]">
+                  Loading skills…
+                </td>
+              </tr>
+            ) : null}
+            {!props.loading && props.error ? (
+              <tr>
+                <td colSpan={6} className="px-4 py-6 text-center text-[#9F1239]">
+                  {props.error}
+                </td>
+              </tr>
+            ) : null}
+            {!props.loading && !props.error ? props.rows.map((row) => (
               <tr key={row.id} className="border-b border-[#F1ECFE]">
                 <td className="w-[60px] px-4 py-3">
                   <button
@@ -1182,7 +1268,7 @@ function RegistryScreen(props: {
                         title: row.title,
                         owner: row.owner,
                         domain: row.domain,
-                        yaml: refundYaml,
+                        yaml: row.compiledYaml,
                       })
                     }
                     className="grid h-7 w-7 place-items-center rounded-md border border-[#E7E2F5] bg-white text-[#3D2E7C]"
@@ -1196,7 +1282,7 @@ function RegistryScreen(props: {
                 <td className="px-4 py-3">{row.version}</td>
                 <td className="px-4 py-3"><SkillStatusBadge status={row.status} /></td>
               </tr>
-            ))}
+            )) : null}
           </tbody>
         </table>
       </div>
@@ -1210,8 +1296,11 @@ function RegistryScreen(props: {
           editing={editing}
           setEditing={setEditing}
           onSave={(mode) => {
-            props.onSave(editing.id, editing, mode);
-            setEditing(null);
+            void props.onSave(editing.id, editing, mode).then((saved) => {
+              if (saved) {
+                setEditing(null);
+              }
+            });
           }}
         />
       ) : null}

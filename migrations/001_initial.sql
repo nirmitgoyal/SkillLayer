@@ -58,7 +58,6 @@ CREATE TABLE IF NOT EXISTS source_objects (
   updated_at timestamptz NOT NULL,
   acl text[] NOT NULL,
   content_hash text NOT NULL,
-  raw_snapshot_uri text,
   UNIQUE (source_id, external_id)
 );
 
@@ -95,51 +94,59 @@ CREATE TABLE IF NOT EXISTS knowledge_claims (
 );
 
 CREATE TABLE IF NOT EXISTS skills (
-  id text PRIMARY KEY,
+  id text NOT NULL,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   title text NOT NULL,
   domain text NOT NULL,
   owner_id text REFERENCES users(id),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT skills_pkey PRIMARY KEY (workspace_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS skill_versions (
-  id text PRIMARY KEY,
+  id text NOT NULL,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  skill_id text NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  skill_id text NOT NULL,
   version text NOT NULL,
   status text NOT NULL CHECK (status IN ('draft', 'approved', 'stale', 'disabled')),
   owner_id text REFERENCES users(id),
-  compiled_yaml_uri text NOT NULL,
+  compiled_yaml text NOT NULL,
   skill_json jsonb NOT NULL,
   approved_at timestamptz,
   expires_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (skill_id, version)
+  CONSTRAINT skill_versions_pkey PRIMARY KEY (workspace_id, id),
+  CONSTRAINT skill_versions_workspace_skill_fkey
+    FOREIGN KEY (workspace_id, skill_id) REFERENCES skills(workspace_id, id) ON DELETE CASCADE,
+  CONSTRAINT skill_versions_workspace_skill_version_key UNIQUE (workspace_id, skill_id, version)
 );
 
 CREATE TABLE IF NOT EXISTS skill_reviews (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  skill_id text NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  skill_id text NOT NULL,
   status text NOT NULL,
   risk text NOT NULL,
   owner_id text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
-  resolved_at timestamptz
+  resolved_at timestamptz,
+  CONSTRAINT skill_reviews_workspace_skill_fkey
+    FOREIGN KEY (workspace_id, skill_id) REFERENCES skills(workspace_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS skill_conflicts (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  skill_id text NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  skill_id text NOT NULL,
   doc_evidence_id text NOT NULL,
   slack_evidence_id text NOT NULL,
   source_of_truth text NOT NULL,
   stale_source text NOT NULL,
   recommended_resolution text NOT NULL,
   resolved boolean NOT NULL DEFAULT false,
-  resolved_at timestamptz
+  resolved_at timestamptz,
+  CONSTRAINT skill_conflicts_workspace_skill_fkey
+    FOREIGN KEY (workspace_id, skill_id) REFERENCES skills(workspace_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS sync_jobs (

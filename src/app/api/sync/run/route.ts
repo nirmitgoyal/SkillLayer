@@ -1,20 +1,25 @@
+import { ValidationFailureError } from "@/lib/domain/errors";
 import { loadOperationalRuntimeConfig } from "@/lib/runtime/config";
 import { errorToResponse } from "@/lib/runtime/http";
 import { createOperationalRepository } from "@/lib/runtime/repository";
+import { runNotionSync } from "@/lib/sync/notion";
 import { runSlackSync } from "@/lib/sync/slack";
 import type { SkillLayerRepository } from "@/lib/storage/repository";
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type RunnableSyncSource = "slack" | "notion";
 
 interface SyncHandlerArgs {
   authServiceUrl: string;
   encryptionKeyBase64: string;
   fetcher: Fetcher;
+  notionPageSize: number;
+  notionRetryCount: number;
   now: () => Date;
-  pageSize: number;
   repository: SkillLayerRepository;
-  retryCount: number;
   sleep: (milliseconds: number) => Promise<void>;
+  slackPageSize: number;
+  slackRetryCount: number;
   workspaceId: string;
 }
 
@@ -31,11 +36,13 @@ export async function POST(request: Request): Promise<Response> {
       authServiceUrl: config.authServiceUrl,
       encryptionKeyBase64: config.encryptionKeyBase64,
       fetcher: fetch,
+      notionPageSize: config.notionPageSize,
+      notionRetryCount: config.notionRetryCount,
       now: () => new Date(),
-      pageSize: config.slackPageSize,
       repository: createOperationalRepository(config),
-      retryCount: config.slackRetryCount,
       sleep,
+      slackPageSize: config.slackPageSize,
+      slackRetryCount: config.slackRetryCount,
       workspaceId: config.workspaceId,
     });
   } catch (error) {
@@ -43,14 +50,52 @@ export async function POST(request: Request): Promise<Response> {
   }
 }
 
-export async function handleSyncPOST(_request: Request, args: SyncHandlerArgs): Promise<Response> {
-  const job = await runSlackSync(args.repository, {
+async function syncSourceFromRequest(request: Request): Promise<RunnableSyncSource> {
+  const requestBody = await request.text();
+  if (requestBody.trim().length === 0) {
+    return "slack";
+  }
+  let body: { source?: unknown };
+  try {
+    body = JSON.parse(requestBody) as { source?: unknown };
+  } catch (error) {
+    throw new ValidationFailureError("Sync request body must be valid JSON", {
+      error: error instanceof Error ? error.message : "Unknown JSON parse error",
+    });
+  }
+  if (body.source === undefined) {
+    return "slack";
+  }
+  if (body.source === "slack" || body.source === "notion") {
+    return body.source;
+  }
+  throw new ValidationFailureError("Unsupported sync source", {
+    source: body.source,
+  });
+}
+
+export async function handleSyncPOST(request: Request, args: SyncHandlerArgs): Promise<Response> {
+  const source = await syncSourceFromRequest(request);
+  if (source === "slack") {
+    const job = await runSlackSync(args.repository, {
+      authServiceUrl: args.authServiceUrl,
+      encryptionKeyBase64: args.encryptionKeyBase64,
+      fetcher: args.fetcher,
+      now: args.now,
+      pageSize: args.slackPageSize,
+      retryCount: args.slackRetryCount,
+      sleep: args.sleep,
+      workspaceId: args.workspaceId,
+    });
+    return Response.json({ job });
+  }
+  const job = await runNotionSync(args.repository, {
     authServiceUrl: args.authServiceUrl,
     encryptionKeyBase64: args.encryptionKeyBase64,
     fetcher: args.fetcher,
     now: args.now,
-    pageSize: args.pageSize,
-    retryCount: args.retryCount,
+    pageSize: args.notionPageSize,
+    retryCount: args.notionRetryCount,
     sleep: args.sleep,
     workspaceId: args.workspaceId,
   });

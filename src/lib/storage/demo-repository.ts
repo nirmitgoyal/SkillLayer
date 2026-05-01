@@ -1,4 +1,5 @@
-import { buildRefundSkill } from "@/lib/skills/schema";
+import { buildRefundSkill, compileSkillToYaml } from "@/lib/skills/schema";
+import { ValidationFailureError } from "@/lib/domain/errors";
 import type {
   ConnectorAccountRecord,
   EvidenceChunkRecord,
@@ -114,6 +115,7 @@ function createEvidence(): EvidenceChunkRecord[] {
 }
 
 function createSkillVersions(): SkillVersionRecord[] {
+  const skill = buildRefundSkill("approved", "1.0.0");
   return [
     {
       id: "skillver_refund_v1",
@@ -121,10 +123,10 @@ function createSkillVersions(): SkillVersionRecord[] {
       version: "1.0.0",
       status: "approved",
       ownerId: "user_support_ops_lead",
-      compiledYamlUri: "s3://skilllayer/skills/customer_ops/refunds/1.0.0.yaml",
+      compiledYaml: compileSkillToYaml(skill),
       approvedAt: "2026-04-29T00:00:00Z",
       expiresAt: "2026-05-29T00:00:00Z",
-      skill: buildRefundSkill("approved", "1.0.0"),
+      skill,
     },
   ];
 }
@@ -192,17 +194,37 @@ export function createDemoRepository(): SkillLayerRepository {
       return structuredClone(skillVersions);
     },
     async getSkillVersion(skillId: string): Promise<SkillVersionRecord | null> {
-      const version = skillVersions.find((item) => item.skillId === skillId);
+      const version = skillVersions
+        .filter((item) => item.skillId === skillId && item.status === "approved")
+        .at(-1);
       return version ? structuredClone(version) : null;
     },
     async saveSkillVersion(version: SkillVersionRecord): Promise<SkillVersionRecord> {
-      const index = skillVersions.findIndex((item) => item.skillId === version.skillId);
+      const index = skillVersions.findIndex(
+        (item) => item.skillId === version.skillId && item.version === version.version,
+      );
       if (index === -1) {
         skillVersions.push(structuredClone(version));
-      } else {
+      } else if (version.version === "draft") {
         skillVersions[index] = structuredClone(version);
+      } else {
+        throw new ValidationFailureError(
+          "Skill version already exists and approved versions are immutable",
+          {
+            skillId: version.skillId,
+            version: version.version,
+          },
+        );
       }
       return structuredClone(version);
+    },
+    async deleteSkillVersion(skillId: string, version: string): Promise<void> {
+      const index = skillVersions.findIndex(
+        (item) => item.skillId === skillId && item.version === version,
+      );
+      if (index !== -1) {
+        skillVersions.splice(index, 1);
+      }
     },
     async setSkillStatus(skillId: string, status: SkillStatus): Promise<void> {
       const version = skillVersions.find((item) => item.skillId === skillId);

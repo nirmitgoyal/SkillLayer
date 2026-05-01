@@ -9,13 +9,14 @@ import {
 import { handleConnectorClaimPOST } from "@/app/api/connectors/[source]/claim/route";
 import { handleConnectorRefreshPOST } from "@/app/api/connectors/[source]/refresh/route";
 import { GET as sourcesGET, handleSourcesGET } from "@/app/api/sources/route";
-import { GET as skillsGET } from "@/app/api/skills/route";
-import { POST as saveDraftPOST } from "@/app/api/skills/[skillId]/save-draft/route";
-import { POST as commitPOST } from "@/app/api/skills/[skillId]/commit/route";
+import { handleSkillsGET } from "@/app/api/skills/route";
+import { handleSaveDraftPOST } from "@/app/api/skills/[skillId]/save-draft/route";
+import { handleCommitPOST } from "@/app/api/skills/[skillId]/commit/route";
 import { handleSyncPOST } from "@/app/api/sync/run/route";
 import { resetDemoRuntime } from "@/lib/runtime/demo-state";
 import { encryptConnectorToken } from "@/lib/connectors/tokens";
 import { createDemoRepository } from "@/lib/storage/demo-repository";
+import { buildRefundSkill, compileSkillToYaml } from "@/lib/skills/schema";
 import type { ConnectorAccountRecord } from "@/lib/domain/types";
 
 function jsonRequest(path: string, body: Record<string, unknown>): Request {
@@ -32,6 +33,8 @@ const connectorStartEnvNames = [
   "CONNECTOR_AUTH_BASE_URL",
   "CONNECTOR_AUTH_SERVICE_URL",
   "DATABASE_URL",
+  "NOTION_SYNC_PAGE_SIZE",
+  "NOTION_SYNC_RETRY_COUNT",
   "SKILLLAYER_WORKSPACE_ID",
   "SLACK_AUTH_SERVICE_URL",
   "SLACK_SYNC_PAGE_SIZE",
@@ -123,6 +126,21 @@ describe("MVP route surface", () => {
     expect(body.state).not.toBe("state_slack_demo");
     expect(body.state).not.toBe("caller_controlled_state");
     expect(body.sessionId).not.toBe("caller_controlled_session");
+  });
+
+  it("builds Notion connector start URLs through the hosted OAuth adapter", async () => {
+    const response = await handleConnectorStartPOST(
+      jsonRequest("/api/connectors/notion/start", {}),
+      { params: Promise.resolve({ source: "notion" }) },
+      { authServiceUrl: "https://auth.tracesearch.tech" },
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.authorizationUrl).toContain("https://auth.tracesearch.tech/notion/oauth/start");
+    expect(body.source).toBe("notion");
+    expect(body.state).toMatch(/^state_notion_/);
+    expect(body.sessionId).toMatch(/^session_notion_/);
   });
 
   it("starts hosted OAuth without operational persistence env", async () => {
@@ -217,6 +235,41 @@ describe("MVP route surface", () => {
     );
   });
 
+  it("claims Notion accounts through hosted OAuth", async () => {
+    const repository = createDemoRepository();
+    const claimResponse = await handleConnectorClaimPOST(
+      jsonRequest("/api/connectors/notion/claim", {
+        state: "state_notion",
+        sessionId: "session_notion",
+      }),
+      { params: Promise.resolve({ source: "notion" }) },
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async () =>
+          Response.json({
+            ready: true,
+            accessToken: "notion-access-token",
+            refreshToken: "",
+            expiresAt: 2_100_000_000_000,
+            botId: "bot_123",
+            workspaceId: "workspace_123",
+            workspaceName: "Support Wiki",
+            scope: [],
+          }),
+        repository,
+        workspaceId: "ws_demo",
+      },
+    );
+
+    expect(claimResponse.status).toBe(200);
+    expect((await claimResponse.json()).account).toMatchObject({
+      source: "notion",
+      externalAccountId: "workspace_123",
+      externalAccountName: "Support Wiki",
+    });
+  });
+
   it("lists persisted sources from the route repository", async () => {
     const repository = createDemoRepository();
     const response = await handleSourcesGET({ repository });
@@ -283,10 +336,12 @@ describe("MVP route surface", () => {
         });
       },
       now: () => new Date("2026-04-30T14:09:04.000Z"),
-      pageSize: 100,
+      notionPageSize: 50,
+      notionRetryCount: 0,
       repository,
-      retryCount: 0,
       sleep: async () => undefined,
+      slackPageSize: 100,
+      slackRetryCount: 0,
       workspaceId: "ws_demo",
     });
 
@@ -296,36 +351,119 @@ describe("MVP route surface", () => {
     expect(body.job.objectsIndexed).toBe(1);
   });
 
+  it("runs a real Notion sync lifecycle through injected dependencies", async () => {
+    const repository = createDemoRepository();
+    const account: ConnectorAccountRecord = {
+      id: "conn_notion_workspace_123",
+      source: "notion",
+      externalAccountId: "workspace_123",
+      externalAccountName: "Support Wiki",
+      encryptedAccessToken: encryptConnectorToken("access-token", encryptionKey),
+      encryptedRefreshToken: encryptConnectorToken("refresh-token", encryptionKey),
+      scopes: [],
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      createdAt: "2026-04-29T00:00:00.000Z",
+      updatedAt: "2026-04-29T00:00:00.000Z",
+    };
+    await repository.saveConnectorAccount(account);
+
+    const response = await handleSyncPOST(
+      jsonRequest("/api/sync/run", { source: "notion" }),
+      {
+        authServiceUrl: "https://auth.tracesearch.tech",
+        encryptionKeyBase64: encryptionKey,
+        fetcher: async (input: RequestInfo | URL) => {
+          const url = new URL(input.toString());
+          if (url.pathname === "/v1/search") {
+            return Response.json({
+              results: [
+                {
+                  object: "page",
+                  id: "page_1",
+                  url: "https://notion.example/page_1",
+                  properties: {
+                    Name: {
+                      type: "title",
+                      title: [{ plain_text: "Refund Policy" }],
+                    },
+                  },
+                  last_edited_time: "2026-04-29T00:00:00.000Z",
+                },
+              ],
+              has_more: false,
+              next_cursor: null,
+            });
+          }
+          return Response.json({
+            results: [
+              {
+                id: "block_1",
+                type: "paragraph",
+                paragraph: {
+                  rich_text: [{ plain_text: "Refunds above $1 require approval." }],
+                },
+                has_children: false,
+              },
+            ],
+            has_more: false,
+            next_cursor: null,
+          });
+        },
+        notionPageSize: 50,
+        notionRetryCount: 0,
+        now: () => new Date("2026-04-30T14:09:04.000Z"),
+        repository,
+        sleep: async () => undefined,
+        slackPageSize: 100,
+        slackRetryCount: 0,
+        workspaceId: "ws_demo",
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.job.status).toBe("completed");
+    expect(body.job.objectsIndexed).toBe(1);
+  });
+
   it("saves draft skills as non-retrievable and commits approved versions", async () => {
+    const repository = createDemoRepository();
     const skillId = "customer_ops.refunds.handle_refund_request";
-    const draftResponse = await saveDraftPOST(
+    const draftResponse = await handleSaveDraftPOST(
       jsonRequest(`/api/skills/${skillId}/save-draft`, {
         title: "Handle customer refund request",
         owner: "Support Ops Lead",
         domain: "Customer Operations",
-        yaml: "skill:\n  id: customer_ops.refunds.handle_refund_request",
+        yaml: compileSkillToYaml(buildRefundSkill("draft", "draft")),
       }),
       { params: Promise.resolve({ skillId }) },
+      { repository },
     );
 
     expect(draftResponse.status).toBe(200);
     expect((await draftResponse.json()).retrievable).toBe(false);
 
-    const commitResponse = await commitPOST(
+    const commitResponse = await handleCommitPOST(
       jsonRequest(`/api/skills/${skillId}/commit`, {
         title: "Handle customer refund request",
         owner: "Support Ops Lead",
         domain: "Customer Operations",
       }),
       { params: Promise.resolve({ skillId }) },
+      {
+        now: () => new Date("2026-04-30T14:09:04.000Z"),
+        repository,
+      },
     );
     expect(commitResponse.status).toBe(200);
-    expect((await commitResponse.json()).skill.status).toBe("approved");
+    const commitBody = await commitResponse.json();
+    expect(commitBody.skill.status).toBe("approved");
+    expect(commitBody.skill.version).toBe("1.0.1");
 
-    const skillsResponse = await skillsGET();
+    const skillsResponse = await handleSkillsGET({ repository });
     const skillsBody = await skillsResponse.json();
-    expect(
-      skillsBody.skills.find((item: { id: string }) => item.id === skillId).status,
-    ).toBe("approved");
+    const registrySkill = skillsBody.skills.find((item: { id: string }) => item.id === skillId);
+    expect(registrySkill.status).toBe("approved");
+    expect(registrySkill.version).toBe("1.0.1");
   });
 });

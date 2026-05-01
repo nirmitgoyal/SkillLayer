@@ -1,5 +1,5 @@
 import YAML from "yaml";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import { ValidationFailureError } from "@/lib/domain/errors";
 import type { SkillFile, SkillStatus } from "@/lib/domain/types";
 
@@ -119,7 +119,19 @@ const skillFileSchema: z.ZodType<SkillFile> = z.object({
 });
 
 export function validateSkillFile(input: unknown): SkillFile {
-  const parsed = skillFileSchema.parse(input);
+  let parsed: SkillFile;
+  try {
+    parsed = skillFileSchema.parse(input);
+  } catch (error) {
+    throw new ValidationFailureError("Skill file schema validation failed", {
+      error:
+        error instanceof ZodError
+          ? z.treeifyError(error)
+          : error instanceof Error
+            ? error.message
+            : "Unknown schema validation error",
+    });
+  }
   for (const rule of parsed.skill.decision_rules) {
     if (rule.evidence_ids.length === 0) {
       throw new ValidationFailureError(`Decision rule ${rule.id} must cite evidence`, {
@@ -140,7 +152,15 @@ export function compileSkillToYaml(skill: SkillFile): string {
 }
 
 export function parseSkillYaml(yaml: string): SkillFile {
-  return validateSkillFile(YAML.parse(yaml));
+  let parsed: unknown;
+  try {
+    parsed = YAML.parse(yaml);
+  } catch (error) {
+    throw new ValidationFailureError("Skill YAML could not be parsed", {
+      error: error instanceof Error ? error.message : "Unknown YAML parse error",
+    });
+  }
+  return validateSkillFile(parsed);
 }
 
 export function buildRefundSkill(status: SkillStatus, version: string): SkillFile {

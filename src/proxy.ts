@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { auth } from "@/lib/auth/server";
+import { getAuth } from "@/lib/auth/server";
 import {
   E2E_AUTH_COOKIE_NAME,
   E2E_AUTH_QUERY_PARAM,
@@ -7,10 +7,6 @@ import {
   E2E_AUTH_USER_HEADER,
   e2eAuthEmailForRequest,
 } from "@/lib/auth/e2e";
-
-const neonAuthProxy = auth.middleware({
-  loginUrl: "/auth/sign-in",
-});
 
 export default function proxy(request: NextRequest): Promise<NextResponse<unknown>> | NextResponse<unknown> {
   const e2eSignal =
@@ -29,7 +25,9 @@ export default function proxy(request: NextRequest): Promise<NextResponse<unknow
     });
     return response;
   }
-  return neonAuthProxy(request);
+  return getAuth().middleware({
+    loginUrl: "/auth/sign-in",
+  })(request);
 }
 
 export const config = {

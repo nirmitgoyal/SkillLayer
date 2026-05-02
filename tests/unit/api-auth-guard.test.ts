@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { rejectUnauthorizedApiRequest } from "@/lib/auth/api-route";
 import { E2E_AUTH_USER_HEADER } from "@/lib/auth/e2e";
 import {
   authorizeApiRequest,
@@ -16,6 +17,10 @@ async function responseBody(response: Response): Promise<unknown> {
 }
 
 describe("API auth guard", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("returns 401 before handler logic when no session is present", async () => {
     const getSession = vi.fn(async () => ({
       data: null,
@@ -129,5 +134,31 @@ describe("API auth guard", () => {
     const response = result as Response;
     expect(response.status).toBe(403);
     expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("loads the Neon auth route without requiring auth env at import time", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "");
+
+    const route = await import("@/app/api/auth/[...path]/route");
+
+    expect(route.GET).toBeTypeOf("function");
+    expect(route.POST).toBeTypeOf("function");
+  });
+
+  it("authorizes e2e API requests without loading Neon auth configuration", async () => {
+    vi.stubEnv("AUTH_ALLOWED_EMAILS", "support-ops@example.com");
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("SKILLLAYER_E2E_AUTH_EMAIL", "support-ops@example.com");
+    vi.stubEnv("NEON_AUTH_BASE_URL", "");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "");
+
+    const result = await rejectUnauthorizedApiRequest(
+      testRequest({
+        [E2E_AUTH_USER_HEADER]: "support-ops@example.com",
+      }),
+    );
+
+    expect(result).toBeNull();
   });
 });

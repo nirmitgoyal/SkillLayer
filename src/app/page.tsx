@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SkillLayerApp } from "@/components/skilllayer/SkillLayerApp";
-import { auth } from "@/lib/auth/server";
+import { getAuth } from "@/lib/auth/server";
 import { authorizedSessionUser } from "@/lib/auth/authorization";
 import { requiredAllowedEmails } from "@/lib/auth/config";
 import { E2E_AUTH_USER_HEADER, e2eAuthorizedSessionUser } from "@/lib/auth/e2e";
@@ -19,7 +19,7 @@ export default async function Home(): Promise<React.ReactElement> {
   if (e2eUser) {
     return <SkillLayerApp user={e2eUser} />;
   }
-  const { data: session, error } = await auth.getSession();
+  const { data: session, error } = await getAuth().getSession();
   if (error) {
     throw new Error(error.message ?? "Failed to load auth session");
   }

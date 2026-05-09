@@ -1,4 +1,10 @@
+import path from "path";
+import { fileURLToPath } from "url";
 import type { CheckId, ErrorCode } from "./errors.js";
+
+const __filename = fileURLToPath(import.meta.url);
+// Walk up from src/lead-qualification/ to the repo root (2 levels up)
+const projectRoot = path.resolve(path.dirname(__filename), '..', '..');
 
 export type CheckStatus = "passed" | "failed" | "skipped";
 
@@ -84,11 +90,10 @@ function sanitizeFolderPath(folderPath: string): string {
     return folderPath;
   }
 
-  const normalized = folderPath.replaceAll("\\", "/");
-  const cwd = process.cwd().replaceAll("\\", "/");
-  const fixturePrefix = `${cwd}/fixtures/lead-qualification/`;
+  const normalized = path.resolve(folderPath);
+  const fixturePrefix = path.resolve(projectRoot, 'fixtures', 'lead-qualification') + path.sep;
   if (normalized.startsWith(fixturePrefix)) {
-    return normalized.slice(cwd.length + 1);
+    return normalized.slice(projectRoot.length + 1);
   }
 
   return "[redacted-folder-path]";

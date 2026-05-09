@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  buildValidationReport,
   fileSizeCaps,
   inspectLeadQualificationFolder,
   requiredFolderFiles,
@@ -122,6 +123,29 @@ describe("folder path boundary", () => {
     const result = await inspectLeadQualificationFolder(folder);
 
     expectRejected(result, "UnexpectedFilePresent");
+  });
+
+  it("redacts unsafe unexpected filenames from validation results and reports", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const unsafeFilename = "alice.student@example.com.txt";
+    await writeFile(join(folder, unsafeFilename), "extra\n");
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "UnexpectedFilePresent");
+    if (result.ok) {
+      throw new Error("Expected unexpected unsafe filename to be rejected.");
+    }
+    const report = buildValidationReport({
+      folderPath: result.folderPath,
+      errors: result.errors,
+      checks: []
+    });
+
+    expect(result.errors.find((error) => error.error_code === "UnexpectedFilePresent")?.file).toBe("unexpected_file_redacted");
+    expect(JSON.stringify(result)).not.toContain(unsafeFilename);
+    expect(JSON.stringify(report)).not.toContain(unsafeFilename);
   });
 
   it("rejects required file symlinks", async () => {

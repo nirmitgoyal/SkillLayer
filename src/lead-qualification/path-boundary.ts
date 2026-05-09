@@ -24,6 +24,18 @@ export type FolderInspection =
   | { ok: true; folderPath: string; realFolderPath: string; files: Record<RequiredFolderFile, string> }
   | { ok: false; folderPath: string; errors: ValidationError[] };
 
+const unsafeFilenamePatterns = [
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
+  /(?:\+?\d[\d .()/-]{7,22}\d)/,
+  /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/i,
+  /\b(?:\d[ -]?){13,19}\b/,
+  /\b(raw transcript|verbatim transcript|call recording)\b/i
+] as const;
+
+function reportVisibleUnexpectedFileName(entry: string): string {
+  return unsafeFilenamePatterns.some((pattern) => pattern.test(entry)) ? "unexpected_file_redacted" : entry;
+}
+
 function isInsideOrEqual(parentPath: string, childPath: string): boolean {
   const relativePath = relative(parentPath, childPath);
   return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
@@ -217,7 +229,7 @@ export async function inspectLeadQualificationFolder(folderArg: string | undefin
         createValidationError({
           error_code: "UnexpectedFilePresent",
           check_id: "allowed_files",
-          file: entry,
+          file: reportVisibleUnexpectedFileName(entry),
           problem: "Unexpected file is present in the skill folder.",
           why: "The v0.1 customer folder is limited to the five approved files.",
           fix: "Move extra files outside the Lead_Qualification_Skill folder.",

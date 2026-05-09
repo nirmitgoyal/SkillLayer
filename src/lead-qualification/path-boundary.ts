@@ -13,6 +13,8 @@ export const requiredFolderFiles = [
 
 export type RequiredFolderFile = (typeof requiredFolderFiles)[number];
 
+export const requiredFileOpenFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
 export const fileSizeCaps: Record<RequiredFolderFile, number> = {
   "README.md": 200_000,
   "current_flow_audit.md": 200_000,
@@ -154,7 +156,7 @@ async function openRegularRequiredFile(file: RequiredFolderFile, path: string): 
   let handle: RequiredFileHandle;
 
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await open(path, requiredFileOpenFlags);
   } catch (error) {
     return { ok: false, error: requiredFileOpenError(file, error) };
   }

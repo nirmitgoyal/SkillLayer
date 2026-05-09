@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import {
   fileSizeCaps,
   inspectLeadQualificationFolder,
   readRequiredFileSafely,
+  requiredFileOpenFlags,
   requiredFolderFiles,
   type ErrorCode,
   type RequiredFolderFile
@@ -61,6 +63,13 @@ afterEach(async () => {
 });
 
 describe("folder path boundary", () => {
+  it("opens required files with nonblocking no-follow read flags", () => {
+    expect(requiredFileOpenFlags).toBe(constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    expect(requiredFileOpenFlags & (constants.O_WRONLY | constants.O_RDWR)).toBe(0);
+    expect(requiredFileOpenFlags & constants.O_NOFOLLOW).toBe(constants.O_NOFOLLOW);
+    expect(requiredFileOpenFlags & constants.O_NONBLOCK).toBe(constants.O_NONBLOCK);
+  });
+
   it("rejects a symlinked folder path before reading files", async () => {
     const root = await createTempRoot();
     const realFolder = join(root, "real");

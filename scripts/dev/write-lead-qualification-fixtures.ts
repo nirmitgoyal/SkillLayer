@@ -77,6 +77,17 @@ const contract = {
   ]
 };
 
+type ScenarioFixture = {
+  id: string;
+  title: string;
+  channel: "chat" | "voice";
+  class_tags: string[];
+  parity_group_id?: string;
+  source_summary_ids: string[];
+  input_summary: string;
+  expected: Record<string, unknown>;
+};
+
 const scenarios = {
   schema_version: "lead_qualification_scenarios.v0.1",
   scenarios: [
@@ -380,7 +391,7 @@ function scenario(
   source_summary_ids: string[],
   input_summary: string,
   expected: Record<string, unknown>
-): Record<string, unknown> {
+): ScenarioFixture {
   return {
     id,
     title,
@@ -436,55 +447,67 @@ export type FixtureFile = {
   contents: string;
 };
 
-export function buildLeadQualificationFixtureFiles(): FixtureFile[] {
-  const contractText = `${JSON.stringify(contract, null, 2)}\n`;
-  const scenarioText = `${JSON.stringify(scenarios, null, 2)}\n`;
+type FixturePackTexts = {
+  readme: string;
+  audit: string;
+  contractText: string;
+  scenarioText: string;
+};
+
+function buildFixturePackFiles(root: string, texts: FixturePackTexts): FixtureFile[] {
   const provisionalApproval = approvalWithHashes({
-    "README.md": sha256NormalizedText(readme),
-    "current_flow_audit.md": sha256NormalizedText(audit),
-    "skill_contract.json": sha256NormalizedText(contractText),
-    "scenarios.json": sha256NormalizedText(scenarioText),
+    "README.md": sha256NormalizedText(texts.readme),
+    "current_flow_audit.md": sha256NormalizedText(texts.audit),
+    "skill_contract.json": sha256NormalizedText(texts.contractText),
+    "scenarios.json": sha256NormalizedText(texts.scenarioText),
     "approval.md": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   });
   const finalApproval = approvalWithHashes({
-    "README.md": sha256NormalizedText(readme),
-    "current_flow_audit.md": sha256NormalizedText(audit),
-    "skill_contract.json": sha256NormalizedText(contractText),
-    "scenarios.json": sha256NormalizedText(scenarioText),
+    "README.md": sha256NormalizedText(texts.readme),
+    "current_flow_audit.md": sha256NormalizedText(texts.audit),
+    "skill_contract.json": sha256NormalizedText(texts.contractText),
+    "scenarios.json": sha256NormalizedText(texts.scenarioText),
     "approval.md": sha256ApprovalSelfHash(provisionalApproval)
   });
 
+  return [
+    { path: join(root, "README.md"), contents: texts.readme },
+    { path: join(root, "current_flow_audit.md"), contents: texts.audit },
+    { path: join(root, "skill_contract.json"), contents: texts.contractText },
+    { path: join(root, "scenarios.json"), contents: texts.scenarioText },
+    { path: join(root, "approval.md"), contents: finalApproval }
+  ];
+}
+
+export function buildLeadQualificationFixtureFiles(): FixtureFile[] {
+  const contractText = `${JSON.stringify(contract, null, 2)}\n`;
+  const scenarioText = `${JSON.stringify(scenarios, null, 2)}\n`;
+  const badReferenceScenarios = {
+    ...scenarios,
+    scenarios: scenarios.scenarios.map((item, index) =>
+      index === 2 ? { ...item, expected: { ...item.expected, action_id: "action.missing" } } : item
+    )
+  };
   const badReferenceScenarioText = `${JSON.stringify(
-    {
-      schema_version: "lead_qualification_scenarios.v0.1",
-      scenarios: [
-        scenario(
-          "scenario.bad.reference",
-          "Bad reference",
-          "chat",
-          ["vague_university"],
-          undefined,
-          ["source.summary.1"],
-          "Bad action reference.",
-          {
-            action_id: "action.missing",
-            measurement_label_ids: ["measurement.vague_university"]
-          }
-        )
-      ]
-    },
+    badReferenceScenarios,
     null,
     2
   )}\n`;
 
   return [
-    { path: join(validRoot, "README.md"), contents: readme },
-    { path: join(validRoot, "current_flow_audit.md"), contents: audit },
-    { path: join(validRoot, "skill_contract.json"), contents: contractText },
-    { path: join(validRoot, "scenarios.json"), contents: scenarioText },
-    { path: join(validRoot, "approval.md"), contents: finalApproval },
-    { path: "fixtures/lead-qualification/invalid/pii/README.md", contents: "Contact test.student@example.com for details.\n" },
-    { path: "fixtures/lead-qualification/invalid/bad-reference/scenarios.json", contents: badReferenceScenarioText }
+    ...buildFixturePackFiles(validRoot, { readme, audit, contractText, scenarioText }),
+    ...buildFixturePackFiles("fixtures/lead-qualification/invalid/pii", {
+      readme: "Contact test.student@example.com for details.\n",
+      audit,
+      contractText,
+      scenarioText
+    }),
+    ...buildFixturePackFiles("fixtures/lead-qualification/invalid/bad-reference", {
+      readme,
+      audit,
+      contractText,
+      scenarioText: badReferenceScenarioText
+    })
   ];
 }
 

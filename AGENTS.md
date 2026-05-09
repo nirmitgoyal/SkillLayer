@@ -9,6 +9,10 @@
 
 When the user's request matches an available skill, invoke that skill. When in doubt, invoke the skill rather than answering narrowly.
 
+## Project Context
+
+SkillLayer currently validates customer-readable lead-qualification skill folders before those folders are handed to chat, voice, or CRM implementation owners. Keep real customer folders outside this repo by default; committed fixtures must stay synthetic. Do not graduate the University Living lead-qualification proof into a callable API or runtime integration unless the approval workflow, customer access, implementation owner, and explicit buyer pull are confirmed.
+
 Key routing rules:
 
 - Product ideas, brainstorming, or "is this worth building?" -> invoke `/office-hours`.
@@ -23,4 +27,3 @@ Key routing rules:
 - Ship, deploy, PR, or release work -> invoke `/ship` or `/land-and-deploy`.
 - Save progress -> invoke `/context-save`.
 - Resume prior work -> invoke `/context-restore`.
-

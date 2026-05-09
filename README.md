@@ -43,6 +43,8 @@ Real customer folders stay outside this repo by default. The committed folder un
 ```bash
 npm run typecheck
 npm test
+npm run assert:no-customer-artifacts
+npm run scan:customer-artifacts
 npm run validate:lead-qualification -- fixtures/lead-qualification/valid
 ```
 

@@ -76,6 +76,16 @@ Human summaries are written to stderr. `npm run validate:lead-qualification -- .
 
 The validator rejects symlinked folder roots, folders reached through symlinked parent paths, symlinked required files, non-regular required files, missing required files, unexpected files, unreadable folders, and files over the v0.1 size caps. Synthetic committed fixtures under `fixtures/lead-qualification` are allowed for local verification. Real customer folders should stay outside tracked source repositories so raw customer data is not accidentally committed.
 
+File-size caps:
+
+| File | Cap |
+|---|---:|
+| `README.md` | 200000 bytes |
+| `current_flow_audit.md` | 200000 bytes |
+| `skill_contract.json` | 100000 bytes |
+| `scenarios.json` | 100000 bytes |
+| `approval.md` | 200000 bytes |
+
 ## Error Codes
 
 ### MissingFolderPath
@@ -152,7 +162,7 @@ Fix: replace the symlink with a regular file in the folder.
 
 Problem: a required file exceeds its v0.1 size cap.
 
-Fix: reduce the file below the documented cap in the validator implementation.
+Fix: reduce the file below the cap in the table above.
 
 ### MalformedJson
 

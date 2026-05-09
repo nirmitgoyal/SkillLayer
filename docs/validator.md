@@ -74,7 +74,7 @@ Human summaries are written to stderr. `npm run validate:lead-qualification -- .
 
 ## Path Safety
 
-The validator rejects symlinked folder roots, folders reached through symlinked parent paths, symlinked required files, non-regular required files, missing required files, unexpected files, unreadable folders, and files over the v0.1 size caps. The exact committed synthetic fixture roots under `fixtures/lead-qualification/valid`, `fixtures/lead-qualification/invalid/pii`, and `fixtures/lead-qualification/invalid/bad-reference` are allowed for local verification. Real customer folders and ad hoc local fixtures should stay outside tracked source repositories so raw customer data is not accidentally committed.
+The validator rejects symlinked folder roots, folders reached through symlinked parent paths, symlinked required files, hardlinked required files, non-regular required files, missing required files, unexpected files, unreadable folders, and files over the v0.1 size caps. FIFO, socket, and device paths are non-regular paths and are rejected without reading from them. The exact committed synthetic fixture roots under `fixtures/lead-qualification/valid`, `fixtures/lead-qualification/invalid/pii`, and `fixtures/lead-qualification/invalid/bad-reference` are allowed for local verification. Real customer folders and ad hoc local fixtures should stay outside tracked source repositories so raw customer data is not accidentally committed.
 
 File-size caps:
 
@@ -157,6 +157,12 @@ Fix: replace the path with a regular file.
 Problem: a required file is a symlink.
 
 Fix: replace the symlink with a regular file in the folder.
+
+### HardlinkRejected
+
+Problem: a required file has more than one hard link.
+
+Fix: copy the file contents into a new regular file inside the folder, then run validation again.
 
 ### FileTooLarge
 

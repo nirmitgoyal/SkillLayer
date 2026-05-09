@@ -94,6 +94,19 @@ function fileSymlinkRejectedError(file: RequiredFolderFile): ValidationError {
   });
 }
 
+function hardlinkRejectedError(file: RequiredFolderFile): ValidationError {
+  return createValidationError({
+    error_code: "HardlinkRejected",
+    check_id: "folder_path",
+    file,
+    problem: "Required file has more than one hard link.",
+    why: "The validator reads only independent regular files inside the supplied folder so customer data cannot be aliased through another filesystem path.",
+    fix: `Copy ${file} into a new regular file with a single link, then run validation again.`,
+    docs_url: "docs/validator.md#hardlinkrejected",
+    blocking: true
+  });
+}
+
 function nonRegularFileError(file: RequiredFolderFile): ValidationError {
   return createValidationError({
     error_code: "NonRegularFile",
@@ -156,6 +169,15 @@ async function openRegularRequiredFile(file: RequiredFolderFile, path: string): 
   let handle: RequiredFileHandle;
 
   try {
+    const pathStat = await lstat(path);
+    if (pathStat.isFile() && pathStat.nlink > 1) {
+      return { ok: false, error: hardlinkRejectedError(file) };
+    }
+  } catch {
+    // Preserve the open-time error mapping for missing and unreadable required files.
+  }
+
+  try {
     handle = await open(path, requiredFileOpenFlags);
   } catch (error) {
     return { ok: false, error: requiredFileOpenError(file, error) };
@@ -166,6 +188,11 @@ async function openRegularRequiredFile(file: RequiredFolderFile, path: string): 
     if (!fileStat.isFile()) {
       await closeFileHandleQuietly(handle);
       return { ok: false, error: nonRegularFileError(file) };
+    }
+
+    if (fileStat.nlink > 1) {
+      await closeFileHandleQuietly(handle);
+      return { ok: false, error: hardlinkRejectedError(file) };
     }
 
     if (fileStat.size > fileSizeCaps[file]) {

@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,6 +33,15 @@ async function createValidFolder(parent: string): Promise<string> {
   const folder = join(parent, "Lead_Qualification_Skill");
   await writeRequiredFiles(folder);
   return folder;
+}
+
+async function replaceRequiredFileWithHardlink(folder: string, file: RequiredFolderFile = "README.md"): Promise<void> {
+  const sourcePath = join(folder, "..", `${file}.hardlink-source`);
+  const requiredPath = join(folder, file);
+
+  await writeFile(sourcePath, `${file} shared hardlink source\n`);
+  await rm(requiredPath);
+  await link(sourcePath, requiredPath);
 }
 
 function expectRejected(result: InspectionResult, errorCode: ErrorCode): void {
@@ -179,6 +188,34 @@ describe("folder path boundary", () => {
       throw new Error("Expected safe read to reject the swapped symlink.");
     }
     expect(result.error.error_code).toBe("FileSymlinkRejected");
+  });
+
+  it("rejects required file hardlinks during folder inspection", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    await replaceRequiredFileWithHardlink(folder);
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "HardlinkRejected");
+  });
+
+  it("rejects required files swapped to hardlinks before safe read", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const inspected = await inspectLeadQualificationFolder(folder);
+    if (!inspected.ok) {
+      throw new Error(`Expected valid folder to inspect, got ${inspected.errors[0]?.error_code}.`);
+    }
+    await replaceRequiredFileWithHardlink(folder);
+
+    const result = await readRequiredFileSafely("README.md", inspected.files["README.md"]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("Expected safe read to reject the swapped hardlink.");
+    }
+    expect(result.error.error_code).toBe("HardlinkRejected");
   });
 
   it("rejects non-regular required paths", async () => {

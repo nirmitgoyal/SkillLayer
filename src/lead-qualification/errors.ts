@@ -10,6 +10,7 @@ export const errorCodes = [
   "UnexpectedFilePresent",
   "NonRegularFile",
   "FileSymlinkRejected",
+  "HardlinkRejected",
   "FileTooLarge",
   "MalformedJson",
   "InvalidSkillContract",

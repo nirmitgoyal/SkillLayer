@@ -2,25 +2,505 @@
   "schema_version": "lead_qualification_scenarios.v0.1",
   "scenarios": [
     {
-      "id": "scenario.bad.reference",
-      "title": "Bad reference",
+      "id": "scenario.clear.chat.1",
+      "title": "Clear chat lead",
       "channel": "chat",
       "class_tags": [
-        "vague_university"
+        "clear_complete"
       ],
       "source_summary_ids": [
         "source.summary.1"
       ],
-      "input_summary": "Bad action reference.",
+      "input_summary": "Student names Descartes University, ensuite, and 1200 GBP monthly.",
       "expected": {
         "field_ids": [
           "field.university",
           "field.room_type",
           "field.budget_range"
         ],
+        "university_id": "university.descartes",
+        "room_type_id": "room.ensuite",
+        "budget_rule_id": "budget.monthly_gbp",
+        "action_id": "action.complete",
+        "handoff_id": "handoff.crm_create_lead",
+        "measurement_label_ids": [
+          "measurement.complete"
+        ]
+      }
+    },
+    {
+      "id": "scenario.clear.voice.1",
+      "title": "Clear voice lead",
+      "channel": "voice",
+      "class_tags": [
+        "clear_complete"
+      ],
+      "source_summary_ids": [
+        "source.summary.2"
+      ],
+      "input_summary": "Caller names Raman Institute, studio, and 1500 GBP monthly.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.raman",
+        "room_type_id": "room.studio",
+        "budget_rule_id": "budget.monthly_gbp",
+        "action_id": "action.complete",
+        "handoff_id": "handoff.crm_create_lead",
+        "measurement_label_ids": [
+          "measurement.complete"
+        ]
+      }
+    },
+    {
+      "id": "scenario.vague.chat.1",
+      "title": "Vague university chat",
+      "channel": "chat",
+      "class_tags": [
+        "vague_university"
+      ],
+      "parity_group_id": "parity.vague_university.1",
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student says Descartes without full campus detail.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
         "action_id": "action.missing",
+        "ambiguous_input_id": "ambiguous.descartes",
         "measurement_label_ids": [
           "measurement.vague_university"
+        ]
+      }
+    },
+    {
+      "id": "scenario.vague.voice.1",
+      "title": "Vague university voice",
+      "channel": "voice",
+      "class_tags": [
+        "vague_university"
+      ],
+      "parity_group_id": "parity.vague_university.1",
+      "source_summary_ids": [
+        "source.summary.2"
+      ],
+      "input_summary": "Caller says Descartes but does not confirm campus.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
+        "action_id": "action.ask_university",
+        "ambiguous_input_id": "ambiguous.descartes",
+        "measurement_label_ids": [
+          "measurement.vague_university"
+        ]
+      }
+    },
+    {
+      "id": "scenario.misspelled_non_english.chat.1",
+      "title": "Misspelled accented university",
+      "channel": "chat",
+      "class_tags": [
+        "misspelled_university",
+        "non_english_or_accented"
+      ],
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student writes Descartz and includes an accented pronunciation summary.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
+        "action_id": "action.ask_university",
+        "measurement_label_ids": [
+          "measurement.vague_university"
+        ]
+      }
+    },
+    {
+      "id": "scenario.campus.chat.1",
+      "title": "Campus ambiguity",
+      "channel": "chat",
+      "class_tags": [
+        "campus_ambiguity"
+      ],
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student says city campus without university name.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.ask_university",
+        "ambiguous_input_id": "ambiguous.city_campus",
+        "measurement_label_ids": [
+          "measurement.vague_university"
+        ]
+      }
+    },
+    {
+      "id": "scenario.multiple.chat.1",
+      "title": "Multiple universities",
+      "channel": "chat",
+      "class_tags": [
+        "multiple_universities"
+      ],
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student says Descartes or Raman may work.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.human_fallback",
+        "measurement_label_ids": [
+          "measurement.human_fallback"
+        ]
+      }
+    },
+    {
+      "id": "scenario.unknown.voice.1",
+      "title": "Unknown university",
+      "channel": "voice",
+      "class_tags": [
+        "unknown_university"
+      ],
+      "source_summary_ids": [
+        "source.summary.2"
+      ],
+      "input_summary": "Caller names an unknown college.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.human_fallback",
+        "measurement_label_ids": [
+          "measurement.human_fallback"
+        ]
+      }
+    },
+    {
+      "id": "scenario.missing_room.chat.1",
+      "title": "Missing room chat",
+      "channel": "chat",
+      "class_tags": [
+        "missing_room_type"
+      ],
+      "parity_group_id": "parity.missing_room_type.1",
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student gives university and budget but no room type.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
+        "budget_rule_id": "budget.monthly_gbp",
+        "action_id": "action.ask_room_type",
+        "measurement_label_ids": [
+          "measurement.missing_required_field"
+        ]
+      }
+    },
+    {
+      "id": "scenario.missing_room.voice.1",
+      "title": "Missing room voice",
+      "channel": "voice",
+      "class_tags": [
+        "missing_room_type"
+      ],
+      "parity_group_id": "parity.missing_room_type.1",
+      "source_summary_ids": [
+        "source.summary.2"
+      ],
+      "input_summary": "Caller gives university and budget but no room type.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
+        "budget_rule_id": "budget.monthly_gbp",
+        "action_id": "action.ask_room_type",
+        "measurement_label_ids": [
+          "measurement.missing_required_field"
+        ]
+      }
+    },
+    {
+      "id": "scenario.room_synonym.chat.1",
+      "title": "Room synonym",
+      "channel": "chat",
+      "class_tags": [
+        "room_type_synonym"
+      ],
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student asks for a self-contained studio.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "room_type_id": "room.studio",
+        "action_id": "action.complete",
+        "measurement_label_ids": [
+          "measurement.complete"
+        ]
+      }
+    },
+    {
+      "id": "scenario.missing_budget.chat.1",
+      "title": "Missing budget",
+      "channel": "chat",
+      "class_tags": [
+        "missing_budget"
+      ],
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student gives university and room type but no budget.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.raman",
+        "room_type_id": "room.ensuite",
+        "action_id": "action.ask_budget",
+        "measurement_label_ids": [
+          "measurement.missing_required_field"
+        ]
+      }
+    },
+    {
+      "id": "scenario.invalid_budget.chat.1",
+      "title": "Invalid budget chat",
+      "channel": "chat",
+      "class_tags": [
+        "invalid_budget"
+      ],
+      "parity_group_id": "parity.invalid_budget.1",
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student says 1200 but not currency or period.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "budget_rule_id": "budget.period_unclear",
+        "action_id": "action.ask_budget",
+        "measurement_label_ids": [
+          "measurement.invalid_budget"
+        ]
+      }
+    },
+    {
+      "id": "scenario.invalid_budget.voice.1",
+      "title": "Invalid budget voice",
+      "channel": "voice",
+      "class_tags": [
+        "invalid_budget"
+      ],
+      "parity_group_id": "parity.invalid_budget.1",
+      "source_summary_ids": [
+        "source.summary.2"
+      ],
+      "input_summary": "Caller says budget is fifteen hundred without period.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "budget_rule_id": "budget.period_unclear",
+        "action_id": "action.ask_budget",
+        "measurement_label_ids": [
+          "measurement.invalid_budget"
+        ]
+      }
+    },
+    {
+      "id": "scenario.third_party.voice.1",
+      "title": "Parent calling",
+      "channel": "voice",
+      "class_tags": [
+        "third_party_contact"
+      ],
+      "source_summary_ids": [
+        "source.summary.2"
+      ],
+      "input_summary": "Parent calls for student and needs verification.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.human_fallback",
+        "handoff_id": "handoff.crm_create_lead",
+        "measurement_label_ids": [
+          "measurement.human_fallback"
+        ]
+      }
+    },
+    {
+      "id": "scenario.abandoned.chat.1",
+      "title": "Abandoned flow",
+      "channel": "chat",
+      "class_tags": [
+        "abandoned_flow"
+      ],
+      "source_summary_ids": [
+        "source.summary.1"
+      ],
+      "input_summary": "Student leaves before room type and budget.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.follow_up",
+        "measurement_label_ids": [
+          "measurement.missing_required_field"
+        ]
+      }
+    },
+    {
+      "id": "scenario.duplicate.chat.1",
+      "title": "Duplicate chat lead",
+      "channel": "chat",
+      "class_tags": [
+        "duplicate_lead"
+      ],
+      "parity_group_id": "parity.duplicate_lead.1",
+      "source_summary_ids": [
+        "source.summary.3"
+      ],
+      "input_summary": "Student repeats a prior inquiry.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
+        "action_id": "action.human_fallback",
+        "handoff_id": "handoff.crm_merge_duplicate",
+        "measurement_label_ids": [
+          "measurement.duplicate_or_conflict"
+        ]
+      }
+    },
+    {
+      "id": "scenario.duplicate.voice.1",
+      "title": "Duplicate voice lead",
+      "channel": "voice",
+      "class_tags": [
+        "duplicate_lead"
+      ],
+      "parity_group_id": "parity.duplicate_lead.1",
+      "source_summary_ids": [
+        "source.summary.3"
+      ],
+      "input_summary": "Caller repeats a prior inquiry.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "university_id": "university.descartes",
+        "action_id": "action.human_fallback",
+        "handoff_id": "handoff.crm_merge_duplicate",
+        "measurement_label_ids": [
+          "measurement.duplicate_or_conflict"
+        ]
+      }
+    },
+    {
+      "id": "scenario.conflict.chat.1",
+      "title": "Conflicting facts chat",
+      "channel": "chat",
+      "class_tags": [
+        "conflicting_facts_across_turns",
+        "human_fallback"
+      ],
+      "parity_group_id": "parity.conflicting_facts.1",
+      "source_summary_ids": [
+        "source.summary.3"
+      ],
+      "input_summary": "Student changes university and budget across turns.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.human_fallback",
+        "measurement_label_ids": [
+          "measurement.duplicate_or_conflict",
+          "measurement.human_fallback"
+        ]
+      }
+    },
+    {
+      "id": "scenario.conflict.voice.1",
+      "title": "Conflicting facts voice",
+      "channel": "voice",
+      "class_tags": [
+        "conflicting_facts_across_turns",
+        "human_fallback"
+      ],
+      "parity_group_id": "parity.conflicting_facts.1",
+      "source_summary_ids": [
+        "source.summary.3"
+      ],
+      "input_summary": "Caller changes university and budget across turns.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.human_fallback",
+        "measurement_label_ids": [
+          "measurement.duplicate_or_conflict",
+          "measurement.human_fallback"
         ]
       }
     }

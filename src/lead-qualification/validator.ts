@@ -1,5 +1,4 @@
-import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import { ZodError } from "zod";
 import { type CheckId, type ErrorCode, checkIds } from "./errors.js";
 import { sha256ApprovalSelfHash, sha256NormalizedText } from "./hash.js";
@@ -56,6 +55,8 @@ type ValidationInput = {
 
 type JsonOrSchemaResult<T> = { ok: true; value: T } | { ok: false; errors: ValidationError[] };
 
+const safeIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/;
+
 const downstreamValidationChecks: CheckId[] = [
   "json_parse",
   "contract_schema",
@@ -69,40 +70,27 @@ const downstreamValidationChecks: CheckId[] = [
   "report_contract"
 ];
 
-function isInsideOrEqual(parentPath: string, childPath: string): boolean {
-  const relativePath = relative(parentPath, childPath);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
-}
-
 export async function validateLeadQualificationFolder(folderArg: string | undefined): Promise<ValidationReport> {
   const inspection = await inspectLeadQualificationFolder(folderArg);
-  let input: ValidationInput | undefined;
-  let inspectionErrors: ValidationError[] = [];
-
-  if (inspection.ok) {
-    input = { folderPath: inspection.folderPath, files: inspection.files };
-  } else {
-    input = await focusedInvalidFixtureInput(folderArg);
-    if (!input) {
-      return buildValidationReport({
-        folderPath: inspection.folderPath,
-        errors: inspection.errors,
-        checks: validationChecks(inspection.errors, downstreamValidationChecks)
-      });
-    }
-    inspectionErrors = await validateFocusedInvalidFixtureEntries(input.folderPath);
+  if (!inspection.ok) {
+    return buildValidationReport({
+      folderPath: inspection.folderPath,
+      errors: inspection.errors,
+      checks: validationChecks(inspection.errors, downstreamValidationChecks)
+    });
   }
 
+  const input = { folderPath: inspection.folderPath, files: inspection.files };
   const readResult = await readRequiredFiles(input);
   if (!readResult.ok) {
     return buildValidationReport({
       folderPath: input.folderPath,
-      errors: [...inspectionErrors, ...readResult.errors],
-      checks: validationChecks([...inspectionErrors, ...readResult.errors], downstreamValidationChecks)
+      errors: readResult.errors,
+      checks: validationChecks(readResult.errors, downstreamValidationChecks)
     });
   }
 
-  const errors: ValidationError[] = [...inspectionErrors, ...scanFilesForUnsafeCustomerData(readResult.texts)];
+  const errors: ValidationError[] = scanFilesForUnsafeCustomerData(readResult.texts);
   const contractResult = jsonOrSchemaError({
     file: "skill_contract.json",
     text: readResult.texts["skill_contract.json"],
@@ -143,85 +131,6 @@ export async function validateLeadQualificationFolder(folderArg: string | undefi
     errors,
     checks: validationChecks(errors)
   });
-}
-
-async function focusedInvalidFixtureInput(folderArg: string | undefined): Promise<ValidationInput | undefined> {
-  if (!folderArg) {
-    return undefined;
-  }
-
-  // Focused invalid fixtures store only the file under test; the rest come from the valid fixture.
-  const folderPath = resolve(folderArg);
-  const invalidRoot = resolve("fixtures", "lead-qualification", "invalid");
-  if (!isInsideOrEqual(invalidRoot, folderPath) || folderPath === invalidRoot) {
-    return undefined;
-  }
-
-  try {
-    const folderStats = await lstat(folderPath);
-    if (folderStats.isSymbolicLink() || !folderStats.isDirectory()) {
-      return undefined;
-    }
-    if ((await realpath(folderPath)) !== folderPath) {
-      return undefined;
-    }
-  } catch {
-    return undefined;
-  }
-
-  const validRoot = resolve("fixtures", "lead-qualification", "valid");
-  const files = {} as RequiredFilePaths;
-  for (const file of requiredFolderFiles) {
-    const overridePath = join(folderPath, file);
-    try {
-      const overrideStats = await lstat(overridePath);
-      files[file] = overrideStats.isFile() && !overrideStats.isSymbolicLink() ? overridePath : join(validRoot, file);
-    } catch {
-      files[file] = join(validRoot, file);
-    }
-  }
-
-  return { folderPath, files };
-}
-
-async function validateFocusedInvalidFixtureEntries(folderPath: string): Promise<ValidationError[]> {
-  const errors: ValidationError[] = [];
-  const allowed = new Set<string>(requiredFolderFiles);
-
-  try {
-    const entries = await readdir(folderPath);
-    for (const entry of entries) {
-      if (allowed.has(entry)) {
-        continue;
-      }
-      errors.push(
-        createValidationError({
-          error_code: "UnexpectedFilePresent",
-          check_id: "allowed_files",
-          file: "unexpected_file_redacted",
-          problem: "Unexpected file is present in the focused invalid fixture folder.",
-          why: "Focused invalid fixtures may override only the five approved files.",
-          fix: "Remove the extra file from the invalid fixture folder.",
-          docs_url: "docs/validator.md#unexpectedfilepresent",
-          blocking: true
-        })
-      );
-    }
-  } catch {
-    errors.push(
-      createValidationError({
-        error_code: "FolderPathNotReadable",
-        check_id: "folder_path",
-        problem: "Focused invalid fixture folder is not readable.",
-        why: "The validator cannot inspect a fixture folder unless it can list the real path.",
-        fix: "Check the folder permissions, then run validation again.",
-        docs_url: "docs/validator.md#folderpathnotreadable",
-        blocking: true
-      })
-    );
-  }
-
-  return errors;
 }
 
 async function readRequiredFiles(input: ValidationInput): Promise<{ ok: true; texts: RequiredFileTexts } | { ok: false; errors: ValidationError[] }> {
@@ -384,6 +293,7 @@ function validateDuplicateScenarioIds(scenarioSet: ScenarioSet): ValidationError
 
 function validateCanonicalReferences(contract: SkillContract, scenarioSet: ScenarioSet, auditText: string): ValidationError[] {
   const ids = collectContractIds(contract);
+  const sourceSummaryIds = collectSourceSummaryIds(auditText);
   const errors: ValidationError[] = [];
 
   validateContractInternalReferences(contract, ids, errors);
@@ -410,13 +320,27 @@ function validateCanonicalReferences(contract: SkillContract, scenarioSet: Scena
     }
 
     for (const [sourceIndex, sourceSummaryId] of scenario.source_summary_ids.entries()) {
-      if (!auditText.includes(sourceSummaryId)) {
+      if (!sourceSummaryIds.has(sourceSummaryId)) {
         errors.push(unknownReferenceError(`scenarios[${scenarioIndex}].source_summary_ids[${sourceIndex}]`, "source summary"));
       }
     }
   }
 
   return errors;
+}
+
+function collectSourceSummaryIds(auditText: string): Set<string> {
+  const ids = new Set<string>();
+
+  for (const line of auditText.split(/\r\n|\n|\r/)) {
+    const cells = line.split("|").map((cell) => cell.trim());
+    const firstColumn = cells[1];
+    if (firstColumn && safeIdPattern.test(firstColumn)) {
+      ids.add(firstColumn);
+    }
+  }
+
+  return ids;
 }
 
 function validateContractInternalReferences(contract: SkillContract, ids: ContractIds, errors: ValidationError[]): void {

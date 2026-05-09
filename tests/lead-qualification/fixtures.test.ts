@@ -18,11 +18,11 @@ import { writeLeadQualificationFixtures } from "../../scripts/dev/write-lead-qua
 
 const validRoot = "fixtures/lead-qualification/valid";
 const validFixtureFiles = ["README.md", "current_flow_audit.md", "skill_contract.json", "scenarios.json", "approval.md"] as const;
+const invalidRoots = ["fixtures/lead-qualification/invalid/pii", "fixtures/lead-qualification/invalid/bad-reference"] as const;
 const allFixtureFiles = [
   ...validFixtureFiles.map((file) => join(validRoot, file)),
-  "fixtures/lead-qualification/invalid/pii/README.md",
-  "fixtures/lead-qualification/invalid/bad-reference/scenarios.json"
-] as const;
+  ...invalidRoots.flatMap((root) => validFixtureFiles.map((file) => join(root, file)))
+];
 
 const plannedClassCoverage = {
   clear_complete: 2,
@@ -131,17 +131,33 @@ function pushUnknown(unknown: string[], known: Set<string>, value: string, path:
 }
 
 function collectMissingSourceSummaryIds(scenarioSet: ScenarioSet, auditText: string): string[] {
+  const sourceSummaryIds = collectSourceSummaryIds(auditText);
   const missing = new Set<string>();
 
   for (const scenario of scenarioSet.scenarios) {
     for (const sourceSummaryId of scenario.source_summary_ids) {
-      if (!auditText.includes(sourceSummaryId)) {
+      if (!sourceSummaryIds.has(sourceSummaryId)) {
         missing.add(sourceSummaryId);
       }
     }
   }
 
   return [...missing].sort();
+}
+
+function collectSourceSummaryIds(auditText: string): Set<string> {
+  const ids = new Set<string>();
+  const safeIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/;
+
+  for (const line of auditText.split(/\r\n|\n|\r/)) {
+    const cells = line.split("|").map((cell) => cell.trim());
+    const firstColumn = cells[1];
+    if (firstColumn && safeIdPattern.test(firstColumn)) {
+      ids.add(firstColumn);
+    }
+  }
+
+  return ids;
 }
 
 function textForUnsafeDataScan(file: (typeof validFixtureFiles)[number]): string {
@@ -240,7 +256,7 @@ describe("synthetic lead qualification fixtures", () => {
 
     expect(collectMissingSourceSummaryIds(badReferenceScenarios, readValidFixture("current_flow_audit.md"))).toEqual([]);
     expect(collectUnknownScenarioReferences(readContract(), badReferenceScenarios)).toEqual([
-      "scenarios[0].expected.action_id:action.missing"
+      "scenarios[2].expected.action_id:action.missing"
     ]);
   });
 });

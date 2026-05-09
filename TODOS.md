@@ -62,6 +62,30 @@
 **Priority:** P2
 **Depends on:** Approved `Lead_Qualification_Skill_v0.1`, confirmed chat/voice platform access, implementation owner, and explicit buyer request for runtime enforcement.
 
+### In-Place Budget Update Graduation Criteria
+
+**What:** Define when the budget-change compiler may graduate from staging-only output to an explicit `--in-place` write mode.
+
+**Why:** The Phase 2 engineering review intentionally kept the first compiler pass staging-only so customer folders are never mutated before the staged diff, validator status, and approval workflow are trusted.
+
+**Context:** Reopen this only after the staging compiler can produce deterministic summaries, OS-temp staged folders, refreshed content locks, no PII leaks, and a clear owner decision for replacing `skill_contract.json`, `scenarios.json`, and `approval.md` in private customer folders.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** Staging-only budget-change compiler, customer review owner, and repeated clean staged-folder validation.
+
+### Scenario Prose Mutation Graduation Criteria
+
+**What:** Decide whether the compiler should ever update `scenarios.json` prose automatically when a budget-rule label changes.
+
+**Why:** The first compiler pass should identify affected scenarios and require human review instead of rewriting scenario summaries, but exact-match prose replacement may become useful after the review loop is trusted.
+
+**Context:** If reopened, require ambiguity tests, exactly-once match tests, unchanged-ID tests, and no-echo report tests before enabling automatic scenario prose mutation.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** Staging-only budget-change compiler and buyer feedback on affected-scenario review output.
+
 ## Completed
 
 ### Bootstrap Uppercase SkillLayer Before Validator Work

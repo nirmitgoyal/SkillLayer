@@ -12,8 +12,8 @@ describe("validation report", () => {
           file: "scenarios.json",
           path: "scenarios[0].expected.action_id",
           problem: "Unknown action reference.",
-          why: "The scenario references action.missing, but skill_contract.json does not define it.",
-          fix: "Add action.missing to skill_contract.json or change the scenario reference.",
+          why: "The scenario references action.missing@example.com and +44 7700 900123, but skill_contract.json does not define it.",
+          fix: "Add a sanitized action ID to skill_contract.json or change the scenario reference.",
           docs_url: "docs/validator.md#unknowncanonicalreference",
           blocking: true
         })
@@ -24,8 +24,31 @@ describe("validation report", () => {
     expect(report.schema_version).toBe("lead_qualification_validation_report.v0.1");
     expect(report.status).toBe("failed");
     expect(report.approval_blocked).toBe(true);
+    expect(report.folder_path).toBe("[redacted-folder-path]");
     expect(report.errors[0]?.error_code).toBe("UnknownCanonicalReference");
     expect(JSON.stringify(report)).not.toContain("action.missing@example.com");
+    expect(JSON.stringify(report)).not.toContain("+44 7700 900123");
+  });
+
+  it("redacts non-fixture folder paths from reports", () => {
+    const report = buildValidationReport({
+      folderPath: "/tmp/alice.student@example.com/Lead_Qualification_Skill",
+      errors: [],
+      checks: []
+    });
+
+    expect(report.folder_path).toBe("[redacted-folder-path]");
+    expect(JSON.stringify(report)).not.toContain("alice.student@example.com");
+  });
+
+  it("keeps committed fixture paths repo-relative", () => {
+    const report = buildValidationReport({
+      folderPath: `${process.cwd()}/fixtures/lead-qualification/valid`,
+      errors: [],
+      checks: []
+    });
+
+    expect(report.folder_path).toBe("fixtures/lead-qualification/valid");
   });
 
   it("keeps human output separate from JSON output", () => {
@@ -38,7 +61,7 @@ describe("validation report", () => {
     expect(summarizeForHuman(report)).toContain("passed");
   });
 
-  it("caps visible errors and appends a blocking truncation error", () => {
+  it("caps visible errors within the maximum and appends a blocking truncation error", () => {
     const report = buildValidationReport({
       folderPath: "/private/path/Lead_Qualification_Skill",
       errors: Array.from({ length: 51 }, (_item, index) =>
@@ -65,7 +88,7 @@ describe("validation report", () => {
     expect(report.truncated).toBe(true);
     expect(report.status).toBe("failed");
     expect(report.approval_blocked).toBe(true);
-    expect(report.errors).toHaveLength(51);
+    expect(report.errors).toHaveLength(50);
     expect(report.errors.at(-1)?.error_code).toBe("ReportTruncated");
     expect(report.checks.find((check) => check.check_id === "report_contract")?.status).toBe("failed");
   });

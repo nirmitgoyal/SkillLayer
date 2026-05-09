@@ -15,11 +15,8 @@ export function normalizeApprovalForSelfHash(markdown: string): string {
   return normalizeLineEndings(markdown)
     .split("\n")
     .map((line) => {
-      if (!line.trim().startsWith("| approval.md |")) {
-        return line;
-      }
       const cells = line.split("|");
-      if (cells.length < 4) {
+      if (cells.length < 4 || cells[1]?.trim() !== "approval.md") {
         return line;
       }
       cells[2] = " ";

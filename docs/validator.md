@@ -22,7 +22,7 @@ The script itself writes JSON-only stdout:
 {
   "schema_version": "lead_qualification_validation_report.v0.1",
   "generated_at": "2026-05-09T00:00:00.000Z",
-  "folder_path": "/private/path/Lead_Qualification_Skill",
+  "folder_path": "fixtures/lead-qualification/valid",
   "status": "failed",
   "approval_blocked": true,
   "truncated": false,
@@ -54,7 +54,7 @@ Report fields:
 
 - `schema_version`: always `lead_qualification_validation_report.v0.1` for this validator line.
 - `generated_at`: ISO timestamp when the report was built.
-- `folder_path`: resolved folder path supplied to the validator.
+- `folder_path`: repo-relative for committed synthetic fixtures and `[redacted-folder-path]` for non-fixture folders so validation reports can be shared without exposing local customer paths.
 - `status`: `passed` or `failed`.
 - `approval_blocked`: `true` when any blocking error prevents approval.
 - `truncated`: `true` when the report capped visible validation errors.

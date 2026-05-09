@@ -7,7 +7,7 @@ process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 process.stderr.write(`${summarizeForHuman(report)}\n`);
 
 if (!folderArg) {
-  process.exit(exitCodes.usageError);
+  process.exitCode = exitCodes.usageError;
+} else {
+  process.exitCode = report.status === "passed" ? exitCodes.passed : exitCodes.validationFailed;
 }
-
-process.exit(report.status === "passed" ? exitCodes.passed : exitCodes.validationFailed);

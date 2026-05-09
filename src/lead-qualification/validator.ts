@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { ZodError } from "zod";
 import { type CheckId, type ErrorCode, checkIds } from "./errors.js";
 import { sha256ApprovalSelfHash, sha256NormalizedText } from "./hash.js";
-import { inspectLeadQualificationFolder, requiredFolderFiles, type RequiredFolderFile } from "./path-boundary.js";
+import { inspectLeadQualificationFolder, readRequiredFileSafely, requiredFolderFiles, type RequiredFolderFile } from "./path-boundary.js";
 import { scanTextForUnsafeCustomerData } from "./pii.js";
 import { buildValidationReport, createValidationError, type ValidationCheck, type ValidationError, type ValidationReport } from "./report.js";
 import {
@@ -91,8 +90,7 @@ const downstreamValidationChecks: CheckId[] = [
   "parity_pairs",
   "pii_scan",
   "content_lock",
-  "approval_state",
-  "report_contract"
+  "approval_state"
 ];
 
 export async function validateLeadQualificationFolder(folderArg: string | undefined): Promise<ValidationReport> {
@@ -182,21 +180,11 @@ async function readRequiredFiles(input: ValidationInput): Promise<{ ok: true; te
 
   await Promise.all(
     requiredFolderFiles.map(async (file) => {
-      try {
-        texts[file] = await readFile(input.files[file], "utf8");
-      } catch {
-        errors.push(
-          createValidationError({
-            error_code: "InternalValidationError",
-            check_id: "folder_path",
-            file,
-            problem: "Required file could not be read after folder inspection.",
-            why: "The validator found a required file path but could not read it.",
-            fix: "Check file permissions, then run validation again.",
-            docs_url: "docs/validator.md#internalvalidationerror",
-            blocking: true
-          })
-        );
+      const result = await readRequiredFileSafely(file, input.files[file]);
+      if (result.ok) {
+        texts[file] = result.text;
+      } else {
+        errors.push(result.error);
       }
     })
   );
@@ -613,7 +601,24 @@ function validateContentLock(texts: RequiredFileTexts): ValidationError[] {
 }
 
 function validateApprovalState(approvalText: string): ValidationError[] {
-  const approvalState = normalizeApprovalState(approvalText.match(/^Approval state:\s*(.+)$/im)?.[1]);
+  const approvalStateDeclarations = [...approvalText.matchAll(/^Approval state:\s*(.*)$/gim)];
+  if (approvalStateDeclarations.length > 1) {
+    return [
+      createValidationError({
+        error_code: "ApprovalStateBlocked",
+        check_id: "approval_state",
+        file: "approval.md",
+        path: "approval_state",
+        problem: "Multiple approval state declarations are present.",
+        why: "approval.md must declare exactly one approval state so the reviewed state cannot be ambiguous.",
+        fix: "Keep one Approval state line and remove the duplicates.",
+        docs_url: "docs/validator.md#approvalstateblocked",
+        blocking: true
+      })
+    ];
+  }
+
+  const approvalState = normalizeApprovalState(approvalStateDeclarations[0]?.[1]);
   if (approvalState && allowedApprovalStates.has(approvalState)) {
     return [];
   }

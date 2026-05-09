@@ -16,10 +16,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Assert no tracked customer artifacts
+        run: npm run assert:no-customer-artifacts
+      - name: Scan local customer artifacts for PII
+        run: npm run scan:customer-artifacts
       - name: Validate lead qualification fixtures
         run: |
-          if [ -f scripts/lead-qualification/validate.ts ] && [ -d fixtures/lead-qualification/valid ]; then
-            npm run validate:lead-qualification -- fixtures/lead-qualification/valid
-          else
-            echo "Skipping lead qualification validation until validator and fixtures exist."
-          fi
+          test -f scripts/lead-qualification/validate.ts || {
+            echo "::error file=scripts/lead-qualification/validate.ts::Missing lead qualification validator script."
+            exit 1
+          }
+          test -d fixtures/lead-qualification/valid || {
+            echo "::error file=fixtures/lead-qualification/valid::Missing valid lead qualification fixture."
+            exit 1
+          }
+          npm run validate:lead-qualification -- fixtures/lead-qualification/valid

@@ -10,7 +10,7 @@ const unsafePatterns: Array<{ kind: UnsafeKind; pattern: RegExp; fix: string }> 
   },
   {
     kind: "phone",
-    pattern: /(?:\+?\d[\d .()/-]{7,22}\d)/,
+    pattern: /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
     fix: "Replace phone-like values with sanitized source summary IDs."
   },
   {

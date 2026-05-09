@@ -21,4 +21,10 @@ describe("unsafe customer data scanner", () => {
     expect(JSON.stringify(errors)).not.toContain(unsafeValue);
     expect(JSON.stringify(report)).not.toContain(unsafeValue);
   });
+
+  it("does not treat ISO-style dates as phone numbers", () => {
+    const errors = scanTextForUnsafeCustomerData("README.md", "Sanitized review completed on 2026-05-09.");
+
+    expect(errors).toEqual([]);
+  });
 });

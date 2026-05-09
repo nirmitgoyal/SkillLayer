@@ -6,6 +6,7 @@ import {
   buildValidationReport,
   fileSizeCaps,
   inspectLeadQualificationFolder,
+  readRequiredFileSafely,
   requiredFolderFiles,
   type ErrorCode,
   type RequiredFolderFile
@@ -148,6 +149,27 @@ describe("folder path boundary", () => {
     const result = await inspectLeadQualificationFolder(folder);
 
     expectRejected(result, "FileSymlinkRejected");
+  });
+
+  it("rejects required files swapped to symlinks before safe read", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const inspected = await inspectLeadQualificationFolder(folder);
+    if (!inspected.ok) {
+      throw new Error(`Expected valid folder to inspect, got ${inspected.errors[0]?.error_code}.`);
+    }
+    const targetFile = join(root, "README-target.md");
+    await writeFile(targetFile, "target\n");
+    await rm(join(folder, "README.md"));
+    await symlink(targetFile, join(folder, "README.md"));
+
+    const result = await readRequiredFileSafely("README.md", inspected.files["README.md"]);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("Expected safe read to reject the swapped symlink.");
+    }
+    expect(result.error.error_code).toBe("FileSymlinkRejected");
   });
 
   it("rejects non-regular required paths", async () => {

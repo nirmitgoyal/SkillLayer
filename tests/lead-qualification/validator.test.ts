@@ -72,7 +72,13 @@ describe("lead qualification validator", () => {
     const serialized = JSON.stringify(report);
 
     expect(report.status).toBe("failed");
-    expect(serialized).toContain("UnsafeCustomerData");
+    expect(report.errors.map((error) => error.error_code)).toEqual(["UnsafeCustomerData"]);
+    expect(checkStatus(report, "pii_scan")).toBe("failed");
+    expect(checkStatus(report, "canonical_references")).toBe("passed");
+    expect(checkStatus(report, "scenario_matrix")).toBe("passed");
+    expect(checkStatus(report, "parity_pairs")).toBe("passed");
+    expect(checkStatus(report, "content_lock")).toBe("passed");
+    expect(checkStatus(report, "approval_state")).toBe("passed");
     expect(serialized).not.toContain("test.student@example.com");
   });
 
@@ -234,6 +240,16 @@ describe("lead qualification validator", () => {
     const report = await validateLeadQualificationFolder(folder);
 
     expect(checkStatus(report, "approval_state")).toBe("passed");
+  });
+
+  it("fails multiple approval state declarations instead of trusting the first one", async () => {
+    const folder = await createPack((texts) => {
+      texts["approval.md"] = `${texts["approval.md"]}\nApproval state: blocked\n`;
+    });
+    const report = await validateLeadQualificationFolder(folder);
+
+    expect(checkStatus(report, "approval_state")).toBe("failed");
+    expect(report.errors.some((error) => error.error_code === "ApprovalStateBlocked" && error.problem.includes("Multiple"))).toBe(true);
   });
 
   it.each(["approved with changes", "approved-with-changes", "changes requested", "drfat"] as const)(

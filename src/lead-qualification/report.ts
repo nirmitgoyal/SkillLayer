@@ -59,6 +59,17 @@ export function buildValidationReport(input: {
     });
   }
   const approvalBlocked = visibleErrors.some((error) => error.blocking);
+  const failedChecks = new Set(visibleErrors.filter((error) => error.blocking).map((error) => error.check_id));
+  const checks = input.checks.map((check) =>
+    failedChecks.has(check.check_id)
+      ? {
+          ...check,
+          status: "failed" as const,
+          blocking: true,
+          message: `${check.check_id} failed.`
+        }
+      : check
+  );
 
   return {
     schema_version: "lead_qualification_validation_report.v0.1",
@@ -67,7 +78,7 @@ export function buildValidationReport(input: {
     status: approvalBlocked ? "failed" : "passed",
     approval_blocked: approvalBlocked,
     truncated,
-    checks: input.checks,
+    checks,
     errors: visibleErrors
   };
 }

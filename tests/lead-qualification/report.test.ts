@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildValidationReport, createValidationError, summarizeForHuman } from "../../src/lead-qualification/index.js";
+import { buildValidationReport, checkIds, createValidationError, summarizeForHuman } from "../../src/lead-qualification/index.js";
 
 describe("validation report", () => {
   it("builds stable JSON report objects with closed code values", () => {
@@ -54,7 +54,12 @@ describe("validation report", () => {
           blocking: false
         })
       ),
-      checks: []
+      checks: checkIds.map((checkId) => ({
+        check_id: checkId,
+        status: "passed",
+        blocking: false,
+        message: `${checkId} passed.`
+      }))
     });
 
     expect(report.truncated).toBe(true);
@@ -62,5 +67,6 @@ describe("validation report", () => {
     expect(report.approval_blocked).toBe(true);
     expect(report.errors).toHaveLength(51);
     expect(report.errors.at(-1)?.error_code).toBe("ReportTruncated");
+    expect(report.checks.find((check) => check.check_id === "report_contract")?.status).toBe("failed");
   });
 });

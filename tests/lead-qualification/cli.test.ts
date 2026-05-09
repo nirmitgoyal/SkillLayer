@@ -21,4 +21,14 @@ describe("validate:lead-qualification CLI", () => {
     expect(result.status).toBe(2);
     expect(JSON.parse(result.stdout).errors[0].error_code).toBe("MissingFolderPath");
   });
+
+  it("returns validation failure JSON for a nonexistent folder path", () => {
+    const result = spawnSync("npm", ["--silent", "run", "validate:lead-qualification", "--", "fixtures/lead-qualification/missing-folder"], {
+      encoding: "utf8"
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout.trim()).toMatch(/^\{/);
+    expect(JSON.parse(result.stdout).errors[0].error_code).toBe("FolderNotFound");
+  });
 });

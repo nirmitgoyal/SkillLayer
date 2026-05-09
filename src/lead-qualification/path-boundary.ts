@@ -1,5 +1,5 @@
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createValidationError, type ValidationError } from "./report.js";
 
 export const requiredFolderFiles = [
@@ -23,6 +23,36 @@ export const fileSizeCaps: Record<RequiredFolderFile, number> = {
 export type FolderInspection =
   | { ok: true; folderPath: string; realFolderPath: string; files: Record<RequiredFolderFile, string> }
   | { ok: false; folderPath: string; errors: ValidationError[] };
+
+function isInsideOrEqual(parentPath: string, childPath: string): boolean {
+  const relativePath = relative(parentPath, childPath);
+  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+}
+
+function isAllowedFixturePath(repoRoot: string, realFolderPath: string): boolean {
+  return isInsideOrEqual(resolve(repoRoot, "fixtures", "lead-qualification"), realFolderPath);
+}
+
+async function findNearestGitRoot(startPath: string): Promise<string | undefined> {
+  let currentPath = startPath;
+
+  while (true) {
+    try {
+      const gitPathStats = await lstat(join(currentPath, ".git"));
+      if (gitPathStats.isDirectory() || gitPathStats.isFile()) {
+        return currentPath;
+      }
+    } catch {
+      // Keep walking ancestors; absence of .git is the normal case.
+    }
+
+    const parentPath = dirname(currentPath);
+    if (parentPath === currentPath) {
+      return undefined;
+    }
+    currentPath = parentPath;
+  }
+}
 
 export async function inspectLeadQualificationFolder(folderArg: string | undefined): Promise<FolderInspection> {
   if (!folderArg) {
@@ -101,10 +131,8 @@ export async function inspectLeadQualificationFolder(folderArg: string | undefin
   }
 
   let realFolderPath: string;
-  let entries: string[];
   try {
     realFolderPath = await realpath(folderPath);
-    entries = await readdir(realFolderPath);
   } catch {
     return {
       ok: false,
@@ -115,6 +143,64 @@ export async function inspectLeadQualificationFolder(folderArg: string | undefin
           check_id: "folder_path",
           problem: "Folder path is not readable.",
           why: "The validator cannot inspect a folder unless it can resolve and list the real path.",
+          fix: "Check the folder permissions, then run validation again.",
+          docs_url: "docs/validator.md#folderpathnotreadable",
+          blocking: true
+        })
+      ]
+    };
+  }
+
+  if (folderPath !== realFolderPath) {
+    return {
+      ok: false,
+      folderPath,
+      errors: [
+        createValidationError({
+          error_code: "FolderPathEscapesRealpath",
+          check_id: "folder_path",
+          problem: "Folder path resolves through a different real path.",
+          why: "The validator rejects paths that cross symlinked parents so the inspected folder cannot escape path boundary checks.",
+          fix: "Pass the real Lead_Qualification_Skill folder path without symlinked parent segments.",
+          docs_url: "docs/validator.md#folderpathescapesrealpath",
+          blocking: true
+        })
+      ]
+    };
+  }
+
+  const gitRoot = await findNearestGitRoot(realFolderPath);
+  if (gitRoot && !isAllowedFixturePath(gitRoot, realFolderPath)) {
+    return {
+      ok: false,
+      folderPath,
+      errors: [
+        createValidationError({
+          error_code: "FolderPathInsideTrackedRepo",
+          check_id: "folder_path",
+          problem: "Folder path is inside a tracked repository.",
+          why: "Real customer folders must stay outside the source repository so raw customer data is not accidentally committed.",
+          fix: "Move the folder outside the repository, or use committed synthetic fixtures under fixtures/lead-qualification for local verification.",
+          docs_url: "docs/validator.md#folderpathinsidetrackedrepo",
+          blocking: true
+        })
+      ]
+    };
+  }
+
+  let entries: string[];
+  try {
+    entries = await readdir(realFolderPath);
+  } catch {
+    return {
+      ok: false,
+      folderPath,
+      errors: [
+        createValidationError({
+          error_code: "FolderPathNotReadable",
+          check_id: "folder_path",
+          problem: "Folder path is not readable.",
+          why: "The validator cannot inspect a folder unless it can list the real path.",
           fix: "Check the folder permissions, then run validation again.",
           docs_url: "docs/validator.md#folderpathnotreadable",
           blocking: true

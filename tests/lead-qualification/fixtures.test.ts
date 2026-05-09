@@ -256,7 +256,7 @@ describe("synthetic lead qualification fixtures", () => {
 
     expect(collectMissingSourceSummaryIds(badReferenceScenarios, readValidFixture("current_flow_audit.md"))).toEqual([]);
     expect(collectUnknownScenarioReferences(readContract(), badReferenceScenarios)).toEqual([
-      "scenarios[2].expected.action_id:action.missing"
+      "scenarios[4].expected.action_id:action.missing"
     ]);
   });
 });

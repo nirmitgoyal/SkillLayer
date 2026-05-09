@@ -74,7 +74,7 @@
           "field.budget_range"
         ],
         "university_id": "university.descartes",
-        "action_id": "action.missing",
+        "action_id": "action.ask_university",
         "ambiguous_input_id": "ambiguous.descartes",
         "measurement_label_ids": [
           "measurement.vague_university"
@@ -126,7 +126,7 @@
           "field.budget_range"
         ],
         "university_id": "university.descartes",
-        "action_id": "action.ask_university",
+        "action_id": "action.missing",
         "measurement_label_ids": [
           "measurement.vague_university"
         ]

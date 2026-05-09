@@ -485,7 +485,7 @@ export function buildLeadQualificationFixtureFiles(): FixtureFile[] {
   const badReferenceScenarios = {
     ...scenarios,
     scenarios: scenarios.scenarios.map((item, index) =>
-      index === 2 ? { ...item, expected: { ...item.expected, action_id: "action.missing" } } : item
+      index === 4 ? { ...item, expected: { ...item.expected, action_id: "action.missing" } } : item
     )
   };
   const badReferenceScenarioText = `${JSON.stringify(

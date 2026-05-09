@@ -17,7 +17,7 @@ describe("hash utilities", () => {
       "| File | SHA-256 | State | Owner | Notes |",
       "|---|---|---|---|---|",
       "| README.md | sha256:readme | draft | SkillLayer | keep |",
-      "| approval.md | sha256:approval | draft | SkillLayer | self |",
+      "|   approval.md   | sha256:approval | draft | SkillLayer | self |",
       "| approval.md.backup | sha256:backup | draft | SkillLayer | keep |",
       "| scenarios.json | sha256:scenarios | draft | SkillLayer | keep |"
     ].join("\r\n");
@@ -25,7 +25,7 @@ describe("hash utilities", () => {
     const normalized = normalizeApprovalForSelfHash(approval);
 
     expect(normalized).toContain("| README.md | sha256:readme | draft | SkillLayer | keep |");
-    expect(normalized).toContain("| approval.md | | draft | SkillLayer | self |");
+    expect(normalized).toContain("|   approval.md   | | draft | SkillLayer | self |");
     expect(normalized).toContain("| approval.md.backup | sha256:backup | draft | SkillLayer | keep |");
     expect(normalized).toContain("| scenarios.json | sha256:scenarios | draft | SkillLayer | keep |");
     expect(normalized).not.toContain("sha256:approval");

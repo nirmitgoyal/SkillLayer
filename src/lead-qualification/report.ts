@@ -33,9 +33,65 @@ export type ValidationReport = {
 };
 
 const maxErrors = 50;
+const sensitiveReportPatterns: Array<{ pattern: RegExp; replacement: string }> = [
+  {
+    pattern: /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/gi,
+    replacement: "[redacted-email]"
+  },
+  {
+    pattern: /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/gu,
+    replacement: "[redacted-phone]"
+  },
+  {
+    pattern: /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/gi,
+    replacement: "[redacted-crm-id]"
+  },
+  {
+    pattern: /\b(?:\d[ -]?){13,19}\b/g,
+    replacement: "[redacted-payment]"
+  }
+];
 
 export function createValidationError(error: ValidationError): ValidationError {
   return error;
+}
+
+function sanitizeReportText(value: string): string {
+  return sensitiveReportPatterns.reduce((current, { pattern, replacement }) => current.replace(pattern, replacement), value);
+}
+
+function sanitizeValidationError(error: ValidationError): ValidationError {
+  const sanitized: ValidationError = {
+    ...error,
+    problem: sanitizeReportText(error.problem),
+    why: sanitizeReportText(error.why),
+    fix: sanitizeReportText(error.fix),
+    docs_url: sanitizeReportText(error.docs_url)
+  };
+
+  if (error.file !== undefined) {
+    sanitized.file = sanitizeReportText(error.file);
+  }
+  if (error.path !== undefined) {
+    sanitized.path = sanitizeReportText(error.path);
+  }
+
+  return sanitized;
+}
+
+function sanitizeFolderPath(folderPath: string): string {
+  if (!folderPath) {
+    return folderPath;
+  }
+
+  const normalized = folderPath.replaceAll("\\", "/");
+  const cwd = process.cwd().replaceAll("\\", "/");
+  const fixturePrefix = `${cwd}/fixtures/lead-qualification/`;
+  if (normalized.startsWith(fixturePrefix)) {
+    return normalized.slice(cwd.length + 1);
+  }
+
+  return "[redacted-folder-path]";
 }
 
 export function buildValidationReport(input: {
@@ -45,7 +101,7 @@ export function buildValidationReport(input: {
   generatedAt?: string;
 }): ValidationReport {
   const truncated = input.errors.length > maxErrors;
-  const visibleErrors = input.errors.slice(0, maxErrors);
+  const visibleErrors = input.errors.slice(0, truncated ? maxErrors - 1 : maxErrors).map((error) => sanitizeValidationError(error));
 
   if (truncated) {
     visibleErrors.push({
@@ -74,7 +130,7 @@ export function buildValidationReport(input: {
   return {
     schema_version: "lead_qualification_validation_report.v0.1",
     generated_at: input.generatedAt ?? new Date().toISOString(),
-    folder_path: input.folderPath,
+    folder_path: sanitizeFolderPath(input.folderPath),
     status: approvalBlocked ? "failed" : "passed",
     approval_blocked: approvalBlocked,
     truncated,

@@ -20,6 +20,6 @@ The validator supports these v0.1 schemas:
 
 1. Run the old validator against the approved folder and save the JSON report outside the customer folder.
 2. Run the new validator against the same folder.
-3. Compare `error_code`, `check_id`, and `approval_blocked`.
+3. Compare `error_code`, `check_id`, `docs_url`, and `approval_blocked`.
 4. If the new validator blocks approval, update the folder content and content-lock hashes through the normal review flow.
 5. Keep reports outside the five-file customer folder.

@@ -1,4 +1,5 @@
-import { lstat, readdir, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createValidationError, type ValidationError } from "./report.js";
 
@@ -23,6 +24,12 @@ export const fileSizeCaps: Record<RequiredFolderFile, number> = {
 export type FolderInspection =
   | { ok: true; folderPath: string; realFolderPath: string; files: Record<RequiredFolderFile, string> }
   | { ok: false; folderPath: string; errors: ValidationError[] };
+
+type RequiredFileHandle = Awaited<ReturnType<typeof open>>;
+
+type RequiredFileOpenResult = { ok: true; handle: RequiredFileHandle } | { ok: false; error: ValidationError };
+
+type RequiredFileReadResult = { ok: true; text: string } | { ok: false; error: ValidationError };
 
 function reportVisibleUnexpectedFileName(): string {
   return "unexpected_file_redacted";
@@ -56,6 +63,133 @@ async function findNearestGitRoot(startPath: string): Promise<string | undefined
       return undefined;
     }
     currentPath = parentPath;
+  }
+}
+
+function missingRequiredFileError(file: RequiredFolderFile): ValidationError {
+  return createValidationError({
+    error_code: "MissingRequiredFile",
+    check_id: "required_files",
+    file,
+    problem: "Required file is missing.",
+    why: "The Validated Folder Pack requires exactly five customer-readable files.",
+    fix: `Create ${file} in the supplied folder.`,
+    docs_url: "docs/validator.md#missingrequiredfile",
+    blocking: true
+  });
+}
+
+function fileSymlinkRejectedError(file: RequiredFolderFile): ValidationError {
+  return createValidationError({
+    error_code: "FileSymlinkRejected",
+    check_id: "folder_path",
+    file,
+    problem: "Required file is a symbolic link.",
+    why: "The validator reads only regular files inside the supplied folder.",
+    fix: "Replace the symlink with a regular file.",
+    docs_url: "docs/validator.md#filesymlinkrejected",
+    blocking: true
+  });
+}
+
+function nonRegularFileError(file: RequiredFolderFile): ValidationError {
+  return createValidationError({
+    error_code: "NonRegularFile",
+    check_id: "folder_path",
+    file,
+    problem: "Required path is not a regular file.",
+    why: "Directories, devices, and other non-regular paths are not valid skill files.",
+    fix: `Replace ${file} with a regular file.`,
+    docs_url: "docs/validator.md#nonregularfile",
+    blocking: true
+  });
+}
+
+function fileTooLargeError(file: RequiredFolderFile): ValidationError {
+  return createValidationError({
+    error_code: "FileTooLarge",
+    check_id: "file_size",
+    file,
+    problem: "Required file exceeds the v0.1 size cap.",
+    why: "Large files increase privacy risk and produce noisy validation reports.",
+    fix: `Reduce ${file} below ${fileSizeCaps[file]} bytes.`,
+    docs_url: "docs/validator.md#filetoolarge",
+    blocking: true
+  });
+}
+
+function internalReadError(file: RequiredFolderFile): ValidationError {
+  return createValidationError({
+    error_code: "InternalValidationError",
+    check_id: "folder_path",
+    file,
+    problem: "Required file could not be read after folder inspection.",
+    why: "The validator found a required file path but could not read it.",
+    fix: "Check file permissions, then run validation again.",
+    docs_url: "docs/validator.md#internalvalidationerror",
+    blocking: true
+  });
+}
+
+function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
+  return typeof error === "object" && error !== null && "code" in error;
+}
+
+function requiredFileOpenError(file: RequiredFolderFile, error: unknown): ValidationError {
+  if (isErrnoException(error) && error.code === "ELOOP") {
+    return fileSymlinkRejectedError(file);
+  }
+  return missingRequiredFileError(file);
+}
+
+async function closeFileHandleQuietly(handle: RequiredFileHandle): Promise<void> {
+  try {
+    await handle.close();
+  } catch {
+    // Nothing useful can be reported to the caller after validation has already failed.
+  }
+}
+
+async function openRegularRequiredFile(file: RequiredFolderFile, path: string): Promise<RequiredFileOpenResult> {
+  let handle: RequiredFileHandle;
+
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    return { ok: false, error: requiredFileOpenError(file, error) };
+  }
+
+  try {
+    const fileStat = await handle.stat();
+    if (!fileStat.isFile()) {
+      await closeFileHandleQuietly(handle);
+      return { ok: false, error: nonRegularFileError(file) };
+    }
+
+    if (fileStat.size > fileSizeCaps[file]) {
+      await closeFileHandleQuietly(handle);
+      return { ok: false, error: fileTooLargeError(file) };
+    }
+  } catch {
+    await closeFileHandleQuietly(handle);
+    return { ok: false, error: missingRequiredFileError(file) };
+  }
+
+  return { ok: true, handle };
+}
+
+export async function readRequiredFileSafely(file: RequiredFolderFile, path: string): Promise<RequiredFileReadResult> {
+  const openResult = await openRegularRequiredFile(file, path);
+  if (!openResult.ok) {
+    return openResult;
+  }
+
+  try {
+    return { ok: true, text: await openResult.handle.readFile("utf8") };
+  } catch {
+    return { ok: false, error: internalReadError(file) };
+  } finally {
+    await closeFileHandleQuietly(openResult.handle);
   }
 }
 
@@ -236,71 +370,13 @@ export async function inspectLeadQualificationFolder(folderArg: string | undefin
   const files = {} as Record<RequiredFolderFile, string>;
   for (const file of requiredFolderFiles) {
     const path = resolve(realFolderPath, file);
-    try {
-      const fileLstat = await lstat(path);
-      if (fileLstat.isSymbolicLink()) {
-        errors.push(
-          createValidationError({
-            error_code: "FileSymlinkRejected",
-            check_id: "folder_path",
-            file,
-            problem: "Required file is a symbolic link.",
-            why: "The validator reads only regular files inside the supplied folder.",
-            fix: "Replace the symlink with a regular file.",
-            docs_url: "docs/validator.md#filesymlinkrejected",
-            blocking: true
-          })
-        );
-        continue;
-      }
-
-      const fileStat = await stat(path);
-      if (!fileStat.isFile()) {
-        errors.push(
-          createValidationError({
-            error_code: "NonRegularFile",
-            check_id: "folder_path",
-            file,
-            problem: "Required path is not a regular file.",
-            why: "Directories, devices, and other non-regular paths are not valid skill files.",
-            fix: `Replace ${file} with a regular file.`,
-            docs_url: "docs/validator.md#nonregularfile",
-            blocking: true
-          })
-        );
-        continue;
-      }
-
-      if (fileStat.size > fileSizeCaps[file]) {
-        errors.push(
-          createValidationError({
-            error_code: "FileTooLarge",
-            check_id: "file_size",
-            file,
-            problem: "Required file exceeds the v0.1 size cap.",
-            why: "Large files increase privacy risk and produce noisy validation reports.",
-            fix: `Reduce ${file} below ${fileSizeCaps[file]} bytes.`,
-            docs_url: "docs/validator.md#filetoolarge",
-            blocking: true
-          })
-        );
-      }
-
-      files[file] = path;
-    } catch {
-      errors.push(
-        createValidationError({
-          error_code: "MissingRequiredFile",
-          check_id: "required_files",
-          file,
-          problem: "Required file is missing.",
-          why: "The Validated Folder Pack requires exactly five customer-readable files.",
-          fix: `Create ${file} in the supplied folder.`,
-          docs_url: "docs/validator.md#missingrequiredfile",
-          blocking: true
-        })
-      );
+    const openResult = await openRegularRequiredFile(file, path);
+    if (!openResult.ok) {
+      errors.push(openResult.error);
+      continue;
     }
+    await closeFileHandleQuietly(openResult.handle);
+    files[file] = path;
   }
 
   if (errors.length > 0) {

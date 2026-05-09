@@ -242,6 +242,16 @@ describe("lead qualification validator", () => {
     expect(checkStatus(report, "approval_state")).toBe("passed");
   });
 
+  it("fails multiple approval state declarations instead of trusting the first one", async () => {
+    const folder = await createPack((texts) => {
+      texts["approval.md"] = `${texts["approval.md"]}\nApproval state: blocked\n`;
+    });
+    const report = await validateLeadQualificationFolder(folder);
+
+    expect(checkStatus(report, "approval_state")).toBe("failed");
+    expect(report.errors.some((error) => error.error_code === "ApprovalStateBlocked" && error.problem.includes("Multiple"))).toBe(true);
+  });
+
   it.each(["approved with changes", "approved-with-changes", "changes requested", "drfat"] as const)(
     "blocks unsupported approval state variant: %s",
     async (approvalState) => {

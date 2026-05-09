@@ -47,6 +47,7 @@ const requiredParityClasses = new Set<ScenarioClassTag>([
 
 type RequiredFileTexts = Record<RequiredFolderFile, string>;
 type RequiredFilePaths = Record<RequiredFolderFile, string>;
+type MutableCheckSet = Set<CheckId>;
 
 type ValidationInput = {
   folderPath: string;
@@ -56,6 +57,7 @@ type ValidationInput = {
 type JsonOrSchemaResult<T> = { ok: true; value: T } | { ok: false; errors: ValidationError[] };
 
 const safeIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/;
+const blockedApprovalStates = new Set(["approved_with_changes", "blocked", "rejected", "needs_changes", "insufficient_evidence"]);
 
 const downstreamValidationChecks: CheckId[] = [
   "json_parse",
@@ -90,6 +92,7 @@ export async function validateLeadQualificationFolder(folderArg: string | undefi
     });
   }
 
+  const skippedChecks: MutableCheckSet = new Set();
   const errors: ValidationError[] = scanFilesForUnsafeCustomerData(readResult.texts);
   const contractResult = jsonOrSchemaError({
     file: "skill_contract.json",
@@ -106,9 +109,21 @@ export async function validateLeadQualificationFolder(folderArg: string | undefi
 
   if (!contractResult.ok) {
     errors.push(...contractResult.errors);
+    if (hasErrorCode(contractResult.errors, "MalformedJson")) {
+      skippedChecks.add("contract_schema");
+    }
+    skippedChecks.add("canonical_references");
+    skippedChecks.add("scenario_matrix");
+    skippedChecks.add("parity_pairs");
   }
   if (!scenariosResult.ok) {
     errors.push(...scenariosResult.errors);
+    if (hasErrorCode(scenariosResult.errors, "MalformedJson")) {
+      skippedChecks.add("scenario_schema");
+    }
+    skippedChecks.add("canonical_references");
+    skippedChecks.add("scenario_matrix");
+    skippedChecks.add("parity_pairs");
   }
 
   if (contractResult.ok) {
@@ -125,12 +140,17 @@ export async function validateLeadQualificationFolder(folderArg: string | undefi
     );
   }
   errors.push(...validateContentLock(readResult.texts));
+  errors.push(...validateApprovalState(readResult.texts["approval.md"]));
 
   return buildValidationReport({
     folderPath: input.folderPath,
     errors,
-    checks: validationChecks(errors)
+    checks: validationChecks(errors, [...skippedChecks])
   });
+}
+
+function hasErrorCode(errors: readonly ValidationError[], errorCode: ErrorCode): boolean {
+  return errors.some((error) => error.error_code === errorCode);
 }
 
 async function readRequiredFiles(input: ValidationInput): Promise<{ ok: true; texts: RequiredFileTexts } | { ok: false; errors: ValidationError[] }> {
@@ -456,9 +476,7 @@ function validateParityPairs(scenarioSet: ScenarioSet): ValidationError[] {
   }
 
   for (const classTag of requiredParityClasses) {
-    const classScenarios = scenarioSet.scenarios.filter((scenario) => scenario.class_tags.includes(classTag));
-    const parityGroups = new Set(classScenarios.map((scenario) => scenario.parity_group_id).filter((value): value is string => Boolean(value)));
-    if (classScenarios.length === 2 && parityGroups.size === 1 && isChatVoicePair(classScenarios)) {
+    if (hasCompleteParityPairForClass(scenarioSet, classTag)) {
       continue;
     }
     errors.push(
@@ -477,6 +495,21 @@ function validateParityPairs(scenarioSet: ScenarioSet): ValidationError[] {
   }
 
   return errors;
+}
+
+function hasCompleteParityPairForClass(scenarioSet: ScenarioSet, classTag: ScenarioClassTag): boolean {
+  const scenariosByParityGroup = new Map<string, ScenarioSet["scenarios"]>();
+
+  for (const scenario of scenarioSet.scenarios) {
+    if (!scenario.parity_group_id || !scenario.class_tags.includes(classTag)) {
+      continue;
+    }
+    const group = scenariosByParityGroup.get(scenario.parity_group_id) ?? [];
+    group.push(scenario);
+    scenariosByParityGroup.set(scenario.parity_group_id, group);
+  }
+
+  return [...scenariosByParityGroup.values()].some((groupScenarios) => isChatVoicePair(groupScenarios));
 }
 
 function isChatVoicePair(scenarios: ScenarioSet["scenarios"]): boolean {
@@ -525,6 +558,27 @@ function validateContentLock(texts: RequiredFileTexts): ValidationError[] {
   }
 
   return errors;
+}
+
+function validateApprovalState(approvalText: string): ValidationError[] {
+  const approvalState = approvalText.match(/^Approval state:\s*(.+)$/im)?.[1]?.trim().toLowerCase();
+  if (approvalState && !blockedApprovalStates.has(approvalState)) {
+    return [];
+  }
+
+  return [
+    createValidationError({
+      error_code: "ApprovalStateBlocked",
+      check_id: "approval_state",
+      file: "approval.md",
+      path: "approval_state",
+      problem: approvalState ? "Approval state is blocked." : "Approval state is missing.",
+      why: "The folder cannot pass validation when approval.md marks review as blocked or omits the approval state.",
+      fix: "Resolve the approval blocker and set Approval state to draft or another non-blocked state.",
+      docs_url: "docs/validator.md#approvalstateblocked",
+      blocking: true
+    })
+  ];
 }
 
 function parseContentLockRows(markdown: string): Map<RequiredFolderFile, string> {

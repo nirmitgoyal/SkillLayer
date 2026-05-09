@@ -12,7 +12,7 @@ The validator supports these v0.1 schemas:
 
 - Patch-level validator changes must keep committed v0.1 fixtures valid.
 - New required fields require a new schema version.
-- Deprecated optional fields must produce a named validation warning before removal in a future schema version.
+- The v0.1 report contract has no warning field. Compatibility-breaking changes should use a new schema version or be represented with current blocking validation semantics using stable `error_code`, `check_id`, and `docs_url` fields.
 - Each supported schema version must have at least one committed golden fixture.
 - Validation reports must keep `error_code`, `check_id`, `docs_url`, and `approval_blocked` stable for automation within the same schema version.
 

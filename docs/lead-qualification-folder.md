@@ -39,7 +39,7 @@ Required schema version: `lead_qualification_scenarios.v0.1`.
 Required top-level shape:
 
 - `schema_version`
-- `scenarios`
+- `scenarios`, with 1 to 24 scenarios
 
 Each scenario must include:
 
@@ -59,7 +59,28 @@ The `expected` object must include:
 
 The `expected` object may include `university_id`, `room_type_id`, `budget_rule_id`, `handoff_id`, and `ambiguous_input_id` when those facts are expected for the scenario.
 
-The validator checks scenario matrix coverage for the closed class-tag set. Parity classes require matching chat and voice scenarios with the same `parity_group_id`. Each parity group must contain exactly one `chat` scenario and one `voice` scenario.
+The validator checks scenario matrix coverage for the closed class-tag set:
+
+| Class tag | Minimum scenarios | Requires chat/voice parity |
+|---|---:|---|
+| `clear_complete` | 2 | No |
+| `vague_university` | 2 | Yes |
+| `misspelled_university` | 1 | No |
+| `campus_ambiguity` | 1 | No |
+| `multiple_universities` | 1 | No |
+| `unknown_university` | 1 | No |
+| `missing_room_type` | 2 | Yes |
+| `room_type_synonym` | 1 | No |
+| `missing_budget` | 1 | No |
+| `invalid_budget` | 2 | Yes |
+| `third_party_contact` | 1 | No |
+| `non_english_or_accented` | 1 | No |
+| `abandoned_flow` | 1 | No |
+| `duplicate_lead` | 2 | Yes |
+| `conflicting_facts_across_turns` | 2 | Yes |
+| `human_fallback` | 2 | Yes |
+
+Required parity classes are `vague_university`, `missing_room_type`, `invalid_budget`, `duplicate_lead`, `conflicting_facts_across_turns`, and `human_fallback`. Each parity group must contain exactly one `chat` scenario and one `voice` scenario with the same `parity_group_id`.
 
 ## `current_flow_audit.md`
 

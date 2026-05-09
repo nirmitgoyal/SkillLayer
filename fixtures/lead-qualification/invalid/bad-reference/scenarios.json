@@ -1,0 +1,28 @@
+{
+  "schema_version": "lead_qualification_scenarios.v0.1",
+  "scenarios": [
+    {
+      "id": "scenario.bad.reference",
+      "title": "Bad reference",
+      "channel": "chat",
+      "class_tags": [
+        "vague_university"
+      ],
+      "source_summary_ids": [
+        "source.summary.bad"
+      ],
+      "input_summary": "Bad action reference.",
+      "expected": {
+        "field_ids": [
+          "field.university",
+          "field.room_type",
+          "field.budget_range"
+        ],
+        "action_id": "action.missing",
+        "measurement_label_ids": [
+          "measurement.vague_university"
+        ]
+      }
+    }
+  ]
+}

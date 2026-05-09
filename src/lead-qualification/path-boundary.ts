@@ -1,5 +1,5 @@
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createValidationError, type ValidationError } from "./report.js";
 
 export const requiredFolderFiles = [
@@ -26,11 +26,6 @@ export type FolderInspection =
 
 function reportVisibleUnexpectedFileName(): string {
   return "unexpected_file_redacted";
-}
-
-function isInsideOrEqual(parentPath: string, childPath: string): boolean {
-  const relativePath = relative(parentPath, childPath);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
 }
 
 function isAllowedFixturePath(repoRoot: string, realFolderPath: string): boolean {

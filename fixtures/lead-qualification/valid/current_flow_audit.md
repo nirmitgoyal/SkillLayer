@@ -8,4 +8,4 @@
 | source.summary.2 | voice | Caller gave unclear budget period. | university, budget |
 | source.summary.3 | chat | Duplicate inquiry was not linked. | university, CRM handoff |
 
-Raw transcripts, CRM exports, student names, phone numbers, and email addresses are outside this folder.
+Detailed source excerpts, CRM exports, student names, phone numbers, and email addresses are outside this folder.

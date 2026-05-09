@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { sha256ApprovalSelfHash, sha256NormalizedText } from "../../src/lead-qualification/hash.js";
 
-const validRoot = "fixtures/lead-qualification/valid";
+export const validRoot = "fixtures/lead-qualification/valid";
 
 const readme = `# Lead Qualification Skill v0.1
 
@@ -27,7 +28,7 @@ const audit = `# Current Flow Audit
 | source.summary.2 | voice | Caller gave unclear budget period. | university, budget |
 | source.summary.3 | chat | Duplicate inquiry was not linked. | university, CRM handoff |
 
-Raw transcripts, CRM exports, student names, phone numbers, and email addresses are outside this folder.
+Detailed source excerpts, CRM exports, student names, phone numbers, and email addresses are outside this folder.
 `;
 
 const contract = {
@@ -417,7 +418,7 @@ Approval state: draft
 - Email-like values: absent
 - Phone-like values: absent
 - CRM IDs: absent
-- Raw transcript excerpts: absent
+- Source evidence excerpts: absent
 
 ## Day 0 Readout
 
@@ -430,9 +431,12 @@ Target: reduce unresolved qualification drift before implementation handoff
 `;
 }
 
-async function main(): Promise<void> {
-  await mkdir(validRoot, { recursive: true });
+export type FixtureFile = {
+  path: string;
+  contents: string;
+};
 
+export function buildLeadQualificationFixtureFiles(): FixtureFile[] {
   const contractText = `${JSON.stringify(contract, null, 2)}\n`;
   const scenarioText = `${JSON.stringify(scenarios, null, 2)}\n`;
   const provisionalApproval = approvalWithHashes({
@@ -450,41 +454,48 @@ async function main(): Promise<void> {
     "approval.md": sha256ApprovalSelfHash(provisionalApproval)
   });
 
-  await writeFile(join(validRoot, "README.md"), readme);
-  await writeFile(join(validRoot, "current_flow_audit.md"), audit);
-  await writeFile(join(validRoot, "skill_contract.json"), contractText);
-  await writeFile(join(validRoot, "scenarios.json"), scenarioText);
-  await writeFile(join(validRoot, "approval.md"), finalApproval);
+  const badReferenceScenarioText = `${JSON.stringify(
+    {
+      schema_version: "lead_qualification_scenarios.v0.1",
+      scenarios: [
+        scenario(
+          "scenario.bad.reference",
+          "Bad reference",
+          "chat",
+          ["vague_university"],
+          undefined,
+          ["source.summary.1"],
+          "Bad action reference.",
+          {
+            action_id: "action.missing",
+            measurement_label_ids: ["measurement.vague_university"]
+          }
+        )
+      ]
+    },
+    null,
+    2
+  )}\n`;
 
-  await mkdir("fixtures/lead-qualification/invalid/pii", { recursive: true });
-  await writeFile("fixtures/lead-qualification/invalid/pii/README.md", "Contact test.student@example.com for details.\n");
-
-  await mkdir("fixtures/lead-qualification/invalid/bad-reference", { recursive: true });
-  await writeFile(
-    "fixtures/lead-qualification/invalid/bad-reference/scenarios.json",
-    `${JSON.stringify(
-      {
-        schema_version: "lead_qualification_scenarios.v0.1",
-        scenarios: [
-          scenario(
-            "scenario.bad.reference",
-            "Bad reference",
-            "chat",
-            ["vague_university"],
-            undefined,
-            ["source.summary.bad"],
-            "Bad action reference.",
-            {
-              action_id: "action.missing",
-              measurement_label_ids: ["measurement.vague_university"]
-            }
-          )
-        ]
-      },
-      null,
-      2
-    )}\n`
-  );
+  return [
+    { path: join(validRoot, "README.md"), contents: readme },
+    { path: join(validRoot, "current_flow_audit.md"), contents: audit },
+    { path: join(validRoot, "skill_contract.json"), contents: contractText },
+    { path: join(validRoot, "scenarios.json"), contents: scenarioText },
+    { path: join(validRoot, "approval.md"), contents: finalApproval },
+    { path: "fixtures/lead-qualification/invalid/pii/README.md", contents: "Contact test.student@example.com for details.\n" },
+    { path: "fixtures/lead-qualification/invalid/bad-reference/scenarios.json", contents: badReferenceScenarioText }
+  ];
 }
 
-await main();
+export async function writeLeadQualificationFixtures(root = "."): Promise<void> {
+  for (const fixture of buildLeadQualificationFixtureFiles()) {
+    const path = join(root, fixture.path);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, fixture.contents);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await writeLeadQualificationFixtures();
+}

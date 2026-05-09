@@ -9,7 +9,7 @@
         "vague_university"
       ],
       "source_summary_ids": [
-        "source.summary.bad"
+        "source.summary.1"
       ],
       "input_summary": "Bad action reference.",
       "expected": {

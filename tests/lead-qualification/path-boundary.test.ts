@@ -1,5 +1,7 @@
 import { constants } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,6 +44,74 @@ async function replaceRequiredFileWithHardlink(folder: string, file: RequiredFol
   await writeFile(sourcePath, `${file} shared hardlink source\n`);
   await rm(requiredPath);
   await link(sourcePath, requiredPath);
+}
+
+async function replaceRequiredFileWithFifo(folder: string, file: RequiredFolderFile = "README.md"): Promise<boolean> {
+  const requiredPath = join(folder, file);
+  await rm(requiredPath);
+
+  const result = spawnSync("mkfifo", [requiredPath], { encoding: "utf8" });
+  return result.status === 0;
+}
+
+async function replaceRequiredFileWithSocket(folder: string, file: RequiredFolderFile = "README.md"): Promise<Server | undefined> {
+  if (process.platform === "win32") {
+    return undefined;
+  }
+
+  const requiredPath = join(folder, file);
+  await rm(requiredPath);
+
+  const shortSocketParent = await mkdtemp(join(tmpdir(), "sl-sock-"));
+  cleanupPaths.push(shortSocketParent);
+  const shortSocketFolder = join(shortSocketParent, "f");
+  await symlink(folder, shortSocketFolder);
+  const socketListenPath = join(shortSocketFolder, file);
+
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error): void => {
+      reject(error);
+    };
+    server.once("error", onError);
+    server.listen(socketListenPath, () => {
+      server.off("error", onError);
+      resolve();
+    });
+  });
+  return server;
+}
+
+async function closeServer(server: Server | undefined): Promise<void> {
+  if (!server) {
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+async function withTimeout<T>(operation: Promise<T>, milliseconds: number): Promise<T> {
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error(`Operation exceeded ${milliseconds}ms.`)), milliseconds);
+      })
+    ]);
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
 }
 
 function expectRejected(result: InspectionResult, errorCode: ErrorCode): void {
@@ -216,6 +286,71 @@ describe("folder path boundary", () => {
       throw new Error("Expected safe read to reject the swapped hardlink.");
     }
     expect(result.error.error_code).toBe("HardlinkRejected");
+  });
+
+  it("rejects FIFO required paths without blocking", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const fifoCreated = await replaceRequiredFileWithFifo(folder);
+    if (!fifoCreated) {
+      throw new Error("mkfifo command is required for FIFO path-boundary coverage on this platform.");
+    }
+
+    const result = await withTimeout(inspectLeadQualificationFolder(folder), 750);
+
+    expectRejected(result, "NonRegularFile");
+  });
+
+  it("rejects Unix socket required paths as non-regular files", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const server = await replaceRequiredFileWithSocket(folder);
+    if (!server) {
+      throw new Error("Unix socket path-boundary coverage requires a non-Windows platform.");
+    }
+
+    try {
+      const result = await inspectLeadQualificationFolder(folder);
+
+      expectRejected(result, "NonRegularFile");
+    } finally {
+      await closeServer(server);
+    }
+  });
+
+  it("rejects device files through the safe reader", async () => {
+    if (process.platform === "win32") {
+      throw new Error("Device-file path-boundary coverage requires a POSIX device path.");
+    }
+
+    const result = await readRequiredFileSafely("README.md", "/dev/null");
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("Expected safe read to reject the device file.");
+    }
+    expect(result.error.error_code).toBe("NonRegularFile");
+  });
+
+  it("rejects required files swapped to FIFOs before safe read without blocking", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const inspected = await inspectLeadQualificationFolder(folder);
+    if (!inspected.ok) {
+      throw new Error(`Expected valid folder to inspect, got ${inspected.errors[0]?.error_code}.`);
+    }
+    const fifoCreated = await replaceRequiredFileWithFifo(folder);
+    if (!fifoCreated) {
+      throw new Error("mkfifo command is required for FIFO swap path-boundary coverage on this platform.");
+    }
+
+    const result = await withTimeout(readRequiredFileSafely("README.md", inspected.files["README.md"]), 750);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("Expected safe read to reject the swapped FIFO.");
+    }
+    expect(result.error.error_code).toBe("NonRegularFile");
   });
 
   it("rejects non-regular required paths", async () => {

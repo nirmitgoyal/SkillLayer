@@ -105,6 +105,30 @@ describe("lead qualification validator", () => {
     expect(serialized).not.toContain('"source.summary"');
   });
 
+  it("marks checks that depend on folder inspection skipped for nonexistent folders", async () => {
+    const report = await validateLeadQualificationFolder("fixtures/lead-qualification/missing-folder");
+
+    expect(report.errors[0]?.error_code).toBe("FolderNotFound");
+    expect(checkStatus(report, "folder_path")).toBe("failed");
+    for (const checkId of [
+      "required_files",
+      "allowed_files",
+      "file_size",
+      "json_parse",
+      "contract_schema",
+      "scenario_schema",
+      "canonical_references",
+      "scenario_matrix",
+      "parity_pairs",
+      "pii_scan",
+      "content_lock",
+      "approval_state"
+    ] satisfies CheckId[]) {
+      expect(checkStatus(report, checkId)).toBe("skipped");
+    }
+    expect(checkStatus(report, "report_contract")).toBe("passed");
+  });
+
   it("marks scenario-dependent checks skipped when scenarios JSON is malformed", async () => {
     const folder = await createPack((texts) => {
       texts["scenarios.json"] = "{\n";
@@ -186,6 +210,30 @@ describe("lead qualification validator", () => {
     expect(checkStatus(report, "approval_state")).toBe("failed");
     expect(report.errors.some((error) => error.error_code === "ApprovalStateBlocked")).toBe(true);
   });
+
+  it("normalizes allowed approval state case and whitespace", async () => {
+    const folder = await createPack((texts) => {
+      texts["approval.md"] = texts["approval.md"].replace("Approval state: draft", "Approval state:  DRAFT  ");
+    });
+    const report = await validateLeadQualificationFolder(folder);
+
+    expect(checkStatus(report, "approval_state")).toBe("passed");
+  });
+
+  it.each(["approved with changes", "approved-with-changes", "changes requested", "drfat"] as const)(
+    "blocks unsupported approval state variant: %s",
+    async (approvalState) => {
+      const folder = await createPack((texts) => {
+        texts["approval.md"] = texts["approval.md"].replace("Approval state: draft", `Approval state: ${approvalState}`);
+      });
+      const report = await validateLeadQualificationFolder(folder);
+      const serialized = JSON.stringify(report);
+
+      expect(checkStatus(report, "approval_state")).toBe("failed");
+      expect(report.errors.some((error) => error.error_code === "ApprovalStateBlocked")).toBe(true);
+      expect(serialized).not.toContain(approvalState);
+    }
+  );
 
   it("fails content-lock mismatches at validator level", async () => {
     const folder = await createPack((texts) => {

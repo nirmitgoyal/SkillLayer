@@ -57,7 +57,30 @@ type ValidationInput = {
 type JsonOrSchemaResult<T> = { ok: true; value: T } | { ok: false; errors: ValidationError[] };
 
 const safeIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/;
-const blockedApprovalStates = new Set(["approved_with_changes", "blocked", "rejected", "needs_changes", "insufficient_evidence"]);
+const allowedApprovalStates = new Set(["draft"]);
+const blockedApprovalStates = new Set([
+  "approved_with_changes",
+  "blocked",
+  "changes_requested",
+  "insufficient_evidence",
+  "needs_changes",
+  "rejected"
+]);
+
+const inspectionFailureSkippedChecks: CheckId[] = [
+  "required_files",
+  "allowed_files",
+  "file_size",
+  "json_parse",
+  "contract_schema",
+  "scenario_schema",
+  "canonical_references",
+  "scenario_matrix",
+  "parity_pairs",
+  "pii_scan",
+  "content_lock",
+  "approval_state"
+];
 
 const downstreamValidationChecks: CheckId[] = [
   "json_parse",
@@ -78,7 +101,7 @@ export async function validateLeadQualificationFolder(folderArg: string | undefi
     return buildValidationReport({
       folderPath: inspection.folderPath,
       errors: inspection.errors,
-      checks: validationChecks(inspection.errors, downstreamValidationChecks)
+      checks: validationChecks(inspection.errors, inspectionFailureSkippedChecks)
     });
   }
 
@@ -561,10 +584,11 @@ function validateContentLock(texts: RequiredFileTexts): ValidationError[] {
 }
 
 function validateApprovalState(approvalText: string): ValidationError[] {
-  const approvalState = approvalText.match(/^Approval state:\s*(.+)$/im)?.[1]?.trim().toLowerCase();
-  if (approvalState && !blockedApprovalStates.has(approvalState)) {
+  const approvalState = normalizeApprovalState(approvalText.match(/^Approval state:\s*(.+)$/im)?.[1]);
+  if (approvalState && allowedApprovalStates.has(approvalState)) {
     return [];
   }
+  const isKnownBlockedState = approvalState ? blockedApprovalStates.has(approvalState) : false;
 
   return [
     createValidationError({
@@ -572,13 +596,24 @@ function validateApprovalState(approvalText: string): ValidationError[] {
       check_id: "approval_state",
       file: "approval.md",
       path: "approval_state",
-      problem: approvalState ? "Approval state is blocked." : "Approval state is missing.",
-      why: "The folder cannot pass validation when approval.md marks review as blocked or omits the approval state.",
-      fix: "Resolve the approval blocker and set Approval state to draft or another non-blocked state.",
+      problem: approvalState ? (isKnownBlockedState ? "Approval state is blocked." : "Approval state is unsupported.") : "Approval state is missing.",
+      why: "The folder cannot pass validation unless approval.md uses an explicitly supported non-blocking approval state.",
+      fix: "Resolve approval blockers and set Approval state to draft.",
       docs_url: "docs/validator.md#approvalstateblocked",
       blocking: true
     })
   ];
+}
+
+function normalizeApprovalState(value: string | undefined): string | undefined {
+  const normalized = value
+    ?.trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "_");
+  if (!normalized) {
+    return undefined;
+  }
+  return normalized;
 }
 
 function parseContentLockRows(markdown: string): Map<RequiredFolderFile, string> {

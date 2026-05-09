@@ -21,6 +21,7 @@ describe("repo bootstrap", () => {
     expect(pkg.scripts).toMatchObject({
       typecheck: "tsc --build --pretty false",
       test: "vitest run",
+      "fixtures:lead-qualification": "tsx scripts/dev/write-lead-qualification-fixtures.ts",
       "validate:lead-qualification": "tsx scripts/lead-qualification/validate.ts"
     });
   });

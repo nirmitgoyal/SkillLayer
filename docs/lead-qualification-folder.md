@@ -1,0 +1,80 @@
+# Lead Qualification Folder Contract
+
+The v0.1 folder contains exactly five files:
+
+```text
+Lead_Qualification_Skill/
+  README.md
+  current_flow_audit.md
+  skill_contract.json
+  scenarios.json
+  approval.md
+```
+
+No extra files are allowed in the folder. Real customer folders should stay outside tracked source repositories. The committed `fixtures/lead-qualification/valid` folder is synthetic and exists for local verification.
+
+## `skill_contract.json`
+
+Required schema version: `lead_qualification_skill_contract.v0.1`.
+
+Required skill version: `lead_qualification_skill.v0.1`.
+
+Required registries:
+
+- `fields`: `{ id, label, required }`
+- `universities`: `{ id, display_name, aliases }`
+- `room_types`: `{ id, label }`
+- `budget_rules`: `{ id, label }`
+- `actions`: `{ id, label, type }`, where `type` is one of `clarification`, `fallback`, `handoff`, `follow_up`, or `complete`
+- `handoffs`: `{ id, label, owner }`
+- `ambiguous_inputs`: `{ id, input, clarification_action_id }`
+- `measurement_labels`: `{ id, label }`
+
+IDs must be stable safe identifiers. Scenario references must point to these registries, and `ambiguous_inputs[].clarification_action_id` must point to an action.
+
+## `scenarios.json`
+
+Required schema version: `lead_qualification_scenarios.v0.1`.
+
+Required top-level shape:
+
+- `schema_version`
+- `scenarios`
+
+Each scenario must include:
+
+- `id`
+- `title`
+- `channel`, either `chat` or `voice`
+- `class_tags`
+- `source_summary_ids`
+- `input_summary`
+- `expected`
+
+The `expected` object must include:
+
+- `field_ids`
+- `action_id`
+- `measurement_label_ids`
+
+The `expected` object may include `university_id`, `room_type_id`, `budget_rule_id`, `handoff_id`, and `ambiguous_input_id` when those facts are expected for the scenario.
+
+The validator checks scenario matrix coverage for the closed class-tag set. Parity classes require matching chat and voice scenarios with the same `parity_group_id`. Each parity group must contain exactly one `chat` scenario and one `voice` scenario.
+
+## `current_flow_audit.md`
+
+This file carries sanitized source summaries, not raw transcripts. Scenario `source_summary_ids` must refer to exact IDs declared in the audit table.
+
+## `approval.md`
+
+`approval.md` owns the content lock. Its content-lock table includes all five files:
+
+- `README.md`
+- `current_flow_audit.md`
+- `skill_contract.json`
+- `scenarios.json`
+- `approval.md`
+
+The content-lock value is a normalized SHA-256 hash. For the `approval.md` self-hash rule, the SHA-256 cell for the `approval.md` row is blanked before hashing so the file can lock itself.
+
+The current proof accepts `Approval state: draft`. Blocked or unknown states block approval until review resolves them.

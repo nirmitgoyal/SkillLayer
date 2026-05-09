@@ -1,0 +1,8 @@
+node_modules/
+.cache/
+coverage/
+dist/
+.DS_Store
+*.tsbuildinfo
+validation-reports/
+artifacts/customers/

@@ -1,12 +1,83 @@
-import { mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { inspectLeadQualificationFolder } from "../../src/lead-qualification/index.js";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  fileSizeCaps,
+  inspectLeadQualificationFolder,
+  requiredFolderFiles,
+  type ErrorCode,
+  type RequiredFolderFile
+} from "../../src/lead-qualification/index.js";
+
+type InspectionResult = Awaited<ReturnType<typeof inspectLeadQualificationFolder>>;
+
+const cleanupPaths: string[] = [];
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await realpath(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function createTempRoot(prefix = "sl-path-"): Promise<string> {
+  const root = await mkdtemp(join(await realpath(tmpdir()), prefix));
+  cleanupPaths.push(root);
+  return root;
+}
+
+async function writeRequiredFiles(folder: string, files: readonly RequiredFolderFile[] = requiredFolderFiles): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  await Promise.all(files.map((file) => writeFile(join(folder, file), `${file}\n`)));
+}
+
+async function createValidFolder(parent: string): Promise<string> {
+  const folder = join(parent, "Lead_Qualification_Skill");
+  await writeRequiredFiles(folder);
+  return folder;
+}
+
+function expectRejected(result: InspectionResult, errorCode: ErrorCode): void {
+  expect(result.ok).toBe(false);
+  if (result.ok) {
+    throw new Error(`Expected folder inspection to reject with ${errorCode}.`);
+  }
+  expect(result.errors.map((error) => error.error_code)).toContain(errorCode);
+}
+
+async function createFixtureExceptionFolder(): Promise<string> {
+  const repoRoot = process.cwd();
+  const fixturesRoot = join(repoRoot, "fixtures");
+  const fixtureParent = join(fixturesRoot, "lead-qualification");
+  const createdFixturesRoot = !(await pathExists(fixturesRoot));
+  const createdFixtureParent = !(await pathExists(fixtureParent));
+
+  await mkdir(fixtureParent, { recursive: true });
+  const folder = await mkdtemp(join(fixtureParent, "sl-path-"));
+  cleanupPaths.push(folder);
+  if (createdFixtureParent) {
+    cleanupPaths.push(fixtureParent);
+  }
+  if (createdFixturesRoot) {
+    cleanupPaths.push(fixturesRoot);
+  }
+
+  await writeRequiredFiles(folder);
+  return folder;
+}
+
+afterEach(async () => {
+  for (const path of cleanupPaths.splice(0).reverse()) {
+    await rm(path, { recursive: true, force: true });
+  }
+});
 
 describe("folder path boundary", () => {
   it("rejects a symlinked folder path before reading files", async () => {
-    const root = await mkdtemp(join(tmpdir(), "sl-path-"));
+    const root = await createTempRoot();
     const realFolder = join(root, "real");
     const linkFolder = join(root, "link");
     await writeFile(join(root, "marker"), "x");
@@ -14,10 +85,114 @@ describe("folder path boundary", () => {
 
     const result = await inspectLeadQualificationFolder(linkFolder);
 
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      throw new Error("Expected symlinked folder path to be rejected.");
+    expectRejected(result, "FolderPathSymlink");
+  });
+
+  it("rejects folders reached through symlinked parent paths", async () => {
+    const root = await createTempRoot();
+    const realParent = join(root, "real-parent");
+    const realFolder = await createValidFolder(realParent);
+    const linkedParent = join(root, "linked-parent");
+    await symlink(realParent, linkedParent);
+
+    const result = await inspectLeadQualificationFolder(join(linkedParent, "Lead_Qualification_Skill"));
+
+    expect(realFolder).not.toBe(join(linkedParent, "Lead_Qualification_Skill"));
+    expectRejected(result, "FolderPathEscapesRealpath");
+  });
+
+  it("rejects missing required files", async () => {
+    const root = await createTempRoot();
+    const folder = join(root, "Lead_Qualification_Skill");
+    await writeRequiredFiles(
+      folder,
+      requiredFolderFiles.filter((file) => file !== "approval.md")
+    );
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "MissingRequiredFile");
+  });
+
+  it("rejects unexpected files", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    await writeFile(join(folder, "notes.txt"), "extra\n");
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "UnexpectedFilePresent");
+  });
+
+  it("rejects required file symlinks", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const targetFile = join(root, "README-target.md");
+    await writeFile(targetFile, "target\n");
+    await rm(join(folder, "README.md"));
+    await symlink(targetFile, join(folder, "README.md"));
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "FileSymlinkRejected");
+  });
+
+  it("rejects non-regular required paths", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    await rm(join(folder, "README.md"));
+    await mkdir(join(folder, "README.md"));
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "NonRegularFile");
+  });
+
+  it("rejects files over the size cap", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    await writeFile(join(folder, "skill_contract.json"), "x".repeat(fileSizeCaps["skill_contract.json"] + 1));
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "FileTooLarge");
+  });
+
+  it("accepts a valid five-file folder outside a tracked repo", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(`Expected valid folder to pass, got ${result.errors[0]?.error_code}.`);
     }
-    expect(result.errors[0]?.error_code).toBe("FolderPathSymlink");
+    expect(result.realFolderPath).toBe(folder);
+    expect(result.files["skill_contract.json"]).toBe(join(folder, "skill_contract.json"));
+  });
+
+  it("rejects non-fixture folders inside the tracked repo", async () => {
+    const cacheFolder = join(process.cwd(), ".cache");
+    await mkdir(cacheFolder, { recursive: true });
+    const root = await mkdtemp(join(cacheFolder, "sl-path-"));
+    cleanupPaths.push(root);
+    const folder = await createValidFolder(root);
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "FolderPathInsideTrackedRepo");
+  });
+
+  it("allows synthetic fixture folders under fixtures/lead-qualification", async () => {
+    const folder = await createFixtureExceptionFolder();
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(`Expected fixture exception folder to pass, got ${result.errors[0]?.error_code}.`);
+    }
+    expect(result.folderPath).toBe(folder);
   });
 });

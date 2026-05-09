@@ -19,7 +19,7 @@ export function normalizeApprovalForSelfHash(markdown: string): string {
         return line;
       }
       const cells = line.split("|");
-      if (cells.length < 6) {
+      if (cells.length < 4) {
         return line;
       }
       cells[2] = " ";

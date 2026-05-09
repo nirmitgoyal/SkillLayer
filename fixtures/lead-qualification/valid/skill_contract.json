@@ -1,0 +1,140 @@
+{
+  "schema_version": "lead_qualification_skill_contract.v0.1",
+  "skill_version": "lead_qualification_skill.v0.1",
+  "fields": [
+    {
+      "id": "field.university",
+      "label": "University",
+      "required": true
+    },
+    {
+      "id": "field.room_type",
+      "label": "Room type",
+      "required": true
+    },
+    {
+      "id": "field.budget_range",
+      "label": "Budget range",
+      "required": true
+    }
+  ],
+  "universities": [
+    {
+      "id": "university.descartes",
+      "display_name": "Descartes University",
+      "aliases": [
+        "Descartes",
+        "Descartz"
+      ]
+    },
+    {
+      "id": "university.raman",
+      "display_name": "Raman Institute",
+      "aliases": [
+        "Raman"
+      ]
+    }
+  ],
+  "room_types": [
+    {
+      "id": "room.ensuite",
+      "label": "Ensuite"
+    },
+    {
+      "id": "room.studio",
+      "label": "Studio"
+    }
+  ],
+  "budget_rules": [
+    {
+      "id": "budget.monthly_gbp",
+      "label": "Monthly GBP budget"
+    },
+    {
+      "id": "budget.period_unclear",
+      "label": "Budget period unclear"
+    }
+  ],
+  "actions": [
+    {
+      "id": "action.complete",
+      "label": "Mark lead qualification complete",
+      "type": "complete"
+    },
+    {
+      "id": "action.ask_university",
+      "label": "Ask for full university name",
+      "type": "clarification"
+    },
+    {
+      "id": "action.ask_room_type",
+      "label": "Ask for room type",
+      "type": "clarification"
+    },
+    {
+      "id": "action.ask_budget",
+      "label": "Ask for budget amount and period",
+      "type": "clarification"
+    },
+    {
+      "id": "action.human_fallback",
+      "label": "Route to human review",
+      "type": "fallback"
+    },
+    {
+      "id": "action.follow_up",
+      "label": "Send follow-up prompt",
+      "type": "follow_up"
+    }
+  ],
+  "handoffs": [
+    {
+      "id": "handoff.crm_create_lead",
+      "label": "Create CRM lead",
+      "owner": "sales"
+    },
+    {
+      "id": "handoff.crm_merge_duplicate",
+      "label": "Merge duplicate lead",
+      "owner": "sales"
+    }
+  ],
+  "ambiguous_inputs": [
+    {
+      "id": "ambiguous.descartes",
+      "input": "Descartes",
+      "clarification_action_id": "action.ask_university"
+    },
+    {
+      "id": "ambiguous.city_campus",
+      "input": "city campus",
+      "clarification_action_id": "action.ask_university"
+    }
+  ],
+  "measurement_labels": [
+    {
+      "id": "measurement.complete",
+      "label": "Complete qualification"
+    },
+    {
+      "id": "measurement.vague_university",
+      "label": "Vague university"
+    },
+    {
+      "id": "measurement.missing_required_field",
+      "label": "Missing required field"
+    },
+    {
+      "id": "measurement.invalid_budget",
+      "label": "Invalid budget"
+    },
+    {
+      "id": "measurement.duplicate_or_conflict",
+      "label": "Duplicate or conflicting lead"
+    },
+    {
+      "id": "measurement.human_fallback",
+      "label": "Human fallback"
+    }
+  ]
+}

@@ -74,7 +74,7 @@ Human summaries are written to stderr. `npm run validate:lead-qualification -- .
 
 ## Path Safety
 
-The validator rejects symlinked folder roots, folders reached through symlinked parent paths, symlinked required files, non-regular required files, missing required files, unexpected files, unreadable folders, and files over the v0.1 size caps. Synthetic committed fixtures under `fixtures/lead-qualification` are allowed for local verification. Real customer folders should stay outside tracked source repositories so raw customer data is not accidentally committed.
+The validator rejects symlinked folder roots, folders reached through symlinked parent paths, symlinked required files, non-regular required files, missing required files, unexpected files, unreadable folders, and files over the v0.1 size caps. The exact committed synthetic fixture roots under `fixtures/lead-qualification/valid`, `fixtures/lead-qualification/invalid/pii`, and `fixtures/lead-qualification/invalid/bad-reference` are allowed for local verification. Real customer folders and ad hoc local fixtures should stay outside tracked source repositories so raw customer data is not accidentally committed.
 
 File-size caps:
 
@@ -144,7 +144,7 @@ Fix: create the missing file in the supplied folder.
 
 Problem: the folder contains a file outside the approved five-file contract.
 
-Fix: move extra files outside the `Lead_Qualification_Skill` folder.
+Fix: move extra files outside the `Lead_Qualification_Skill` folder. The report redacts unexpected filenames because extra files are outside the approved customer-data contract.
 
 ### NonRegularFile
 
@@ -208,9 +208,9 @@ Fix: add enough sanitized scenarios for the under-covered class.
 
 ### MissingParityPair
 
-Problem: a required parity class does not have one matching chat scenario and one matching voice scenario with the same `parity_group_id`, or a parity group has the wrong channel composition.
+Problem: a required parity class does not have one matching chat scenario and one matching voice scenario with the same `parity_group_id`, or a parity group has the wrong channel composition or divergent expected behavior.
 
-Fix: keep each parity group to exactly one chat scenario and one voice scenario.
+Fix: keep each parity group to exactly one chat scenario and one voice scenario with matching class tags and expected outcomes.
 
 ### UnsafeCustomerData
 

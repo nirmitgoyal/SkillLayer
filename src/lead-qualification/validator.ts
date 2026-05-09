@@ -480,7 +480,7 @@ function validateParityPairs(scenarioSet: ScenarioSet): ValidationError[] {
   }
 
   for (const groupScenarios of scenariosByParityGroup.values()) {
-    if (isChatVoicePair(groupScenarios)) {
+    if (isMatchedChatVoicePair(groupScenarios)) {
       continue;
     }
     errors.push(
@@ -489,9 +489,9 @@ function validateParityPairs(scenarioSet: ScenarioSet): ValidationError[] {
         check_id: "parity_pairs",
         file: "scenarios.json",
         path: "parity_group_id",
-        problem: "Parity group is not exactly one chat scenario and one voice scenario.",
+        problem: "Parity group does not contain matching chat and voice behavior.",
         why: "Parity groups prove the same lead-qualification behavior across chat and voice.",
-        fix: "Keep each parity group to one chat scenario and one voice scenario.",
+        fix: "Keep each parity group to one chat scenario and one voice scenario with the same class tags and expected outcome.",
         docs_url: "docs/validator.md#missingparitypair",
         blocking: true
       })
@@ -532,11 +532,40 @@ function hasCompleteParityPairForClass(scenarioSet: ScenarioSet, classTag: Scena
     scenariosByParityGroup.set(scenario.parity_group_id, group);
   }
 
-  return [...scenariosByParityGroup.values()].some((groupScenarios) => isChatVoicePair(groupScenarios));
+  return [...scenariosByParityGroup.values()].some((groupScenarios) => isMatchedChatVoicePair(groupScenarios));
 }
 
 function isChatVoicePair(scenarios: ScenarioSet["scenarios"]): boolean {
   return scenarios.length === 2 && scenarios.map((scenario) => scenario.channel).sort().join(",") === "chat,voice";
+}
+
+function isMatchedChatVoicePair(scenarios: ScenarioSet["scenarios"]): boolean {
+  if (!isChatVoicePair(scenarios)) {
+    return false;
+  }
+
+  const [firstScenario, secondScenario] = scenarios;
+  if (!firstScenario || !secondScenario) {
+    return false;
+  }
+
+  return parityBehaviorKey(firstScenario) === parityBehaviorKey(secondScenario);
+}
+
+function parityBehaviorKey(scenario: ScenarioSet["scenarios"][number]): string {
+  return JSON.stringify({
+    class_tags: [...scenario.class_tags].sort(),
+    expected: {
+      field_ids: [...scenario.expected.field_ids].sort(),
+      university_id: scenario.expected.university_id ?? null,
+      room_type_id: scenario.expected.room_type_id ?? null,
+      budget_rule_id: scenario.expected.budget_rule_id ?? null,
+      action_id: scenario.expected.action_id,
+      handoff_id: scenario.expected.handoff_id ?? null,
+      ambiguous_input_id: scenario.expected.ambiguous_input_id ?? null,
+      measurement_label_ids: [...scenario.expected.measurement_label_ids].sort()
+    }
+  });
 }
 
 function validateContentLock(texts: RequiredFileTexts): ValidationError[] {

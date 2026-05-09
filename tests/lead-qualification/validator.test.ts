@@ -72,7 +72,13 @@ describe("lead qualification validator", () => {
     const serialized = JSON.stringify(report);
 
     expect(report.status).toBe("failed");
-    expect(serialized).toContain("UnsafeCustomerData");
+    expect(report.errors.map((error) => error.error_code)).toEqual(["UnsafeCustomerData"]);
+    expect(checkStatus(report, "pii_scan")).toBe("failed");
+    expect(checkStatus(report, "canonical_references")).toBe("passed");
+    expect(checkStatus(report, "scenario_matrix")).toBe("passed");
+    expect(checkStatus(report, "parity_pairs")).toBe("passed");
+    expect(checkStatus(report, "content_lock")).toBe("passed");
+    expect(checkStatus(report, "approval_state")).toBe("passed");
     expect(serialized).not.toContain("test.student@example.com");
   });
 

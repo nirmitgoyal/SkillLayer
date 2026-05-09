@@ -48,6 +48,9 @@ npm run validate:lead-qualification -- fixtures/lead-qualification/valid
 
 ## Documentation
 
+- `SECURITY.md`: customer-artifact privacy rules and safety guard commands.
+- `CHANGELOG.md`: release notes by version.
+- `TODOS.md`: open follow-up work and completed validator milestones.
 - `docs/validator.md`: CLI output, exit codes, report schema, and error codes.
 - `docs/lead-qualification-folder.md`: required five-file folder contract.
 - `docs/schema-migrations.md`: schema-version support and migration policy.

@@ -19,6 +19,8 @@ import {
 type InspectionResult = Awaited<ReturnType<typeof inspectLeadQualificationFolder>>;
 
 const cleanupPaths: string[] = [];
+const hasMkfifo = process.platform !== "win32" && spawnSync("sh", ["-c", "command -v mkfifo >/dev/null 2>&1"]).status === 0;
+const hasPosixSpecialPaths = process.platform !== "win32";
 
 async function createTempRoot(prefix = "sl-path-"): Promise<string> {
   const root = await mkdtemp(join(await realpath(tmpdir()), prefix));
@@ -288,26 +290,22 @@ describe("folder path boundary", () => {
     expect(result.error.error_code).toBe("HardlinkRejected");
   });
 
-  it("rejects FIFO required paths without blocking", async () => {
+  it.skipIf(!hasMkfifo)("rejects FIFO required paths without blocking", async () => {
     const root = await createTempRoot();
     const folder = await createValidFolder(root);
     const fifoCreated = await replaceRequiredFileWithFifo(folder);
-    if (!fifoCreated) {
-      throw new Error("mkfifo command is required for FIFO path-boundary coverage on this platform.");
-    }
+    expect(fifoCreated).toBe(true);
 
     const result = await withTimeout(inspectLeadQualificationFolder(folder), 750);
 
     expectRejected(result, "NonRegularFile");
   });
 
-  it("rejects Unix socket required paths as non-regular files", async () => {
+  it.skipIf(!hasPosixSpecialPaths)("rejects Unix socket required paths as non-regular files", async () => {
     const root = await createTempRoot();
     const folder = await createValidFolder(root);
     const server = await replaceRequiredFileWithSocket(folder);
-    if (!server) {
-      throw new Error("Unix socket path-boundary coverage requires a non-Windows platform.");
-    }
+    expect(server).toBeDefined();
 
     try {
       const result = await inspectLeadQualificationFolder(folder);
@@ -318,11 +316,7 @@ describe("folder path boundary", () => {
     }
   });
 
-  it("rejects device files through the safe reader", async () => {
-    if (process.platform === "win32") {
-      throw new Error("Device-file path-boundary coverage requires a POSIX device path.");
-    }
-
+  it.skipIf(!hasPosixSpecialPaths)("rejects device files through the safe reader", async () => {
     const result = await readRequiredFileSafely("README.md", "/dev/null");
 
     expect(result.ok).toBe(false);
@@ -332,7 +326,7 @@ describe("folder path boundary", () => {
     expect(result.error.error_code).toBe("NonRegularFile");
   });
 
-  it("rejects required files swapped to FIFOs before safe read without blocking", async () => {
+  it.skipIf(!hasMkfifo)("rejects required files swapped to FIFOs before safe read without blocking", async () => {
     const root = await createTempRoot();
     const folder = await createValidFolder(root);
     const inspected = await inspectLeadQualificationFolder(folder);
@@ -340,9 +334,7 @@ describe("folder path boundary", () => {
       throw new Error(`Expected valid folder to inspect, got ${inspected.errors[0]?.error_code}.`);
     }
     const fifoCreated = await replaceRequiredFileWithFifo(folder);
-    if (!fifoCreated) {
-      throw new Error("mkfifo command is required for FIFO swap path-boundary coverage on this platform.");
-    }
+    expect(fifoCreated).toBe(true);
 
     const result = await withTimeout(readRequiredFileSafely("README.md", inspected.files["README.md"]), 750);
 

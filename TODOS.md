@@ -2,17 +2,53 @@
 
 ## Lead Qualification
 
-### Bootstrap Uppercase SkillLayer Before Validator Work
+### Advanced Path Safety Coverage
 
-**What:** Add the fresh repo foundation before implementing the lead-qualification validator.
+**What:** Add hardlink-specific policy, FIFO/socket/device nonblocking rejection coverage, and deeper path-boundary tests for hostile local filesystem shapes.
 
-**Why:** The validator needs a stable way to run, typecheck, test, and pass CI before customer-artifact behavior can be trusted.
+**Why:** The validator already rejects symlinks, non-regular files after open, and symlink swaps, but special filesystem nodes can still create awkward local behavior if tests do not pin the intended failure mode.
 
-**Context:** `/plan-eng-review` resolved D2 as bootstrapping uppercase `/Users/nirmit/Codebases/SkillLayer` first, not implementing inside lowercase `skill_layer`. The bootstrap should add Node 24, npm 11, TypeScript, Vitest, `validate:lead-qualification`, `typecheck`, `test`, focused synthetic fixtures, and a CI gate before validator behavior lands.
+**Context:** Keep the v0.1 read-only folder validator safe for local customer artifacts. Prefer explicit nonblocking checks and focused tests over relying on platform-specific open behavior.
 
 **Effort:** S
 **Priority:** P1
 **Depends on:** None
+
+### Broaden PII And Input-Bound Fixtures
+
+**What:** Add planned unsafe-data and input-bound fixtures for passport, visa, application IDs, WhatsApp handles, invalid UTF-8, line length, JSON depth, and broader false-positive cases.
+
+**Why:** The current scanner covers the obvious high-risk patterns, but approval workflows need representative regression fixtures for the remaining planned customer-data classes.
+
+**Context:** Add these as synthetic fixtures and tests only. Do not introduce real customer samples.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None
+
+### Approval Status Ladder
+
+**What:** Decide and implement the post-draft approval states, including `needs_customer_review` and `artifact_approved` semantics.
+
+**Why:** The current validator intentionally accepts only `draft`. The next approval workflow needs explicit state transitions before real approval handoff.
+
+**Context:** Keep draft-only behavior until the customer review flow is agreed. New accepted states should come with content-lock and handoff tests.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** Customer review workflow decision.
+
+### CLI Help And Output Flags
+
+**What:** Add explicit `--help`, `--json`, and `--human` CLI behavior if those remain in accepted DX scope.
+
+**Why:** The current CLI is JSON-first and stderr-summary based. Explicit flags would make automation and human use clearer if the interface grows.
+
+**Context:** Do not add flags unless the expected behavior is locked; keep stdout parseable by default.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** CLI interface decision.
 
 ### University Living Callable API Adapter Graduation Criteria
 
@@ -26,6 +62,22 @@
 **Priority:** P2
 **Depends on:** Approved `Lead_Qualification_Skill_v0.1`, confirmed chat/voice platform access, implementation owner, and explicit buyer request for runtime enforcement.
 
+## Completed
+
+### Bootstrap Uppercase SkillLayer Before Validator Work
+
+**What:** Add the fresh repo foundation before implementing the lead-qualification validator.
+
+**Why:** The validator needs a stable way to run, typecheck, test, and pass CI before customer-artifact behavior can be trusted.
+
+**Context:** `/plan-eng-review` resolved D2 as bootstrapping the uppercase `SkillLayer` checkout first, not implementing inside lowercase `skill_layer`. The bootstrap should add Node 24, npm 11, TypeScript, Vitest, `validate:lead-qualification`, `typecheck`, `test`, focused synthetic fixtures, and a CI gate before validator behavior lands.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+
+**Completed:** v0.1.1.0 (2026-05-09)
+
 ### Lead Qualification Contract Pass Before Validator Logic
 
 **What:** Lock the validator schemas, status gates, report contract, content-lock semantics, path-boundary rules, and fixture families before implementing domain validation behavior.
@@ -38,6 +90,8 @@
 **Priority:** P1
 **Depends on:** Bootstrap Uppercase SkillLayer Before Validator Work
 
+**Completed:** v0.1.1.0 (2026-05-09)
+
 ### Lead Qualification Validator Quickstart And DX Docs
 
 **What:** Add the root README quickstart, valid fixture hello-world path, validator docs, error-code docs, folder-format docs, fixture docs, and schema migration policy.
@@ -49,3 +103,5 @@
 **Effort:** S
 **Priority:** P1
 **Depends on:** Bootstrap Uppercase SkillLayer Before Validator Work; Lead Qualification Contract Pass Before Validator Logic
+
+**Completed:** v0.1.1.0 (2026-05-09)

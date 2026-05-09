@@ -201,6 +201,22 @@ describe("lead qualification validator", () => {
     expect(report.errors.some((error) => error.error_code === "MissingParityPair")).toBe(false);
   });
 
+  it("rejects parity pairs with divergent expected behavior", async () => {
+    const folder = await createPack((texts) => {
+      const scenarioSet = JSON.parse(texts["scenarios.json"]) as { scenarios: Array<{ id: string; expected: { action_id: string } }> };
+      const voiceScenario = scenarioSet.scenarios.find((scenario) => scenario.id === "scenario.vague.voice.1");
+      if (!voiceScenario) {
+        throw new Error("Expected valid fixture to contain vague voice scenario.");
+      }
+      voiceScenario.expected.action_id = "action.human_fallback";
+      texts["scenarios.json"] = `${JSON.stringify(scenarioSet, null, 2)}\n`;
+    });
+    const report = await validateLeadQualificationFolder(folder);
+
+    expect(checkStatus(report, "parity_pairs")).toBe("failed");
+    expect(report.errors.some((error) => error.error_code === "MissingParityPair" && error.path === "parity_group_id")).toBe(true);
+  });
+
   it("fails explicitly blocked approval states", async () => {
     const folder = await createPack((texts) => {
       texts["approval.md"] = texts["approval.md"].replace("Approval state: draft", "Approval state: approved_with_changes");

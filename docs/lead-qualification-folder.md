@@ -11,7 +11,7 @@ Lead_Qualification_Skill/
   approval.md
 ```
 
-No extra files are allowed in the folder. Real customer folders should stay outside tracked source repositories. The committed `fixtures/lead-qualification/valid` folder is synthetic and exists for local verification.
+No extra files are allowed in the folder. Real customer folders and ad hoc local fixtures should stay outside tracked source repositories. The committed `fixtures/lead-qualification/valid`, `fixtures/lead-qualification/invalid/pii`, and `fixtures/lead-qualification/invalid/bad-reference` folders are synthetic and exist for local verification.
 
 ## `skill_contract.json`
 
@@ -80,7 +80,7 @@ The validator checks scenario matrix coverage for the closed class-tag set:
 | `conflicting_facts_across_turns` | 2 | Yes |
 | `human_fallback` | 2 | Yes |
 
-Required parity classes are `vague_university`, `missing_room_type`, `invalid_budget`, `duplicate_lead`, `conflicting_facts_across_turns`, and `human_fallback`. Each parity group must contain exactly one `chat` scenario and one `voice` scenario with the same `parity_group_id`.
+Required parity classes are `vague_university`, `missing_room_type`, `invalid_budget`, `duplicate_lead`, `conflicting_facts_across_turns`, and `human_fallback`. Each parity group must contain exactly one `chat` scenario and one `voice` scenario with the same `parity_group_id`, matching class tags, and matching expected outcome.
 
 ## `current_flow_audit.md`
 

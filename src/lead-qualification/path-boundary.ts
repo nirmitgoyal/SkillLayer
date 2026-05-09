@@ -24,16 +24,8 @@ export type FolderInspection =
   | { ok: true; folderPath: string; realFolderPath: string; files: Record<RequiredFolderFile, string> }
   | { ok: false; folderPath: string; errors: ValidationError[] };
 
-const unsafeFilenamePatterns = [
-  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
-  /(?:\+?\d[\d .()/-]{7,22}\d)/,
-  /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/i,
-  /\b(?:\d[ -]?){13,19}\b/,
-  /\b(raw transcript|verbatim transcript|call recording)\b/i
-] as const;
-
-function reportVisibleUnexpectedFileName(entry: string): string {
-  return unsafeFilenamePatterns.some((pattern) => pattern.test(entry)) ? "unexpected_file_redacted" : entry;
+function reportVisibleUnexpectedFileName(): string {
+  return "unexpected_file_redacted";
 }
 
 function isInsideOrEqual(parentPath: string, childPath: string): boolean {
@@ -42,7 +34,13 @@ function isInsideOrEqual(parentPath: string, childPath: string): boolean {
 }
 
 function isAllowedFixturePath(repoRoot: string, realFolderPath: string): boolean {
-  return isInsideOrEqual(resolve(repoRoot, "fixtures", "lead-qualification"), realFolderPath);
+  const allowedFixtureRoots = [
+    resolve(repoRoot, "fixtures", "lead-qualification", "valid"),
+    resolve(repoRoot, "fixtures", "lead-qualification", "invalid", "pii"),
+    resolve(repoRoot, "fixtures", "lead-qualification", "invalid", "bad-reference")
+  ];
+
+  return allowedFixtureRoots.some((fixtureRoot) => realFolderPath === fixtureRoot);
 }
 
 async function findNearestGitRoot(startPath: string): Promise<string | undefined> {
@@ -229,7 +227,7 @@ export async function inspectLeadQualificationFolder(folderArg: string | undefin
         createValidationError({
           error_code: "UnexpectedFilePresent",
           check_id: "allowed_files",
-          file: reportVisibleUnexpectedFileName(entry),
+          file: reportVisibleUnexpectedFileName(),
           problem: "Unexpected file is present in the skill folder.",
           why: "The v0.1 customer folder is limited to the five approved files.",
           fix: "Move extra files outside the Lead_Qualification_Skill folder.",

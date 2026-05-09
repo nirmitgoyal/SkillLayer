@@ -15,15 +15,6 @@ type InspectionResult = Awaited<ReturnType<typeof inspectLeadQualificationFolder
 
 const cleanupPaths: string[] = [];
 
-async function pathExists(path: string): Promise<boolean> {
-  try {
-    await realpath(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function createTempRoot(prefix = "sl-path-"): Promise<string> {
   const root = await mkdtemp(join(await realpath(tmpdir()), prefix));
   cleanupPaths.push(root);
@@ -49,22 +40,14 @@ function expectRejected(result: InspectionResult, errorCode: ErrorCode): void {
   expect(result.errors.map((error) => error.error_code)).toContain(errorCode);
 }
 
-async function createFixtureExceptionFolder(): Promise<string> {
+async function createUnlistedFixtureFolder(): Promise<string> {
   const repoRoot = process.cwd();
   const fixturesRoot = join(repoRoot, "fixtures");
   const fixtureParent = join(fixturesRoot, "lead-qualification");
-  const createdFixturesRoot = !(await pathExists(fixturesRoot));
-  const createdFixtureParent = !(await pathExists(fixtureParent));
 
   await mkdir(fixtureParent, { recursive: true });
   const folder = await mkdtemp(join(fixtureParent, "sl-path-"));
   cleanupPaths.push(folder);
-  if (createdFixtureParent) {
-    cleanupPaths.push(fixtureParent);
-  }
-  if (createdFixturesRoot) {
-    cleanupPaths.push(fixturesRoot);
-  }
 
   await writeRequiredFiles(folder);
   return folder;
@@ -118,11 +101,17 @@ describe("folder path boundary", () => {
   it("rejects unexpected files", async () => {
     const root = await createTempRoot();
     const folder = await createValidFolder(root);
-    await writeFile(join(folder, "notes.txt"), "extra\n");
+    const unexpectedFilename = "notes.txt";
+    await writeFile(join(folder, unexpectedFilename), "extra\n");
 
     const result = await inspectLeadQualificationFolder(folder);
 
     expectRejected(result, "UnexpectedFilePresent");
+    if (result.ok) {
+      throw new Error("Expected unexpected filename to be rejected.");
+    }
+    expect(result.errors.find((error) => error.error_code === "UnexpectedFilePresent")?.file).toBe("unexpected_file_redacted");
+    expect(JSON.stringify(result)).not.toContain(unexpectedFilename);
   });
 
   it("redacts unsafe unexpected filenames from validation results and reports", async () => {
@@ -208,8 +197,8 @@ describe("folder path boundary", () => {
     expectRejected(result, "FolderPathInsideTrackedRepo");
   });
 
-  it("allows synthetic fixture folders under fixtures/lead-qualification", async () => {
-    const folder = await createFixtureExceptionFolder();
+  it("allows committed synthetic fixture roots under fixtures/lead-qualification", async () => {
+    const folder = join(process.cwd(), "fixtures", "lead-qualification", "valid");
 
     const result = await inspectLeadQualificationFolder(folder);
 
@@ -218,5 +207,13 @@ describe("folder path boundary", () => {
       throw new Error(`Expected fixture exception folder to pass, got ${result.errors[0]?.error_code}.`);
     }
     expect(result.folderPath).toBe(folder);
+  });
+
+  it("rejects unlisted folders under fixtures/lead-qualification", async () => {
+    const folder = await createUnlistedFixtureFolder();
+
+    const result = await inspectLeadQualificationFolder(folder);
+
+    expectRejected(result, "FolderPathInsideTrackedRepo");
   });
 });

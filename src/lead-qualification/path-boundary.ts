@@ -154,7 +154,31 @@ function requiredFileOpenError(file: RequiredFolderFile, error: unknown): Valida
   if (isErrnoException(error) && error.code === "ELOOP") {
     return fileSymlinkRejectedError(file);
   }
+  if (isErrnoException(error) && ["ENXIO", "ENODEV", "EOPNOTSUPP", "ENOTSUP"].includes(error.code ?? "")) {
+    return nonRegularFileError(file);
+  }
   return missingRequiredFileError(file);
+}
+
+async function inspectRequiredPathBeforeOpen(file: RequiredFolderFile, path: string): Promise<{ ok: true } | { ok: false; error: ValidationError }> {
+  try {
+    const pathStat = await lstat(path);
+    if (pathStat.isSymbolicLink()) {
+      return { ok: false, error: fileSymlinkRejectedError(file) };
+    }
+    if (!pathStat.isFile()) {
+      return { ok: false, error: nonRegularFileError(file) };
+    }
+    if (pathStat.nlink > 1) {
+      return { ok: false, error: hardlinkRejectedError(file) };
+    }
+    return { ok: true };
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "ELOOP") {
+      return { ok: false, error: fileSymlinkRejectedError(file) };
+    }
+    return { ok: false, error: missingRequiredFileError(file) };
+  }
 }
 
 async function closeFileHandleQuietly(handle: RequiredFileHandle): Promise<void> {
@@ -166,16 +190,12 @@ async function closeFileHandleQuietly(handle: RequiredFileHandle): Promise<void>
 }
 
 async function openRegularRequiredFile(file: RequiredFolderFile, path: string): Promise<RequiredFileOpenResult> {
-  let handle: RequiredFileHandle;
-
-  try {
-    const pathStat = await lstat(path);
-    if (pathStat.isFile() && pathStat.nlink > 1) {
-      return { ok: false, error: hardlinkRejectedError(file) };
-    }
-  } catch {
-    // Preserve the open-time error mapping for missing and unreadable required files.
+  const pathInspection = await inspectRequiredPathBeforeOpen(file, path);
+  if (!pathInspection.ok) {
+    return pathInspection;
   }
+
+  let handle: RequiredFileHandle;
 
   try {
     handle = await open(path, requiredFileOpenFlags);

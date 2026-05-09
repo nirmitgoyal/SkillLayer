@@ -8,6 +8,8 @@ SkillLayer validates a customer-readable lead-qualification skill folder before 
 npm ci
 npm run typecheck
 npm test
+npm run assert:no-customer-artifacts
+npm run scan:customer-artifacts
 npm run validate:lead-qualification -- fixtures/lead-qualification/valid
 ```
 

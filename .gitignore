@@ -5,4 +5,5 @@ dist/
 .DS_Store
 *.tsbuildinfo
 validation-reports/
+# Local-only synthetic/anonymized customer artifacts. Never commit real customer data.
 artifacts/customers/

@@ -1,0 +1,141 @@
+import {
+  collectContractIds,
+  requiredFolderFiles,
+  type ScenarioSet,
+  type SkillContract,
+  type ValidationReport
+} from "../lead-qualification/index.js";
+import type { ImpactReview, ImpactReviewBlockingCode, ImpactReviewValidation } from "./schema.js";
+
+export type ImpactReviewIssueCode =
+  | "UnknownImpactRule"
+  | "UnknownImpactScenario"
+  | "FolderFileSetMismatch"
+  | "ValidationSummaryMismatch"
+  | "UnsafeImpactFixture";
+
+export type ImpactReviewIssue = {
+  code: ImpactReviewIssueCode;
+  path: string;
+  message: string;
+};
+
+const unsafeFixtureTextPatterns = [
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
+  /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
+  /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/i,
+  /\b(raw transcript|verbatim transcript|call recording|raw before|raw after|before value|after value)\b/i
+];
+
+function issue(code: ImpactReviewIssueCode, path: string, message: string): ImpactReviewIssue {
+  return { code, path, message };
+}
+
+function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
+  const rightSet = new Set(right);
+  return left.length === right.length && left.every((value) => rightSet.has(value));
+}
+
+function isUnsafeFixtureText(value: string): boolean {
+  return unsafeFixtureTextPatterns.some((pattern) => pattern.test(value));
+}
+
+export function findImpactReviewReferenceIssues(
+  review: ImpactReview,
+  contract: SkillContract,
+  scenarios: ScenarioSet
+): ImpactReviewIssue[] {
+  const issues: ImpactReviewIssue[] = [];
+  const contractIds = collectContractIds(contract);
+  const scenarioIds = new Set(scenarios.scenarios.map((scenario) => scenario.id));
+
+  review.mapping.affected_rule_ids.forEach((ruleId, index) => {
+    if (!contractIds.budget_rules.has(ruleId)) {
+      issues.push(
+        issue(
+          "UnknownImpactRule",
+          `mapping.affected_rule_ids[${index}]`,
+          "Impact review references a budget rule that is not defined in skill_contract.json."
+        )
+      );
+    }
+  });
+
+  review.affected_rules.forEach((affectedRule, index) => {
+    if (!contractIds.budget_rules.has(affectedRule.rule_id)) {
+      issues.push(issue("UnknownImpactRule", `affected_rules[${index}].rule_id`, "Affected rule is not defined in skill_contract.json."));
+    }
+  });
+
+  review.affected_scenarios.forEach((affectedScenario, index) => {
+    if (!scenarioIds.has(affectedScenario.scenario_id)) {
+      issues.push(
+        issue("UnknownImpactScenario", `affected_scenarios[${index}].scenario_id`, "Affected scenario is not defined in scenarios.json.")
+      );
+    }
+  });
+
+  if (!sameStringSet(review.folder.files, requiredFolderFiles)) {
+    issues.push(issue("FolderFileSetMismatch", "folder.files", "Impact review folder file list must match the five-file folder contract."));
+  }
+
+  if (review.validation.status === "passed" && review.validation.blocking_codes.length > 0) {
+    issues.push(issue("ValidationSummaryMismatch", "validation.blocking_codes", "Passed impact validation cannot include blocking codes."));
+  }
+
+  if (review.validation.content_hash_status === "stale" && !review.validation.blocking_codes.includes("StaleContentHash")) {
+    issues.push(
+      issue("ValidationSummaryMismatch", "validation.content_hash_status", "Stale content hashes must add the StaleContentHash blocker.")
+    );
+  }
+
+  return issues;
+}
+
+export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactReviewIssue[] {
+  const sourceSummary = review.source_summary;
+  const fields: Array<{ path: string; value: string }> = [
+    { path: "source_summary.source_summary_id", value: sourceSummary.source_summary_id },
+    { path: "source_summary.received_at", value: sourceSummary.received_at },
+    { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason }
+  ];
+
+  return fields
+    .filter(({ value }) => isUnsafeFixtureText(value))
+    .map(({ path }) =>
+      issue("UnsafeImpactFixture", path, "Impact fixture source summary contains raw customer-data-shaped text.")
+    );
+}
+
+export function buildImpactValidationSummary(
+  report: ValidationReport,
+  additionalBlockers: readonly ImpactReviewBlockingCode[] = [],
+  contentHashStatus: ImpactReviewValidation["content_hash_status"] = "fresh"
+): ImpactReviewValidation {
+  const blockers = new Set<ImpactReviewBlockingCode>(additionalBlockers);
+
+  if (report.status === "failed") {
+    blockers.add("ValidatorFailed");
+  }
+  if (contentHashStatus === "stale") {
+    blockers.add("StaleContentHash");
+  }
+
+  return {
+    status: blockers.size > 0 ? "failed" : "passed",
+    blocking_codes: [...blockers],
+    content_hash_status: contentHashStatus
+  };
+}
+
+export function isImpactApprovalActionEnabled(review: ImpactReview): boolean {
+  return (
+    review.approval.state === "needs_customer_review" &&
+    review.mapping.state === "mapped" &&
+    review.validation.status === "passed" &&
+    review.validation.blocking_codes.length === 0 &&
+    review.validation.content_hash_status === "fresh" &&
+    review.affected_scenarios.every((scenario) => scenario.state === "accepted" || scenario.state === "updated_expected_outcome") &&
+    review.handoff_targets.every((target) => target.state === "ready_for_owner" || !target.requires_update)
+  );
+}

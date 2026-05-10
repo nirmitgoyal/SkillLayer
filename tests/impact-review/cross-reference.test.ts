@@ -1,0 +1,236 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { buildValidationReport, parseScenarioSet, parseSkillContract } from "../../src/lead-qualification/index.js";
+import {
+  assertImpactReviewSafeForFixture,
+  buildImpactValidationSummary,
+  findImpactReviewReferenceIssues,
+  isImpactApprovalActionEnabled,
+  parseImpactReview,
+  type ImpactReview
+} from "../../src/impact-review/index.js";
+
+const contract = parseSkillContract(JSON.parse(readFileSync("fixtures/lead-qualification/valid/skill_contract.json", "utf8")));
+const scenarios = parseScenarioSet(JSON.parse(readFileSync("fixtures/lead-qualification/valid/scenarios.json", "utf8")));
+
+const baseReview = parseImpactReview({
+  schema_version: "skilllayer_impact_review.v0.1",
+  source_summary: {
+    source_summary_id: "source.summary.2026-05-10-budget-rules",
+    source_system: "CRM",
+    change_kind: "budget_rule_update",
+    received_at: "2026-05-10T07:05:18Z",
+    affected_business_area: "lead_qualification",
+    sanitized_reason: "Accommodation budget rule changed upstream"
+  },
+  mapping: {
+    state: "mapped_with_warnings",
+    affected_rule_ids: ["budget.monthly_gbp"],
+    warnings: ["missing_edge_case"]
+  },
+  affected_rules: [
+    {
+      rule_id: "budget.monthly_gbp",
+      label: "Monthly GBP budget",
+      state: "mapped_with_warnings"
+    }
+  ],
+  affected_scenarios: [
+    {
+      scenario_id: "scenario.clear.chat.1",
+      title: "Clear chat lead",
+      state: "affected_review_required",
+      reason: "References budget.monthly_gbp"
+    },
+    {
+      scenario_id: "scenario.clear.voice.1",
+      title: "Clear voice lead",
+      state: "affected_review_required",
+      reason: "References budget.monthly_gbp"
+    }
+  ],
+  folder: {
+    path_label: "Lead_Qualification_Skill",
+    files: ["README.md", "current_flow_audit.md", "skill_contract.json", "scenarios.json", "approval.md"],
+    changed_files: ["skill_contract.json", "scenarios.json", "approval.md"]
+  },
+  validation: {
+    status: "failed",
+    blocking_codes: ["MissingScenarioCoverage"],
+    content_hash_status: "fresh"
+  },
+  approval: {
+    state: "blocked_validation",
+    required_reviewer: "customer_product_owner"
+  },
+  handoff_targets: [
+    {
+      target: "n8n_chatbot",
+      state: "blocked_pending_approval",
+      requires_update: true
+    },
+    {
+      target: "elevenlabs_voice",
+      state: "blocked_pending_approval",
+      requires_update: true
+    }
+  ]
+});
+
+function readyReview(): ImpactReview {
+  return parseImpactReview({
+    ...baseReview,
+    mapping: {
+      state: "mapped",
+      affected_rule_ids: ["budget.monthly_gbp"],
+      warnings: []
+    },
+    affected_rules: [
+      {
+        rule_id: "budget.monthly_gbp",
+        label: "Monthly GBP budget",
+        state: "mapped"
+      }
+    ],
+    affected_scenarios: baseReview.affected_scenarios.map((scenario) => ({
+      ...scenario,
+      state: "accepted"
+    })),
+    validation: {
+      status: "passed",
+      blocking_codes: [],
+      content_hash_status: "fresh"
+    },
+    approval: {
+      state: "needs_customer_review",
+      required_reviewer: "customer_product_owner"
+    },
+    handoff_targets: baseReview.handoff_targets.map((target) => ({
+      ...target,
+      state: "ready_for_owner"
+    }))
+  });
+}
+
+describe("impact review cross-reference helpers", () => {
+  it("accepts the synthetic budget-rule review when it references existing contract and scenario IDs", () => {
+    expect(findImpactReviewReferenceIssues(baseReview, contract, scenarios)).toEqual([]);
+  });
+
+  it("reports unknown affected rules without echoing private CRM data", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      mapping: {
+        ...baseReview.mapping,
+        affected_rule_ids: ["budget.private_missing"]
+      },
+      affected_rules: [
+        {
+          ...baseReview.affected_rules[0],
+          rule_id: "budget.private_missing"
+        }
+      ]
+    });
+
+    expect(findImpactReviewReferenceIssues(review, contract, scenarios)).toEqual([
+      {
+        code: "UnknownImpactRule",
+        path: "mapping.affected_rule_ids[0]",
+        message: "Impact review references a budget rule that is not defined in skill_contract.json."
+      },
+      {
+        code: "UnknownImpactRule",
+        path: "affected_rules[0].rule_id",
+        message: "Affected rule is not defined in skill_contract.json."
+      }
+    ]);
+  });
+
+  it("reports unknown affected scenario IDs", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      affected_scenarios: [
+        {
+          ...baseReview.affected_scenarios[0],
+          scenario_id: "scenario.private_missing"
+        },
+        baseReview.affected_scenarios[1]
+      ]
+    });
+
+    expect(findImpactReviewReferenceIssues(review, contract, scenarios)).toEqual([
+      {
+        code: "UnknownImpactScenario",
+        path: "affected_scenarios[0].scenario_id",
+        message: "Affected scenario is not defined in scenarios.json."
+      }
+    ]);
+  });
+
+  it("keeps blocked approval disabled and ready approval enabled", () => {
+    expect(isImpactApprovalActionEnabled(baseReview)).toBe(false);
+    expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);
+  });
+
+  it("keeps missing-edge-case scenario rows disabled even if validation looks passed", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      affected_scenarios: [
+        {
+          ...readyReview().affected_scenarios[0],
+          state: "missing_edge_case"
+        },
+        readyReview().affected_scenarios[1]
+      ]
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
+  it("maps existing validator reports into impact-review validation summaries", () => {
+    const report = buildValidationReport({
+      folderPath: `${process.cwd()}/fixtures/lead-qualification/valid`,
+      errors: [],
+      checks: []
+    });
+
+    expect(buildImpactValidationSummary(report)).toEqual({
+      status: "passed",
+      blocking_codes: [],
+      content_hash_status: "fresh"
+    });
+
+    const generatedReport = buildValidationReport({
+      folderPath: `${process.cwd()}/fixtures/lead-qualification/valid`,
+      generatedAt: "2026-05-10T07:05:18Z",
+      errors: [],
+      checks: []
+    });
+
+    expect(buildImpactValidationSummary(generatedReport, ["MissingScenarioCoverage"])).toEqual({
+      status: "failed",
+      blocking_codes: ["MissingScenarioCoverage"],
+      content_hash_status: "fresh"
+    });
+  });
+
+  it("rejects raw CRM and lead-like source summary text for committed fixtures", () => {
+    expect(assertImpactReviewSafeForFixture(baseReview)).toEqual([]);
+
+    const review = parseImpactReview({
+      ...baseReview,
+      source_summary: {
+        ...baseReview.source_summary,
+        sanitized_reason: "Raw lead_abcdef123456 budget changed from private before value to private after value."
+      }
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "source_summary.sanitized_reason",
+        message: "Impact fixture source summary contains raw customer-data-shaped text."
+      }
+    ]);
+  });
+});

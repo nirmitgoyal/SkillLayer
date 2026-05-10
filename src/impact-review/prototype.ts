@@ -45,6 +45,39 @@ const handoffSummaryLabels = {
   implemented: "Implemented outside SkillLayer"
 } as const;
 
+const blockerSummaryLabels: Record<
+  ImpactReviewBlockingCode,
+  {
+    button: string;
+    panel: string;
+  }
+> = {
+  MissingScenarioCoverage: {
+    button: "Approval requires scenario coverage",
+    panel: "Missing scenario coverage must be resolved before this fixture can move into approved folder handoff."
+  },
+  MappingAmbiguous: {
+    button: "Approval requires mapping clarification",
+    panel: "Mapping needs customer clarification before this fixture can move into approved folder handoff."
+  },
+  MappingUnmapped: {
+    button: "Approval requires mapped rules",
+    panel: "Mapping unavailable for review must be resolved before this fixture can move into approved folder handoff."
+  },
+  ValidatorFailed: {
+    button: "Approval requires folder validation",
+    panel: "Folder validation must pass before this fixture can move into approved folder handoff."
+  },
+  StaleContentHash: {
+    button: "Approval requires fresh folder content",
+    panel: "Folder content changes must be reviewed before this fixture can move into approved folder handoff."
+  },
+  UnsafeSourceSummary: {
+    button: "Approval requires sanitized source summary",
+    panel: "Source summary sanitization must be resolved before this fixture can move into approved folder handoff."
+  }
+};
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -97,6 +130,12 @@ function handoffSummary(targets: readonly HandoffTarget[]): { state: HandoffTarg
   return { state: "owner_acknowledged", label: handoffSummaryLabels.acknowledged };
 }
 
+function blockingSummary(blockingCodes: readonly ImpactReviewBlockingCode[]): { button: string; panel: string } {
+  const primaryBlocker = blockingCodes[0] ?? "ValidatorFailed";
+
+  return blockerSummaryLabels[primaryBlocker];
+}
+
 function renderScenarioRows(review: ImpactReview): string {
   return review.affected_scenarios
     .map(
@@ -135,9 +174,10 @@ function renderHandoffTargets(review: ImpactReview): string {
 export function renderImpactReviewPrototype(review: ImpactReview): string {
   const approvalEnabled = isImpactApprovalActionEnabled(review);
   const handoffSummaryState = handoffSummary(review.handoff_targets);
+  const blockerSummary = blockingSummary(review.validation.blocking_codes);
   const approvalButton = approvalEnabled
     ? '<button class="approval-button">Approve for handoff</button>'
-    : '<button class="approval-button" disabled>Approval requires scenario coverage</button>';
+    : `<button class="approval-button" disabled>${escapeHtml(blockerSummary.button)}</button>`;
   const ruleRows = review.affected_rules
     .map(
       (rule) => `<tr>
@@ -159,7 +199,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
           </div>`
     : `<div class="alert">
             <h2>Approval blocked</h2>
-            <p>Missing scenario coverage must be resolved before this fixture can move into approved folder handoff.</p>
+            <p>${escapeHtml(blockerSummary.panel)}</p>
             <ul class="blockers">${blockerRows}</ul>
           </div>`;
 

@@ -193,7 +193,10 @@ describe("impact review prototype", () => {
     const html = renderImpactReviewPrototype(ambiguousReview);
 
     expect(html).toContain("Mapping needs customer clarification");
+    expect(html).toContain("Approval requires mapping clarification");
     expect(html).toContain("MappingAmbiguous");
+    expect(html).not.toContain("Approval requires scenario coverage");
+    expect(html).not.toContain("Missing scenario coverage must be resolved");
   });
 
   it("escapes dynamic impact-review text before rendering", () => {

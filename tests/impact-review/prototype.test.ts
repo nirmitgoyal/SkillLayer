@@ -101,6 +101,8 @@ describe("impact review prototype", () => {
 
     expect(html).toContain("Ready for handoff review");
     expect(html).toContain("Handoff review acknowledged");
+    expect(html).toContain("Ready for approval");
+    expect(html).not.toContain("Approval blocked");
     expect(html).not.toContain("Blocked pending approval");
     expect(html).not.toContain("Owner Acknowledged");
     expect(html).not.toContain("Ready For Owner");

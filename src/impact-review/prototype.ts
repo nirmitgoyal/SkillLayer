@@ -152,6 +152,16 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
   const blockerRows = review.validation.blocking_codes
     .map((code) => `<li><span>${escapeHtml(blockerLabels[code])}</span><strong>${escapeHtml(code)}</strong></li>`)
     .join("");
+  const approvalStatusPanel = approvalEnabled
+    ? `<div class="alert status-ready">
+            <h2>Ready for approval</h2>
+            <p>This fixture is ready for customer review before approved folder handoff.</p>
+          </div>`
+    : `<div class="alert">
+            <h2>Approval blocked</h2>
+            <p>Missing scenario coverage must be resolved before this fixture can move into approved folder handoff.</p>
+            <ul class="blockers">${blockerRows}</ul>
+          </div>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -325,6 +335,11 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
       background: rgba(255, 125, 125, 0.09);
     }
 
+    .status-ready {
+      border-color: rgba(92, 200, 167, 0.45);
+      background: rgba(92, 200, 167, 0.1);
+    }
+
     .alert h2, .panel h2, .right-aside h2 {
       margin-bottom: 10px;
       font-size: 16px;
@@ -466,11 +481,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
 
       <div class="grid">
         <section class="stack">
-          <div class="alert">
-            <h2>Approval blocked</h2>
-            <p>Missing scenario coverage must be resolved before this fixture can move into approved folder handoff.</p>
-            <ul class="blockers">${blockerRows}</ul>
-          </div>
+          ${approvalStatusPanel}
 
           <section class="panel">
             <h2>Affected rules</h2>

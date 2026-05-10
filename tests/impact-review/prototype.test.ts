@@ -199,6 +199,30 @@ describe("impact review prototype", () => {
     expect(html).not.toContain("Missing scenario coverage must be resolved");
   });
 
+  it("does not classify unmapped rule pills as ok", () => {
+    const unmappedReview = parseImpactReview({
+      ...review,
+      mapping: {
+        ...review.mapping,
+        state: "unmapped",
+        warnings: []
+      },
+      affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "unmapped" })),
+      validation: {
+        ...review.validation,
+        blocking_codes: ["MappingUnmapped"]
+      },
+      approval: {
+        ...review.approval,
+        state: "blocked_mapping"
+      }
+    });
+    const html = renderImpactReviewPrototype(unmappedReview);
+
+    expect(html).toContain('<span class="pill status-danger">Not mapped</span>');
+    expect(html).not.toContain('<span class="pill status-ok">Not mapped</span>');
+  });
+
   it("escapes dynamic impact-review text before rendering", () => {
     const unsafeTextReview = parseImpactReview({
       ...review,

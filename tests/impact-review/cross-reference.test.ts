@@ -636,7 +636,7 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
-  it("rejects unsafe rendered rule and scenario identifiers without echoing the unsafe text", () => {
+  it("rejects unsafe mapped, rule, and scenario identifiers without echoing the unsafe text", () => {
     const review = parseImpactReview({
       ...baseReview,
       mapping: {
@@ -659,6 +659,11 @@ describe("impact review cross-reference helpers", () => {
     });
 
     expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "mapping.affected_rule_ids[0]",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      },
       {
         code: "UnsafeImpactFixture",
         path: "affected_rules[0].rule_id",

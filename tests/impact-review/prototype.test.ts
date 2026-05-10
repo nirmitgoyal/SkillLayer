@@ -72,7 +72,8 @@ describe("impact review prototype", () => {
     const html = render(review);
 
     expect(html).toContain("SkillLayer");
-    expect(html).toContain("University Living");
+    expect(html).toContain("Synthetic Review Workspace");
+    expect(html).not.toContain("University Living");
     expect(html).toContain("Lead_Qualification_Skill");
     expect(html).toContain("Skills");
     expect(html).toContain("Connectors");

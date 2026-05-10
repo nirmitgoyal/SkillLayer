@@ -121,19 +121,51 @@ export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactRe
   const sourceSummary = review.source_summary;
   const fields: Array<{ path: string; value: string }> = [
     { path: "source_summary.source_summary_id", value: sourceSummary.source_summary_id },
+    { path: "source_summary.source_system", value: sourceSummary.source_system },
+    { path: "source_summary.change_kind", value: sourceSummary.change_kind },
+    { path: "source_summary.affected_business_area", value: sourceSummary.affected_business_area },
     { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason },
+    { path: "mapping.state", value: review.mapping.state },
     { path: "approval.required_reviewer", value: review.approval.required_reviewer }
   ];
+
+  review.mapping.affected_rule_ids.forEach((ruleId, index) => {
+    fields.push({ path: `mapping.affected_rule_ids[${index}]`, value: ruleId });
+  });
+
+  review.mapping.warnings.forEach((warning, index) => {
+    fields.push({ path: `mapping.warnings[${index}]`, value: warning });
+  });
 
   review.affected_rules.forEach((affectedRule, index) => {
     fields.push({ path: `affected_rules[${index}].rule_id`, value: affectedRule.rule_id });
     fields.push({ path: `affected_rules[${index}].label`, value: affectedRule.label });
+    fields.push({ path: `affected_rules[${index}].state`, value: affectedRule.state });
   });
 
   review.affected_scenarios.forEach((affectedScenario, index) => {
     fields.push({ path: `affected_scenarios[${index}].scenario_id`, value: affectedScenario.scenario_id });
     fields.push({ path: `affected_scenarios[${index}].title`, value: affectedScenario.title });
+    fields.push({ path: `affected_scenarios[${index}].state`, value: affectedScenario.state });
     fields.push({ path: `affected_scenarios[${index}].reason`, value: affectedScenario.reason });
+  });
+
+  fields.push({ path: "folder.path_label", value: review.folder.path_label });
+  review.folder.files.forEach((file, index) => {
+    fields.push({ path: `folder.files[${index}]`, value: file });
+  });
+  review.folder.changed_files.forEach((file, index) => {
+    fields.push({ path: `folder.changed_files[${index}]`, value: file });
+  });
+  fields.push({ path: "validation.status", value: review.validation.status });
+  review.validation.blocking_codes.forEach((code, index) => {
+    fields.push({ path: `validation.blocking_codes[${index}]`, value: code });
+  });
+  fields.push({ path: "validation.content_hash_status", value: review.validation.content_hash_status });
+  fields.push({ path: "approval.state", value: review.approval.state });
+  review.handoff_targets.forEach((target, index) => {
+    fields.push({ path: `handoff_targets[${index}].target`, value: target.target });
+    fields.push({ path: `handoff_targets[${index}].state`, value: target.state });
   });
 
   return fields

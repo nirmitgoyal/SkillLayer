@@ -295,12 +295,12 @@ describe("impact review cross-reference helpers", () => {
         message: "Impact review affected rule rows must match mapping affected rule IDs."
       }
     ]);
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps blocked approval disabled and ready approval enabled", () => {
-    expect(isImpactApprovalActionEnabled(baseReview)).toBe(false);
-    expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);
+    expect(isImpactApprovalActionEnabled(baseReview, [])).toBe(false);
+    expect(isImpactApprovalActionEnabled(readyReview(), [])).toBe(true);
   });
 
   it("blocks final-gate approval when ready state references unknown rules or scenarios", () => {
@@ -326,7 +326,7 @@ describe("impact review cross-reference helpers", () => {
     });
     const issues = findImpactReviewReferenceIssues(review, contract, scenarios);
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(true);
     expect(issues).toEqual([
       {
         code: "UnknownImpactRule",
@@ -370,7 +370,7 @@ describe("impact review cross-reference helpers", () => {
           "Impact review must include every scenario that references an affected budget rule, or keep MissingScenarioCoverage blocking approval."
       }
     ]);
-    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(true);
     expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
   });
 
@@ -383,7 +383,7 @@ describe("impact review cross-reference helpers", () => {
       }
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps approval disabled when any affected rule is not mapped", () => {
@@ -397,7 +397,7 @@ describe("impact review cross-reference helpers", () => {
       ]
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps approval disabled when mapping includes a rule without an affected rule row", () => {
@@ -409,7 +409,7 @@ describe("impact review cross-reference helpers", () => {
       }
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps approval disabled when affected rules include a row missing from mapping", () => {
@@ -425,7 +425,7 @@ describe("impact review cross-reference helpers", () => {
       ]
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps approval disabled when no-update handoff target is still blocked", () => {
@@ -441,7 +441,7 @@ describe("impact review cross-reference helpers", () => {
       ]
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps approval disabled when no-update handoff target is not verified", () => {
@@ -457,7 +457,7 @@ describe("impact review cross-reference helpers", () => {
       ]
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("allows approval when no-update handoff target is implemented outside SkillLayer", () => {
@@ -473,7 +473,7 @@ describe("impact review cross-reference helpers", () => {
       ]
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(true);
   });
 
   it("keeps approval disabled if a caller bypasses parsing with an incomplete handoff target set", () => {
@@ -482,7 +482,7 @@ describe("impact review cross-reference helpers", () => {
       handoff_targets: [readyReview().handoff_targets[0]]
     } as ImpactReview;
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("keeps missing-edge-case scenario rows disabled even if validation looks passed", () => {
@@ -497,7 +497,7 @@ describe("impact review cross-reference helpers", () => {
       ]
     });
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(false);
   });
 
   it("maps existing validator reports into impact-review validation summaries", () => {
@@ -634,7 +634,7 @@ describe("impact review cross-reference helpers", () => {
         message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
-    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(true);
     expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
   });
 
@@ -675,7 +675,7 @@ describe("impact review cross-reference helpers", () => {
         message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
-    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, [])).toBe(true);
     expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
   });
 

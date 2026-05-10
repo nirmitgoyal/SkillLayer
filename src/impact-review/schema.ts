@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { requiredFolderFiles } from "../lead-qualification/index.js";
+import { sameStringSet } from "../utils/string-set.js";
 
 const safeIdSchema = z
   .string()
@@ -159,12 +160,6 @@ const handoffTargetSchema = z
     requires_update: z.boolean()
   })
   .strict();
-
-function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
-  const leftSet = new Set(left);
-  const rightSet = new Set(right);
-  return left.length === right.length && leftSet.size === left.length && rightSet.size === right.length && right.every((value) => leftSet.has(value));
-}
 
 export const impactReviewSchema = z
   .object({

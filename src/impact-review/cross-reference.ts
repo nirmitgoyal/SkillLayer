@@ -5,6 +5,7 @@ import {
   type SkillContract,
   type ValidationReport
 } from "../lead-qualification/index.js";
+import { sameStringSet } from "../utils/string-set.js";
 import { handoffTargets, impactReviewBlockingCodes, type ImpactReview, type ImpactReviewBlockingCode, type ImpactReviewValidation } from "./schema.js";
 
 export type ImpactReviewIssueCode =
@@ -31,12 +32,6 @@ const unsafeFixtureMessage = "Impact fixture contains raw customer-data-shaped t
 
 function issue(code: ImpactReviewIssueCode, path: string, message: string): ImpactReviewIssue {
   return { code, path, message };
-}
-
-function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
-  const leftSet = new Set(left);
-  const rightSet = new Set(right);
-  return left.length === right.length && leftSet.size === left.length && rightSet.size === right.length && right.every((value) => leftSet.has(value));
 }
 
 function isUnsafeFixtureText(value: string): boolean {
@@ -233,7 +228,7 @@ export function buildImpactValidationSummary(
   };
 }
 
-export function isImpactApprovalActionEnabled(review: ImpactReview, issues: readonly ImpactReviewIssue[] = []): boolean {
+export function isImpactApprovalActionEnabled(review: ImpactReview, issues: readonly ImpactReviewIssue[]): boolean {
   return (
     issues.length === 0 &&
     review.approval.state === "needs_customer_review" &&

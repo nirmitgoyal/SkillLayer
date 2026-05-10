@@ -35,6 +35,17 @@ describe("impact review prototype", () => {
     expect(html).toContain("n8n chatbot");
     expect(html).toContain("ElevenLabs voice");
     expect(html).toContain("Read-only handoff target");
+    expect(html).toContain("Blocked pending approval");
+  });
+
+  it("renders curated mapping and scenario state labels", () => {
+    const html = renderImpactReviewPrototype(review);
+
+    expect(html).toContain("Mapped with warnings");
+    expect(html).toContain("Review required");
+    expect(html).toContain("Missing edge-case coverage");
+    expect(html).not.toContain("Mapped With Warnings");
+    expect(html).not.toContain("Missing Edge Case");
   });
 
   it("does not render raw CRM browsing, sync, write, assignment, due date, or live verification actions", () => {
@@ -90,6 +101,7 @@ describe("impact review prototype", () => {
 
     expect(html).toContain("Ready for handoff review");
     expect(html).toContain("Handoff review acknowledged");
+    expect(html).not.toContain("Blocked pending approval");
     expect(html).not.toContain("Owner Acknowledged");
     expect(html).not.toContain("Ready For Owner");
     for (const forbiddenText of forbiddenProductBoundaryText) {
@@ -116,6 +128,46 @@ describe("impact review prototype", () => {
     expect(evidenceHtml).toContain("Needs handoff evidence");
     expect(evidenceHtml).toContain("Implemented outside SkillLayer");
     expect(evidenceHtml).not.toContain("Not Verified");
+  });
+
+  it("does not render a blocked handoff summary for implemented targets", () => {
+    const implementedReview = parseImpactReview({
+      ...review,
+      mapping: {
+        ...review.mapping,
+        state: "mapped",
+        warnings: []
+      },
+      affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "mapped" })),
+      affected_scenarios: review.affected_scenarios.map((scenario) => ({ ...scenario, state: "accepted" })),
+      validation: {
+        status: "passed",
+        blocking_codes: [],
+        content_hash_status: "fresh"
+      },
+      approval: {
+        ...review.approval,
+        state: "needs_customer_review"
+      },
+      handoff_targets: [
+        {
+          target: "n8n_chatbot",
+          state: "implemented_outside_skilllayer",
+          requires_update: false
+        },
+        {
+          target: "elevenlabs_voice",
+          state: "implemented_outside_skilllayer",
+          requires_update: false
+        }
+      ]
+    });
+    const html = renderImpactReviewPrototype(implementedReview);
+
+    expect(html).toContain("Implemented outside SkillLayer");
+    expect(html).not.toContain("Blocked pending approval");
+    expect(html).not.toContain("Owner Acknowledged");
+    expect(html).not.toContain("Ready For Owner");
   });
 
   it("renders blocker labels from blocker codes instead of reusing scenario copy", () => {

@@ -1,6 +1,10 @@
 import { isImpactApprovalActionEnabled } from "./cross-reference.js";
 import type { ImpactReview, ImpactReviewBlockingCode } from "./schema.js";
 
+type HandoffTarget = ImpactReview["handoff_targets"][number];
+type MappingState = ImpactReview["mapping"]["state"];
+type ScenarioState = ImpactReview["affected_scenarios"][number]["state"];
+
 const blockerLabels: Record<ImpactReviewBlockingCode, string> = {
   MissingScenarioCoverage: "Missing scenario coverage",
   MappingAmbiguous: "Mapping needs customer clarification",
@@ -18,6 +22,29 @@ const handoffStateLabels: Record<ImpactReview["handoff_targets"][number]["state"
   not_verified: "Needs handoff evidence"
 };
 
+const mappingStateLabels: Record<MappingState, string> = {
+  mapped: "Mapped",
+  mapped_with_warnings: "Mapped with warnings",
+  ambiguous: "Needs mapping clarification",
+  unmapped: "Not mapped"
+};
+
+const scenarioStateLabels: Record<ScenarioState, string> = {
+  unchanged: "Unchanged",
+  affected_review_required: "Review required",
+  updated_expected_outcome: "Expected outcome updated",
+  missing_edge_case: "Missing edge-case coverage",
+  accepted: "Accepted"
+};
+
+const handoffSummaryLabels = {
+  blocked: "Blocked pending approval",
+  evidence: "Needs handoff evidence",
+  ready: "Ready for handoff review",
+  acknowledged: "Handoff review acknowledged",
+  implemented: "Implemented outside SkillLayer"
+} as const;
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
@@ -25,13 +52,6 @@ function escapeHtml(value: string): string {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function titleCaseState(value: string): string {
-  return value
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
 }
 
 function statusClass(value: string): string {
@@ -48,12 +68,33 @@ function statusClass(value: string): string {
   return "status-neutral";
 }
 
-function renderPill(value: string): string {
-  return `<span class="pill ${statusClass(value)}">${escapeHtml(titleCaseState(value))}</span>`;
-}
-
 function renderPillWithLabel(value: string, label: string): string {
   return `<span class="pill ${statusClass(value)}">${escapeHtml(label)}</span>`;
+}
+
+function mappingStateLabel(state: MappingState): string {
+  return mappingStateLabels[state];
+}
+
+function scenarioStateLabel(state: ScenarioState): string {
+  return scenarioStateLabels[state];
+}
+
+function handoffSummary(targets: readonly HandoffTarget[]): { state: HandoffTarget["state"]; label: string } {
+  if (targets.some((target) => target.state === "blocked_pending_approval")) {
+    return { state: "blocked_pending_approval", label: handoffSummaryLabels.blocked };
+  }
+  if (targets.some((target) => target.state === "not_verified")) {
+    return { state: "not_verified", label: handoffSummaryLabels.evidence };
+  }
+  if (targets.every((target) => target.state === "implemented_outside_skilllayer")) {
+    return { state: "implemented_outside_skilllayer", label: handoffSummaryLabels.implemented };
+  }
+  if (targets.some((target) => target.state === "ready_for_owner")) {
+    return { state: "ready_for_owner", label: handoffSummaryLabels.ready };
+  }
+
+  return { state: "owner_acknowledged", label: handoffSummaryLabels.acknowledged };
 }
 
 function renderScenarioRows(review: ImpactReview): string {
@@ -64,7 +105,7 @@ function renderScenarioRows(review: ImpactReview): string {
           <strong>${escapeHtml(scenario.title)}</strong>
           <span>${escapeHtml(scenario.scenario_id)}</span>
         </td>
-        <td>${renderPill(scenario.state)}</td>
+        <td>${renderPillWithLabel(scenario.state, scenarioStateLabel(scenario.state))}</td>
         <td>${escapeHtml(scenario.reason)}</td>
       </tr>`
     )
@@ -93,6 +134,7 @@ function renderHandoffTargets(review: ImpactReview): string {
 
 export function renderImpactReviewPrototype(review: ImpactReview): string {
   const approvalEnabled = isImpactApprovalActionEnabled(review);
+  const handoffSummaryState = handoffSummary(review.handoff_targets);
   const approvalButton = approvalEnabled
     ? '<button class="approval-button">Approve for handoff</button>'
     : '<button class="approval-button" disabled>Approval requires scenario coverage</button>';
@@ -103,7 +145,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
           <strong>${escapeHtml(rule.label)}</strong>
           <span>${escapeHtml(rule.rule_id)}</span>
         </td>
-        <td>${renderPill(rule.state)}</td>
+        <td>${renderPillWithLabel(rule.state, mappingStateLabel(rule.state))}</td>
       </tr>`
     )
     .join("");
@@ -419,6 +461,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
       <p class="summary">
         <span class="summary-label">Upstream budget-rule update interpreted by SkillLayer</span><br>
         <strong>${escapeHtml(review.source_summary.sanitized_reason)}</strong>
+        ${renderPillWithLabel(review.mapping.state, mappingStateLabel(review.mapping.state))}
       </p>
 
       <div class="grid">
@@ -466,8 +509,8 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
 
     <aside class="right-aside">
       <h2>Handoff targets</h2>
-      <p><strong>${escapeHtml(handoffStateLabels.blocked_pending_approval)}</strong></p>
-      ${renderPillWithLabel("blocked_pending_approval", handoffStateLabels.blocked_pending_approval)}
+      <p><strong>${escapeHtml(handoffSummaryState.label)}</strong></p>
+      ${renderPillWithLabel(handoffSummaryState.state, handoffSummaryState.label)}
       <p class="aside-note">Live agent tools remain unchanged until approved folder handoff.</p>
       <div class="stack">
         ${renderHandoffTargets(review)}

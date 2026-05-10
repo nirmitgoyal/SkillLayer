@@ -1,5 +1,22 @@
 import { isImpactApprovalActionEnabled } from "./cross-reference.js";
-import type { ImpactReview } from "./schema.js";
+import type { ImpactReview, ImpactReviewBlockingCode } from "./schema.js";
+
+const blockerLabels: Record<ImpactReviewBlockingCode, string> = {
+  MissingScenarioCoverage: "Missing scenario coverage",
+  MappingAmbiguous: "Mapping needs customer clarification",
+  MappingUnmapped: "Mapping unavailable for review",
+  ValidatorFailed: "Folder validation failed",
+  StaleContentHash: "Folder content changed after review",
+  UnsafeSourceSummary: "Source summary needs sanitization"
+};
+
+const handoffStateLabels: Record<ImpactReview["handoff_targets"][number]["state"], string> = {
+  blocked_pending_approval: "Blocked pending approval",
+  ready_for_owner: "Ready for handoff review",
+  owner_acknowledged: "Handoff review acknowledged",
+  implemented_outside_skilllayer: "Implemented outside SkillLayer",
+  not_verified: "Needs handoff evidence"
+};
 
 function escapeHtml(value: string): string {
   return value
@@ -35,6 +52,10 @@ function renderPill(value: string): string {
   return `<span class="pill ${statusClass(value)}">${escapeHtml(titleCaseState(value))}</span>`;
 }
 
+function renderPillWithLabel(value: string, label: string): string {
+  return `<span class="pill ${statusClass(value)}">${escapeHtml(label)}</span>`;
+}
+
 function renderScenarioRows(review: ImpactReview): string {
   return review.affected_scenarios
     .map(
@@ -64,7 +85,7 @@ function renderHandoffTargets(review: ImpactReview): string {
           <span>Read-only handoff target</span>
           <strong>${label}</strong>
         </div>
-        ${renderPill(target.state)}
+        ${renderPillWithLabel(target.state, handoffStateLabels[target.state])}
       </article>`;
     })
     .join("");
@@ -87,7 +108,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
     )
     .join("");
   const blockerRows = review.validation.blocking_codes
-    .map((code) => `<li><span>Missing scenario coverage</span><strong>${escapeHtml(code)}</strong></li>`)
+    .map((code) => `<li><span>${escapeHtml(blockerLabels[code])}</span><strong>${escapeHtml(code)}</strong></li>`)
     .join("");
 
   return `<!doctype html>
@@ -445,8 +466,8 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
 
     <aside class="right-aside">
       <h2>Handoff targets</h2>
-      <p><strong>Blocked pending approval</strong></p>
-      ${renderPill("blocked_pending_approval")}
+      <p><strong>${escapeHtml(handoffStateLabels.blocked_pending_approval)}</strong></p>
+      ${renderPillWithLabel("blocked_pending_approval", handoffStateLabels.blocked_pending_approval)}
       <p class="aside-note">Live agent tools remain unchanged until approved folder handoff.</p>
       <div class="stack">
         ${renderHandoffTargets(review)}

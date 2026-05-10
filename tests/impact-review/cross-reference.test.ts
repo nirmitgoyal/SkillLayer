@@ -7,7 +7,8 @@ import {
   findImpactReviewReferenceIssues,
   isImpactApprovalActionEnabled,
   parseImpactReview,
-  type ImpactReview
+  type ImpactReview,
+  type ImpactReviewIssue
 } from "../../src/impact-review/index.js";
 
 const contract = parseSkillContract(JSON.parse(readFileSync("fixtures/lead-qualification/valid/skill_contract.json", "utf8")));
@@ -112,9 +113,38 @@ function readyReview(): ImpactReview {
   });
 }
 
+function loadFixture(path: string): ImpactReview {
+  return parseImpactReview(JSON.parse(readFileSync(path, "utf8")));
+}
+
 describe("impact review cross-reference helpers", () => {
   it("accepts the synthetic budget-rule review when it references existing contract and scenario IDs", () => {
     expect(findImpactReviewReferenceIssues(baseReview, contract, scenarios)).toEqual([]);
+  });
+
+  it("loads the committed missing-scenario fixture and keeps it blocked for approval", () => {
+    const review = loadFixture("fixtures/impact-review/budget-rule-missing-scenario.json");
+    const issues: ImpactReviewIssue[] = [
+      ...findImpactReviewReferenceIssues(review, contract, scenarios),
+      ...assertImpactReviewSafeForFixture(review)
+    ];
+
+    expect(issues).toEqual([]);
+    expect(review.validation).toEqual({
+      status: "failed",
+      blocking_codes: ["MissingScenarioCoverage"],
+      content_hash_status: "fresh"
+    });
+    expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
+  });
+
+  it("keeps handoff targets read-only and blocked before approval", () => {
+    const review = loadFixture("fixtures/impact-review/budget-rule-missing-scenario.json");
+
+    expect(review.handoff_targets).toEqual([
+      { target: "n8n_chatbot", state: "blocked_pending_approval", requires_update: true },
+      { target: "elevenlabs_voice", state: "blocked_pending_approval", requires_update: true }
+    ]);
   });
 
   it("reports unknown affected rules without echoing private CRM data", () => {

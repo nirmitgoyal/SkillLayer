@@ -1,0 +1,85 @@
+{
+  "schema_version": "skilllayer_impact_review.v0.1",
+  "source_summary": {
+    "source_summary_id": "source.summary.2026-05-10-budget-rules",
+    "source_system": "CRM",
+    "change_kind": "budget_rule_update",
+    "received_at": "2026-05-10T07:05:18Z",
+    "affected_business_area": "lead_qualification",
+    "sanitized_reason": "Accommodation budget rule changed upstream"
+  },
+  "mapping": {
+    "state": "mapped_with_warnings",
+    "affected_rule_ids": [
+      "budget.monthly_gbp"
+    ],
+    "warnings": [
+      "missing_edge_case"
+    ]
+  },
+  "affected_rules": [
+    {
+      "rule_id": "budget.monthly_gbp",
+      "label": "Monthly GBP budget",
+      "state": "mapped_with_warnings"
+    }
+  ],
+  "affected_scenarios": [
+    {
+      "scenario_id": "scenario.clear.chat.1",
+      "title": "Clear chat lead",
+      "state": "affected_review_required",
+      "reason": "References budget.monthly_gbp after the upstream budget-rule update"
+    },
+    {
+      "scenario_id": "scenario.clear.voice.1",
+      "title": "Clear voice lead",
+      "state": "affected_review_required",
+      "reason": "References budget.monthly_gbp after the upstream budget-rule update"
+    },
+    {
+      "scenario_id": "scenario.missing_room.chat.1",
+      "title": "Missing room chat",
+      "state": "missing_edge_case",
+      "reason": "Budget edge coverage needs customer review before handoff"
+    }
+  ],
+  "folder": {
+    "path_label": "Lead_Qualification_Skill",
+    "files": [
+      "README.md",
+      "current_flow_audit.md",
+      "skill_contract.json",
+      "scenarios.json",
+      "approval.md"
+    ],
+    "changed_files": [
+      "skill_contract.json",
+      "scenarios.json",
+      "approval.md"
+    ]
+  },
+  "validation": {
+    "status": "failed",
+    "blocking_codes": [
+      "MissingScenarioCoverage"
+    ],
+    "content_hash_status": "fresh"
+  },
+  "approval": {
+    "state": "blocked_validation",
+    "required_reviewer": "customer_product_owner"
+  },
+  "handoff_targets": [
+    {
+      "target": "n8n_chatbot",
+      "state": "blocked_pending_approval",
+      "requires_update": true
+    },
+    {
+      "target": "elevenlabs_voice",
+      "state": "blocked_pending_approval",
+      "requires_update": true
+    }
+  ]
+}

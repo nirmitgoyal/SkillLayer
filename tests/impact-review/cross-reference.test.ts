@@ -167,6 +167,24 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
+  it("reports duplicated folder files that omit a required file", () => {
+    const review = {
+      ...baseReview,
+      folder: {
+        ...baseReview.folder,
+        files: ["README.md", "README.md", "current_flow_audit.md", "skill_contract.json", "scenarios.json"]
+      }
+    } as ImpactReview;
+
+    expect(findImpactReviewReferenceIssues(review, contract, scenarios)).toEqual([
+      {
+        code: "FolderFileSetMismatch",
+        path: "folder.files",
+        message: "Impact review folder file list must match the five-file folder contract."
+      }
+    ]);
+  });
+
   it("keeps blocked approval disabled and ready approval enabled", () => {
     expect(isImpactApprovalActionEnabled(baseReview)).toBe(false);
     expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);

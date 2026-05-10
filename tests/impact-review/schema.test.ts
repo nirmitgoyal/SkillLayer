@@ -163,6 +163,21 @@ describe("impact review schema", () => {
     ).toThrow();
   });
 
+  it("requires both read-only handoff targets", () => {
+    expect(() =>
+      parseImpactReview({
+        ...validImpactReview,
+        handoff_targets: [validImpactReview.handoff_targets[0]]
+      })
+    ).toThrow();
+    expect(() =>
+      parseImpactReview({
+        ...validImpactReview,
+        handoff_targets: [validImpactReview.handoff_targets[1]]
+      })
+    ).toThrow();
+  });
+
   it("keeps closed registries deterministic and unique", () => {
     expect(mappingStates).toEqual(["mapped", "mapped_with_warnings", "ambiguous", "unmapped"]);
     expect(scenarioReviewStates).toEqual(["unchanged", "affected_review_required", "updated_expected_outcome", "missing_edge_case", "accepted"]);

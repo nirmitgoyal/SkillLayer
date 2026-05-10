@@ -23,7 +23,7 @@ export type ImpactReviewIssue = {
 const unsafeFixtureTextPatterns = [
   /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
   /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
-  /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/i,
+  /\b(?:crm|lead|contact)(?=[a-z0-9_.:-]*\d)[a-z0-9_.:-]{6,96}\b/i,
   /\b(raw transcript|verbatim transcript|call recording|raw before|raw after|before value|after value)\b/i
 ];
 const unsafeFixtureMessage = "Impact fixture contains raw customer-data-shaped text.";
@@ -120,6 +120,7 @@ export function findImpactReviewReferenceIssues(
 export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactReviewIssue[] {
   const sourceSummary = review.source_summary;
   const fields: Array<{ path: string; value: string }> = [
+    { path: "source_summary.source_summary_id", value: sourceSummary.source_summary_id },
     { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason }
   ];
 

@@ -26,6 +26,7 @@ const unsafeFixtureTextPatterns = [
   /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/i,
   /\b(raw transcript|verbatim transcript|call recording|raw before|raw after|before value|after value)\b/i
 ];
+const unsafeFixtureMessage = "Impact fixture contains raw customer-data-shaped text.";
 
 function issue(code: ImpactReviewIssueCode, path: string, message: string): ImpactReviewIssue {
   return { code, path, message };
@@ -135,9 +136,7 @@ export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactRe
 
   return fields
     .filter(({ value }) => isUnsafeFixtureText(value))
-    .map(({ path }) =>
-      issue("UnsafeImpactFixture", path, "Impact fixture source summary contains raw customer-data-shaped text.")
-    );
+    .map(({ path }) => issue("UnsafeImpactFixture", path, unsafeFixtureMessage));
 }
 
 export function buildImpactValidationSummary(
@@ -161,8 +160,9 @@ export function buildImpactValidationSummary(
   };
 }
 
-export function isImpactApprovalActionEnabled(review: ImpactReview): boolean {
+export function isImpactApprovalActionEnabled(review: ImpactReview, issues: readonly ImpactReviewIssue[] = []): boolean {
   return (
+    issues.length === 0 &&
     review.approval.state === "needs_customer_review" &&
     review.mapping.state === "mapped" &&
     review.mapping.warnings.length === 0 &&

@@ -14,6 +14,10 @@ All notable changes to this project are documented here.
 - Required file reads now use read-only, no-follow, nonblocking open flags and classify special filesystem nodes before opening.
 - Validator path-safety docs now name hardlinked files and FIFO, socket, and device paths as rejected folder shapes.
 
+### Fixed
+
+- Required file access failures are now classified accurately instead of treating unreadable required files as missing files.
+
 ## [0.1.1.0] - 2026-05-09
 
 ### Added

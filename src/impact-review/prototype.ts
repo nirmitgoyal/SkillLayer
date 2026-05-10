@@ -622,7 +622,7 @@ export function renderImpactReviewPrototype(review: ImpactReview, issues: readon
   <div class="workspace">
     <aside class="left-rail">
       <span class="brand">SkillLayer</span>
-      <p class="tenant">University Living</p>
+      <p class="tenant">Synthetic Review Workspace</p>
       <nav class="nav" aria-label="Workspace">
         <a href="#" class="active">Skills</a>
         <a href="#">Connectors</a>

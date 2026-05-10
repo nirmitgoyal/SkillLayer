@@ -80,6 +80,17 @@ export function findImpactReviewReferenceIssues(
     issues.push(issue("FolderFileSetMismatch", "folder.files", "Impact review folder file list must match the five-file folder contract."));
   }
 
+  if (
+    !sameStringSet(
+      review.mapping.affected_rule_ids,
+      review.affected_rules.map((rule) => rule.rule_id)
+    )
+  ) {
+    issues.push(
+      issue("ValidationSummaryMismatch", "affected_rules", "Impact review affected rule rows must match mapping affected rule IDs.")
+    );
+  }
+
   if (review.validation.status === "passed" && review.validation.blocking_codes.length > 0) {
     issues.push(issue("ValidationSummaryMismatch", "validation.blocking_codes", "Passed impact validation cannot include blocking codes."));
   }

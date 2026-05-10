@@ -476,6 +476,15 @@ describe("impact review cross-reference helpers", () => {
     expect(isImpactApprovalActionEnabled(review)).toBe(true);
   });
 
+  it("keeps approval disabled if a caller bypasses parsing with an incomplete handoff target set", () => {
+    const review = {
+      ...readyReview(),
+      handoff_targets: [readyReview().handoff_targets[0]]
+    } as ImpactReview;
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
   it("keeps missing-edge-case scenario rows disabled even if validation looks passed", () => {
     const review = parseImpactReview({
       ...readyReview(),

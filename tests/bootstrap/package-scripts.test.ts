@@ -22,7 +22,9 @@ describe("repo bootstrap", () => {
       typecheck: "tsc --build --pretty false",
       test: "vitest run",
       "fixtures:lead-qualification": "tsx scripts/dev/write-lead-qualification-fixtures.ts",
-      "validate:lead-qualification": "tsx scripts/lead-qualification/validate.ts"
+      "validate:lead-qualification": "tsx scripts/lead-qualification/validate.ts",
+      "assert:no-customer-artifacts": "tsx scripts/security/assert-no-tracked-customer-artifacts.ts",
+      "scan:customer-artifacts": "tsx scripts/security/scan-customer-artifacts.ts"
     });
   });
 });

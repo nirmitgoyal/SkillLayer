@@ -48,6 +48,26 @@ npm run scan:customer-artifacts
 npm run validate:lead-qualification -- fixtures/lead-qualification/valid
 ```
 
+## Impact Review Prototype
+
+The fixture-first Impact Review prototype uses synthetic data only. It renders SkillLayer's interpreted impact of an upstream budget-rule update without raw CRM records, lead data, or live n8n/ElevenLabs writes.
+
+Run:
+
+```bash
+npm run prototype:impact-review
+```
+
+The command writes:
+
+`/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/impact-review-handoff-workspace-20260510/fixture-first-prototype.html`
+
+Verify the contract and UI support docs:
+
+```bash
+npm test -- tests/impact-review tests/docs/impact-review-docs.test.ts
+```
+
 ## Documentation
 
 - `AGENTS.md`: Codex project instructions, skill routing, and scope boundaries.

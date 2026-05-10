@@ -496,6 +496,37 @@ describe("impact review cross-reference helpers", () => {
     });
   });
 
+  it("orders impact validation blockers by the closed registry", () => {
+    const passedReport = buildValidationReport({
+      folderPath: `${process.cwd()}/fixtures/lead-qualification/valid`,
+      errors: [],
+      checks: []
+    });
+
+    expect(buildImpactValidationSummary(passedReport, ["UnsafeSourceSummary", "MappingAmbiguous"])).toEqual({
+      status: "failed",
+      blocking_codes: ["MappingAmbiguous", "UnsafeSourceSummary"],
+      content_hash_status: "fresh"
+    });
+    expect(buildImpactValidationSummary(passedReport, ["UnsafeSourceSummary", "MappingAmbiguous"], "stale")).toEqual({
+      status: "failed",
+      blocking_codes: ["MappingAmbiguous", "StaleContentHash", "UnsafeSourceSummary"],
+      content_hash_status: "stale"
+    });
+  });
+
+  it("does not scan safe synthetic source summary IDs for fixture safety", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      source_summary: {
+        ...baseReview.source_summary,
+        source_summary_id: "lead-qualification"
+      }
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([]);
+  });
+
   it("rejects raw CRM and lead-like source summary text for committed fixtures", () => {
     expect(assertImpactReviewSafeForFixture(baseReview)).toEqual([]);
 

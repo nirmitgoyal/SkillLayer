@@ -24,6 +24,7 @@ const unsafeFixtureTextPatterns = [
   /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
   /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
   /\b(?:crm|lead|contact)(?=[a-z0-9_.:-]*\d)[a-z0-9_.:-]{6,96}\b/i,
+  /\b(?:crm record|raw payload|sync to n8n|write to elevenlabs|assign owner|due date|verified live)\b/i,
   /\b(raw transcript|verbatim transcript|call recording|raw before|raw after|before value|after value)\b/i
 ];
 const unsafeFixtureMessage = "Impact fixture contains raw customer-data-shaped text.";
@@ -48,6 +49,16 @@ function isImpactHandoffTargetReady(target: ImpactReview["handoff_targets"][numb
   }
 
   return target.state === "ready_for_owner" || target.state === "owner_acknowledged" || target.state === "implemented_outside_skilllayer";
+}
+
+function hasMissingScenarioCoverage(review: ImpactReview, scenarios: ScenarioSet): boolean {
+  const affectedRuleIds = new Set(review.mapping.affected_rule_ids);
+  const reviewedScenarioIds = new Set(review.affected_scenarios.map((scenario) => scenario.scenario_id));
+
+  return scenarios.scenarios.some((scenario) => {
+    const budgetRuleId = scenario.expected.budget_rule_id;
+    return budgetRuleId !== undefined && affectedRuleIds.has(budgetRuleId) && !reviewedScenarioIds.has(scenario.id);
+  });
 }
 
 export function findImpactReviewReferenceIssues(
@@ -111,6 +122,27 @@ export function findImpactReviewReferenceIssues(
   if (review.validation.content_hash_status === "stale" && !review.validation.blocking_codes.includes("StaleContentHash")) {
     issues.push(
       issue("ValidationSummaryMismatch", "validation.content_hash_status", "Stale content hashes must add the StaleContentHash blocker.")
+    );
+  }
+
+  const hasRuleOrScenarioShapeIssues = issues.some(
+    (currentIssue) =>
+      currentIssue.code === "UnknownImpactRule" ||
+      currentIssue.code === "UnknownImpactScenario" ||
+      (currentIssue.code === "ValidationSummaryMismatch" && currentIssue.path === "affected_rules")
+  );
+
+  if (
+    !hasRuleOrScenarioShapeIssues &&
+    hasMissingScenarioCoverage(review, scenarios) &&
+    !review.validation.blocking_codes.includes("MissingScenarioCoverage")
+  ) {
+    issues.push(
+      issue(
+        "ValidationSummaryMismatch",
+        "affected_scenarios",
+        "Impact review must include every scenario that references an affected budget rule, or keep MissingScenarioCoverage blocking approval."
+      )
     );
   }
 

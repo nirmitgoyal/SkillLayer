@@ -1,8 +1,19 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isImpactApprovalActionEnabled, parseImpactReview, renderImpactReviewPrototype } from "../../src/impact-review/index.js";
+import { parseScenarioSet, parseSkillContract } from "../../src/lead-qualification/index.js";
+import {
+  assertImpactReviewSafeForFixture,
+  findImpactReviewReferenceIssues,
+  isImpactApprovalActionEnabled,
+  parseImpactReview,
+  renderImpactReviewPrototype,
+  type ImpactReview,
+  type ImpactReviewIssue
+} from "../../src/impact-review/index.js";
 
 const review = parseImpactReview(JSON.parse(readFileSync("fixtures/impact-review/budget-rule-missing-scenario.json", "utf8")));
+const contract = parseSkillContract(JSON.parse(readFileSync("fixtures/lead-qualification/valid/skill_contract.json", "utf8")));
+const scenarios = parseScenarioSet(JSON.parse(readFileSync("fixtures/lead-qualification/valid/scenarios.json", "utf8")));
 const forbiddenProductBoundaryText = [
   "crm record",
   "raw payload",
@@ -48,9 +59,17 @@ function reviewWithPassedValidation(overrides: Partial<Parameters<typeof parseIm
   });
 }
 
+function issuesFor(review: ImpactReview): ImpactReviewIssue[] {
+  return [...findImpactReviewReferenceIssues(review, contract, scenarios), ...assertImpactReviewSafeForFixture(review)];
+}
+
+function render(review: ImpactReview): string {
+  return renderImpactReviewPrototype(review, issuesFor(review));
+}
+
 describe("impact review prototype", () => {
   it("renders the approved workspace shell around impact-review content", () => {
-    const html = renderImpactReviewPrototype(review);
+    const html = render(review);
 
     expect(html).toContain("SkillLayer");
     expect(html).toContain("University Living");
@@ -61,7 +80,7 @@ describe("impact review prototype", () => {
   });
 
   it("shows sanitized source summary, blocker, affected scenarios, and read-only handoff targets", () => {
-    const html = renderImpactReviewPrototype(review);
+    const html = render(review);
 
     expect(html).toContain("Upstream budget-rule update interpreted by SkillLayer");
     expect(html).toContain("Approval blocked");
@@ -74,7 +93,7 @@ describe("impact review prototype", () => {
   });
 
   it("renders curated mapping and scenario state labels", () => {
-    const html = renderImpactReviewPrototype(review);
+    const html = render(review);
 
     expect(html).toContain("Mapped with warnings");
     expect(html).toContain("Review required");
@@ -84,7 +103,7 @@ describe("impact review prototype", () => {
   });
 
   it("does not render raw CRM browsing, sync, write, assignment, due date, or live verification actions", () => {
-    const html = renderImpactReviewPrototype(review).toLowerCase();
+    const html = render(review).toLowerCase();
 
     for (const forbiddenText of forbiddenProductBoundaryText) {
       expect(html).not.toContain(forbiddenText);
@@ -92,11 +111,99 @@ describe("impact review prototype", () => {
   });
 
   it("keeps approval visually and semantically disabled while fixture is blocked", () => {
-    const html = renderImpactReviewPrototype(review);
+    const html = render(review);
 
     expect(isImpactApprovalActionEnabled(review)).toBe(false);
     expect(html).toContain('<button class="approval-button" disabled>');
     expect(html).toContain("Approval requires scenario coverage");
+  });
+
+  it("keeps rendered approval disabled when final-gate reference issues exist", () => {
+    const referenceIssueReview = reviewWithPassedValidation({
+      mapping: {
+        ...review.mapping,
+        state: "mapped",
+        affected_rule_ids: ["budget.unknown_valid_shape"],
+        warnings: []
+      },
+      affected_rules: [
+        {
+          ...review.affected_rules[0],
+          rule_id: "budget.unknown_valid_shape",
+          state: "mapped"
+        }
+      ],
+      affected_scenarios: [
+        {
+          ...review.affected_scenarios[0],
+          scenario_id: "scenario.unknown.valid_shape",
+          state: "accepted"
+        },
+        {
+          ...review.affected_scenarios[1],
+          state: "accepted"
+        },
+        {
+          ...review.affected_scenarios[2],
+          state: "accepted"
+        }
+      ]
+    });
+    const issues = issuesFor(referenceIssueReview);
+    const html = renderImpactReviewPrototype(referenceIssueReview, issues);
+
+    expect(isImpactApprovalActionEnabled(referenceIssueReview)).toBe(true);
+    expect(isImpactApprovalActionEnabled(referenceIssueReview, issues)).toBe(false);
+    expect(html).toContain("Review issues found");
+    expect(html).toContain("Approval requires resolved review issues");
+    expect(html).not.toContain("Approve for handoff");
+  });
+
+  it("redacts unsafe rendered identifiers while blocking approval", () => {
+    const unsafeIdentifierReview = reviewWithPassedValidation({
+      mapping: {
+        ...review.mapping,
+        state: "mapped",
+        affected_rule_ids: ["lead_abcdef123456"],
+        warnings: []
+      },
+      affected_rules: [
+        {
+          ...review.affected_rules[0],
+          rule_id: "lead_abcdef123456",
+          state: "mapped"
+        }
+      ],
+      affected_scenarios: [
+        {
+          ...review.affected_scenarios[0],
+          scenario_id: "contactabcdef123456",
+          state: "accepted"
+        },
+        {
+          ...review.affected_scenarios[1],
+          state: "accepted"
+        },
+        {
+          ...review.affected_scenarios[2],
+          state: "accepted"
+        }
+      ]
+    });
+    const issues = issuesFor(unsafeIdentifierReview);
+    const html = renderImpactReviewPrototype(unsafeIdentifierReview, issues);
+
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "UnsafeImpactFixture", path: "affected_rules[0].rule_id" }),
+        expect.objectContaining({ code: "UnsafeImpactFixture", path: "affected_scenarios[0].scenario_id" })
+      ])
+    );
+    expect(html).toContain("[redacted unsafe fixture text]");
+    expect(html).toContain("Review issues found");
+    expect(html).not.toContain("lead_abcdef123456");
+    expect(html).not.toContain("contactabcdef123456");
+    expect(html).not.toContain("Approve for handoff");
   });
 
   it("renders curated handoff-state labels for ready no-update handoff targets", () => {
@@ -114,7 +221,7 @@ describe("impact review prototype", () => {
         }
       ]
     });
-    const html = renderImpactReviewPrototype(readyReview);
+    const html = render(readyReview);
     const lowerCaseHtml = html.toLowerCase();
 
     expect(html).toContain("Ready for handoff review");
@@ -143,7 +250,7 @@ describe("impact review prototype", () => {
         }
       ]
     });
-    const evidenceHtml = renderImpactReviewPrototype(evidenceReview);
+    const evidenceHtml = render(evidenceReview);
 
     expect(evidenceHtml).toContain("Needs handoff evidence");
     expect(evidenceHtml).toContain("Implemented outside SkillLayer");
@@ -165,7 +272,7 @@ describe("impact review prototype", () => {
         }
       ]
     });
-    const html = renderImpactReviewPrototype(implementedReview);
+    const html = render(implementedReview);
 
     expect(html).toContain("Implemented outside SkillLayer");
     expect(html).not.toContain("Blocked pending approval");
@@ -180,7 +287,7 @@ describe("impact review prototype", () => {
         state: "draft"
       }
     });
-    const html = renderImpactReviewPrototype(draftReview);
+    const html = render(draftReview);
 
     expect(html).toContain("Draft review");
     expect(html).toContain("Approval requires customer review state");
@@ -196,7 +303,7 @@ describe("impact review prototype", () => {
         state: "revoked_after_change"
       }
     });
-    const html = renderImpactReviewPrototype(revokedReview);
+    const html = render(revokedReview);
 
     expect(html).toContain("Approval revoked after change");
     expect(html).toContain("Approval requires renewed customer review");
@@ -220,7 +327,7 @@ describe("impact review prototype", () => {
         }
       ]
     });
-    const html = renderImpactReviewPrototype(handoffBlockedReview);
+    const html = render(handoffBlockedReview);
 
     expect(html).toContain("Handoff review required");
     expect(html).toContain("Approval requires handoff readiness");
@@ -237,7 +344,7 @@ describe("impact review prototype", () => {
         warnings: ["missing_edge_case"]
       }
     });
-    const html = renderImpactReviewPrototype(warningReview);
+    const html = render(warningReview);
 
     expect(html).toContain("Mapping review required");
     expect(html).toContain("Approval requires mapping review");
@@ -265,7 +372,7 @@ describe("impact review prototype", () => {
         state: "blocked_mapping"
       }
     });
-    const html = renderImpactReviewPrototype(ambiguousReview);
+    const html = render(ambiguousReview);
 
     expect(html).toContain("Mapping needs customer clarification");
     expect(html).toContain("Approval requires mapping clarification");
@@ -292,7 +399,7 @@ describe("impact review prototype", () => {
         state: "blocked_mapping"
       }
     });
-    const html = renderImpactReviewPrototype(unmappedReview);
+    const html = render(unmappedReview);
 
     expect(html).toContain('<span class="pill status-danger">Not mapped</span>');
     expect(html).not.toContain('<span class="pill status-ok">Not mapped</span>');
@@ -313,7 +420,7 @@ describe("impact review prototype", () => {
         ...review.affected_scenarios.slice(1)
       ]
     });
-    const html = renderImpactReviewPrototype(unsafeTextReview);
+    const html = render(unsafeTextReview);
 
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("</script>");

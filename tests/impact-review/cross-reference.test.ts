@@ -597,6 +597,42 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
+  it("rejects unsafe rendered rule and scenario identifiers without echoing the unsafe text", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      mapping: {
+        ...baseReview.mapping,
+        affected_rule_ids: ["lead_abcdef123456"]
+      },
+      affected_rules: [
+        {
+          ...baseReview.affected_rules[0],
+          rule_id: "lead_abcdef123456"
+        }
+      ],
+      affected_scenarios: [
+        {
+          ...baseReview.affected_scenarios[0],
+          scenario_id: "contactabcdef123456"
+        },
+        baseReview.affected_scenarios[1]
+      ]
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "affected_rules[0].rule_id",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      },
+      {
+        code: "UnsafeImpactFixture",
+        path: "affected_scenarios[0].scenario_id",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      }
+    ]);
+  });
+
   it("rejects unsafe affected scenario titles without echoing the unsafe text", () => {
     const review = parseImpactReview({
       ...baseReview,

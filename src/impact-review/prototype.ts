@@ -1,4 +1,4 @@
-import { isImpactApprovalActionEnabled } from "./cross-reference.js";
+import { isImpactApprovalActionEnabled, type ImpactReviewIssue } from "./cross-reference.js";
 import type { ImpactReview, ImpactReviewBlockingCode } from "./schema.js";
 
 type HandoffTarget = ImpactReview["handoff_targets"][number];
@@ -147,6 +147,18 @@ function renderPillWithLabel(className: StatusClass, label: string): string {
   return `<span class="pill ${className}">${escapeHtml(label)}</span>`;
 }
 
+function unsafeFixturePaths(issues: readonly ImpactReviewIssue[]): Set<string> {
+  return new Set(issues.filter((issue) => issue.code === "UnsafeImpactFixture").map((issue) => issue.path));
+}
+
+function renderFixtureText(path: string, value: string, unsafePaths: ReadonlySet<string>): string {
+  if (unsafePaths.has(path)) {
+    return "[redacted unsafe fixture text]";
+  }
+
+  return escapeHtml(value);
+}
+
 function mappingStateLabel(state: MappingState): string {
   return mappingStateLabels[state];
 }
@@ -184,7 +196,15 @@ function isHandoffTargetReady(target: HandoffTarget): boolean {
   return target.state === "ready_for_owner" || target.state === "owner_acknowledged" || target.state === "implemented_outside_skilllayer";
 }
 
-function disabledReason(review: ImpactReview): DisabledReason {
+function disabledReason(review: ImpactReview, issues: readonly ImpactReviewIssue[]): DisabledReason {
+  if (issues.length > 0) {
+    return {
+      button: "Approval requires resolved review issues",
+      title: "Review issues found",
+      panel: "Reference and fixture-safety issues must be resolved before approved folder handoff."
+    };
+  }
+
   const primaryBlocker = review.validation.blocking_codes[0];
   if (primaryBlocker !== undefined) {
     return blockerSummaryLabels[primaryBlocker];
@@ -242,16 +262,16 @@ function disabledReason(review: ImpactReview): DisabledReason {
   };
 }
 
-function renderScenarioRows(review: ImpactReview): string {
+function renderScenarioRows(review: ImpactReview, unsafePaths: ReadonlySet<string>): string {
   return review.affected_scenarios
     .map(
-      (scenario) => `<tr>
+      (scenario, index) => `<tr>
         <td>
-          <strong>${escapeHtml(scenario.title)}</strong>
-          <span>${escapeHtml(scenario.scenario_id)}</span>
+          <strong>${renderFixtureText(`affected_scenarios[${index}].title`, scenario.title, unsafePaths)}</strong>
+          <span>${renderFixtureText(`affected_scenarios[${index}].scenario_id`, scenario.scenario_id, unsafePaths)}</span>
         </td>
         <td>${renderPillWithLabel(scenarioStateClasses[scenario.state], scenarioStateLabel(scenario.state))}</td>
-        <td>${escapeHtml(scenario.reason)}</td>
+        <td>${renderFixtureText(`affected_scenarios[${index}].reason`, scenario.reason, unsafePaths)}</td>
       </tr>`
     )
     .join("");
@@ -277,19 +297,20 @@ function renderHandoffTargets(review: ImpactReview): string {
     .join("");
 }
 
-export function renderImpactReviewPrototype(review: ImpactReview): string {
-  const approvalEnabled = isImpactApprovalActionEnabled(review);
+export function renderImpactReviewPrototype(review: ImpactReview, issues: readonly ImpactReviewIssue[]): string {
+  const approvalEnabled = isImpactApprovalActionEnabled(review, issues);
   const handoffSummaryState = handoffSummary(review.handoff_targets);
-  const disabledApprovalReason = disabledReason(review);
+  const disabledApprovalReason = disabledReason(review, issues);
+  const unsafePaths = unsafeFixturePaths(issues);
   const approvalButton = approvalEnabled
     ? '<button class="approval-button">Approve for handoff</button>'
     : `<button class="approval-button" disabled>${escapeHtml(disabledApprovalReason.button)}</button>`;
   const ruleRows = review.affected_rules
     .map(
-      (rule) => `<tr>
+      (rule, index) => `<tr>
         <td>
-          <strong>${escapeHtml(rule.label)}</strong>
-          <span>${escapeHtml(rule.rule_id)}</span>
+          <strong>${renderFixtureText(`affected_rules[${index}].label`, rule.label, unsafePaths)}</strong>
+          <span>${renderFixtureText(`affected_rules[${index}].rule_id`, rule.rule_id, unsafePaths)}</span>
         </td>
         <td>${renderPillWithLabel(mappingStateClasses[rule.state], mappingStateLabel(rule.state))}</td>
       </tr>`
@@ -621,7 +642,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
       <h1>Budget-rule update requires approval before handoff</h1>
       <p class="summary">
         <span class="summary-label">Upstream budget-rule update interpreted by SkillLayer</span><br>
-        <strong>${escapeHtml(review.source_summary.sanitized_reason)}</strong>
+        <strong>${renderFixtureText("source_summary.sanitized_reason", review.source_summary.sanitized_reason, unsafePaths)}</strong>
         ${renderPillWithLabel(mappingStateClasses[review.mapping.state], mappingStateLabel(review.mapping.state))}
       </p>
 
@@ -645,7 +666,7 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
               <thead>
                 <tr><th>Scenario</th><th>Status</th><th>Reason</th></tr>
               </thead>
-              <tbody>${renderScenarioRows(review)}</tbody>
+              <tbody>${renderScenarioRows(review, unsafePaths)}</tbody>
             </table>
           </section>
         </section>

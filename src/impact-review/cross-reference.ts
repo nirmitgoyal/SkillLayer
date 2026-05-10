@@ -124,10 +124,12 @@ export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactRe
   ];
 
   review.affected_rules.forEach((affectedRule, index) => {
+    fields.push({ path: `affected_rules[${index}].rule_id`, value: affectedRule.rule_id });
     fields.push({ path: `affected_rules[${index}].label`, value: affectedRule.label });
   });
 
   review.affected_scenarios.forEach((affectedScenario, index) => {
+    fields.push({ path: `affected_scenarios[${index}].scenario_id`, value: affectedScenario.scenario_id });
     fields.push({ path: `affected_scenarios[${index}].title`, value: affectedScenario.title });
     fields.push({ path: `affected_scenarios[${index}].reason`, value: affectedScenario.reason });
   });

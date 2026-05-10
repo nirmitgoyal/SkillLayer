@@ -41,6 +41,14 @@ function isUnsafeFixtureText(value: string): boolean {
   return unsafeFixtureTextPatterns.some((pattern) => pattern.test(value));
 }
 
+function isImpactHandoffTargetReady(target: ImpactReview["handoff_targets"][number]): boolean {
+  if (target.requires_update) {
+    return target.state === "ready_for_owner";
+  }
+
+  return target.state === "ready_for_owner" || target.state === "owner_acknowledged" || target.state === "implemented_outside_skilllayer";
+}
+
 export function findImpactReviewReferenceIssues(
   review: ImpactReview,
   contract: SkillContract,
@@ -158,6 +166,6 @@ export function isImpactApprovalActionEnabled(review: ImpactReview): boolean {
     ) &&
     review.affected_rules.every((rule) => rule.state === "mapped") &&
     review.affected_scenarios.every((scenario) => scenario.state === "accepted" || scenario.state === "updated_expected_outcome") &&
-    review.handoff_targets.every((target) => target.state === "ready_for_owner" || !target.requires_update)
+    review.handoff_targets.every((target) => isImpactHandoffTargetReady(target))
   );
 }

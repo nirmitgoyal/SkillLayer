@@ -2,6 +2,54 @@
 
 ## Lead Qualification
 
+### Impact Review Contract Fixture And Prototype
+
+**What:** Add a repo-owned `skilllayer_impact_review.v0.1` Zod schema, one synthetic budget-rule impact fixture, schema/cross-reference tests, and a clean gstack HTML prototype embedded inside the approved C.B workspace shell.
+
+**Why:** The Impact Review And Handoff Workspace needs a tested data contract before the buyer-facing prototype can be trusted.
+
+**Context:** Keep this fixture-first. The prototype may show synthetic workflow approval states, but the folder validator remains `draft`-only until the approval ladder is implemented. The fixture must derive validation status from the existing validator report shape, avoid raw CRM data, and keep n8n/ElevenLabs as read-only handoff targets.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** Existing lead-qualification validator and approved C.B workspace shell.
+
+### Impact Review Design System Contract
+
+**What:** Promote the Impact Review local design rules into a repo or gstack `DESIGN.md` contract before a real frontend implementation starts.
+
+**Why:** The prototype already depends on specific typography, spacing, color, radius, state language, and accessibility rules that should not live only inside one design review artifact.
+
+**Context:** The current design plan carries the design system rules. Keep the dark operator workspace, deterministic status language, visible blockers, non-color-only states, 44px touch targets, and restrained handoff visuals.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** Approved Impact Review direction.
+
+### Impact Review Responsive And Accessibility QA Checklist
+
+**What:** Add a QA checklist for desktop, tablet, mobile, keyboard order, screen-reader status announcements, contrast, and touch-target behavior for the Impact Review prototype.
+
+**Why:** Approval blockers must remain visible and recoverable across viewports and assistive technology paths.
+
+**Context:** The first prototype may stay as a gstack HTML artifact, but `/qa` still needs a concrete artifact path and viewport checklist. Handoff targets may collapse on mobile; approval blockers must not hide behind tabs.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** First fixture-driven Impact Review HTML prototype.
+
+### Impact Review Frontend App Graduation Criteria
+
+**What:** Define when the fixture-first Impact Review prototype graduates from gstack HTML artifact to a real frontend app/package.
+
+**Why:** A real app adds routing, ownership, CI, deployment, accessibility automation, and distribution concerns that should not be introduced before the buyer validates the approval workflow.
+
+**Context:** Reopen this only after the schema fixture is tested, Shailendra confirms the approver and scenario evidence threshold, and the team chooses the app location and delivery path.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** Fixture-first prototype, buyer feedback, and implementation owner decision.
+
 ### Broaden PII And Input-Bound Fixtures
 
 **What:** Add planned unsafe-data and input-bound fixtures for passport, visa, application IDs, WhatsApp handles, invalid UTF-8, line length, JSON depth, and broader false-positive cases.

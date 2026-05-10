@@ -30,10 +30,13 @@ This contract applies to the fixture-first Impact Review And Handoff Workspace p
 
 ## State Rules
 
-- Approval is disabled when mapping is `ambiguous` or `unmapped`.
-- Approval is disabled when validation status is `failed`.
-- Approval is disabled when `content_hash_status` is `stale`.
-- Approval is disabled when any affected scenario is `affected_review_required` or `missing_edge_case`.
-- Handoff targets remain `blocked_pending_approval` until approval is complete.
+- Approval is enabled only through the final-gate call `isImpactApprovalActionEnabled(review, issues)` with an empty issue list.
+- Approval is enabled only when `approval.state` is `needs_customer_review`; other states stay disabled in the current implementation.
+- Mapping must be `mapped` and mapping warnings must be empty.
+- Affected rule rows must exactly match `mapping.affected_rule_ids`, and every affected rule row must be `mapped`.
+- Validation must be `passed`, validation blockers must be empty, and `content_hash_status` must be `fresh`.
+- Affected scenarios must be `accepted` or `updated_expected_outcome`.
+- Handoff targets must be in explicit non-blocking states before approval: update-required targets must be `ready_for_owner`; no-update targets may be `ready_for_owner`, `owner_acknowledged`, or `implemented_outside_skilllayer`.
+- The blocked fixture state uses `blocked_pending_approval`, but that is not the only valid handoff state for approval-ready reviews.
 - Disabled approval controls must show explicit disabled reasons near the control.
 - The prototype must remain backed by fixture-only data and the generated gstack HTML output.

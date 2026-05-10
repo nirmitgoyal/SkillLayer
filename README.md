@@ -58,9 +58,7 @@ Run:
 npm run prototype:impact-review
 ```
 
-The command writes:
-
-`/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/impact-review-handoff-workspace-20260510/fixture-first-prototype.html`
+The command prints the output path (defaults to `tmp/fixture-first-prototype.html`, or override with a custom path argument)
 
 Verify the contract and UI support docs:
 

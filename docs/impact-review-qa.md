@@ -2,7 +2,7 @@
 
 Use this checklist against:
 
-`/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/impact-review-handoff-workspace-20260510/fixture-first-prototype.html`
+The HTML file output by `npm run prototype:impact-review` (the command prints the file path)
 
 ## Desktop >= 1200px
 

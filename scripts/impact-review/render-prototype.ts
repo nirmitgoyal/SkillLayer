@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   assertImpactReviewSafeForFixture,
   findImpactReviewReferenceIssues,
@@ -8,11 +9,11 @@ import {
 } from "../../src/impact-review/index.js";
 import { parseScenarioSet, parseSkillContract } from "../../src/lead-qualification/index.js";
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturePath = "fixtures/impact-review/budget-rule-missing-scenario.json";
 const contractPath = "fixtures/lead-qualification/valid/skill_contract.json";
 const scenariosPath = "fixtures/lead-qualification/valid/scenarios.json";
-const defaultOutputPath =
-  "/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/impact-review-handoff-workspace-20260510/fixture-first-prototype.html";
+const defaultOutputPath = join(__dirname, "../../tmp/fixture-first-prototype.html");
 const outputPath = process.argv[2] ?? defaultOutputPath;
 
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));

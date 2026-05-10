@@ -324,7 +324,7 @@ export function renderImpactReviewPrototype(review: ImpactReview, issues: readon
             <h2>Ready for approval</h2>
             <p>This fixture is ready for customer review before approved folder handoff.</p>
           </div>`
-    : `<div class="alert">
+    : `<div class="alert" role="alert" aria-live="assertive" aria-atomic="true">
             <h2>${escapeHtml(disabledApprovalReason.title)}</h2>
             <p>${escapeHtml(disabledApprovalReason.panel)}</p>
             <ul class="blockers">${blockerRows}</ul>
@@ -588,7 +588,7 @@ export function renderImpactReviewPrototype(review: ImpactReview, issues: readon
       line-height: 1.5;
     }
 
-    @media (max-width: 1040px) {
+    @media (max-width: 1199px) {
       .workspace {
         grid-template-columns: 220px minmax(0, 1fr);
       }
@@ -599,7 +599,7 @@ export function renderImpactReviewPrototype(review: ImpactReview, issues: readon
       }
     }
 
-    @media (max-width: 760px) {
+    @media (max-width: 767px) {
       .workspace, .grid {
         grid-template-columns: 1fr;
       }

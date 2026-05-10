@@ -123,7 +123,7 @@ describe("impact review prototype", () => {
   it("keeps approval visually and semantically disabled while fixture is blocked", () => {
     const html = render(review);
 
-    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+    expect(isImpactApprovalActionEnabled(review, issuesFor(review))).toBe(false);
     expect(html).toContain('<button class="approval-button" disabled>');
     expect(html).toContain("Approval requires scenario coverage");
   });
@@ -162,7 +162,7 @@ describe("impact review prototype", () => {
     const issues = issuesFor(referenceIssueReview);
     const html = renderImpactReviewPrototype(referenceIssueReview, issues);
 
-    expect(isImpactApprovalActionEnabled(referenceIssueReview)).toBe(true);
+    expect(isImpactApprovalActionEnabled(referenceIssueReview, [])).toBe(true);
     expect(isImpactApprovalActionEnabled(referenceIssueReview, issues)).toBe(false);
     expect(html).toContain("Review issues found");
     expect(html).toContain("Approval requires resolved review issues");

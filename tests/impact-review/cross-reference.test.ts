@@ -259,6 +259,58 @@ describe("impact review cross-reference helpers", () => {
     expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);
   });
 
+  it("blocks final-gate approval when ready state references unknown rules or scenarios", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      mapping: {
+        ...readyReview().mapping,
+        affected_rule_ids: ["budget.unknown_valid_shape"]
+      },
+      affected_rules: [
+        {
+          ...readyReview().affected_rules[0],
+          rule_id: "budget.unknown_valid_shape"
+        }
+      ],
+      affected_scenarios: [
+        {
+          ...readyReview().affected_scenarios[0],
+          scenario_id: "scenario.unknown.valid_shape"
+        },
+        readyReview().affected_scenarios[1]
+      ]
+    });
+    const issues = findImpactReviewReferenceIssues(review, contract, scenarios);
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(issues).toEqual([
+      {
+        code: "UnknownImpactRule",
+        path: "mapping.affected_rule_ids[0]",
+        message: "Impact review references a budget rule that is not defined in skill_contract.json."
+      },
+      {
+        code: "UnknownImpactRule",
+        path: "affected_rules[0].rule_id",
+        message: "Affected rule is not defined in skill_contract.json."
+      },
+      {
+        code: "UnknownImpactScenario",
+        path: "affected_scenarios[0].scenario_id",
+        message: "Affected scenario is not defined in scenarios.json."
+      }
+    ]);
+    expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
+  });
+
+  it("allows final-gate approval when ready review has no reference issues", () => {
+    const review = readyReview();
+    const issues = findImpactReviewReferenceIssues(review, contract, scenarios);
+
+    expect(issues).toEqual([]);
+    expect(isImpactApprovalActionEnabled(review, issues)).toBe(true);
+  });
+
   it("keeps approval disabled when mapped review still has mapping warnings", () => {
     const review = parseImpactReview({
       ...readyReview(),
@@ -459,7 +511,7 @@ describe("impact review cross-reference helpers", () => {
       {
         code: "UnsafeImpactFixture",
         path: "source_summary.sanitized_reason",
-        message: "Impact fixture source summary contains raw customer-data-shaped text."
+        message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
   });
@@ -479,7 +531,7 @@ describe("impact review cross-reference helpers", () => {
       {
         code: "UnsafeImpactFixture",
         path: "affected_rules[0].label",
-        message: "Impact fixture source summary contains raw customer-data-shaped text."
+        message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
   });
@@ -500,7 +552,7 @@ describe("impact review cross-reference helpers", () => {
       {
         code: "UnsafeImpactFixture",
         path: "affected_scenarios[0].title",
-        message: "Impact fixture source summary contains raw customer-data-shaped text."
+        message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
   });
@@ -521,7 +573,7 @@ describe("impact review cross-reference helpers", () => {
       {
         code: "UnsafeImpactFixture",
         path: "affected_scenarios[1].reason",
-        message: "Impact fixture source summary contains raw customer-data-shaped text."
+        message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
   });

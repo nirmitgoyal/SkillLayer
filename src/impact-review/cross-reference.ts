@@ -84,6 +84,10 @@ export function findImpactReviewReferenceIssues(
     issues.push(issue("ValidationSummaryMismatch", "validation.blocking_codes", "Passed impact validation cannot include blocking codes."));
   }
 
+  if (review.validation.status === "failed" && review.validation.blocking_codes.length === 0) {
+    issues.push(issue("ValidationSummaryMismatch", "validation.blocking_codes", "Failed impact validation must include at least one blocking code."));
+  }
+
   if (review.validation.content_hash_status === "stale" && !review.validation.blocking_codes.includes("StaleContentHash")) {
     issues.push(
       issue("ValidationSummaryMismatch", "validation.content_hash_status", "Stale content hashes must add the StaleContentHash blocker.")
@@ -133,9 +137,11 @@ export function isImpactApprovalActionEnabled(review: ImpactReview): boolean {
   return (
     review.approval.state === "needs_customer_review" &&
     review.mapping.state === "mapped" &&
+    review.mapping.warnings.length === 0 &&
     review.validation.status === "passed" &&
     review.validation.blocking_codes.length === 0 &&
     review.validation.content_hash_status === "fresh" &&
+    review.affected_rules.every((rule) => rule.state === "mapped") &&
     review.affected_scenarios.every((scenario) => scenario.state === "accepted" || scenario.state === "updated_expected_outcome") &&
     review.handoff_targets.every((target) => target.state === "ready_for_owner" || !target.requires_update)
   );

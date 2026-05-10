@@ -3,6 +3,15 @@ import { describe, expect, it } from "vitest";
 import { isImpactApprovalActionEnabled, parseImpactReview, renderImpactReviewPrototype } from "../../src/impact-review/index.js";
 
 const review = parseImpactReview(JSON.parse(readFileSync("fixtures/impact-review/budget-rule-missing-scenario.json", "utf8")));
+const forbiddenProductBoundaryText = [
+  "crm record",
+  "raw payload",
+  "sync to n8n",
+  "write to elevenlabs",
+  "assign owner",
+  "due date",
+  "verified live"
+];
 
 describe("impact review prototype", () => {
   it("renders the approved workspace shell around impact-review content", () => {
@@ -31,13 +40,9 @@ describe("impact review prototype", () => {
   it("does not render raw CRM browsing, sync, write, assignment, due date, or live verification actions", () => {
     const html = renderImpactReviewPrototype(review).toLowerCase();
 
-    expect(html).not.toContain("crm record");
-    expect(html).not.toContain("raw payload");
-    expect(html).not.toContain("sync to n8n");
-    expect(html).not.toContain("write to elevenlabs");
-    expect(html).not.toContain("assign owner");
-    expect(html).not.toContain("due date");
-    expect(html).not.toContain("verified live");
+    for (const forbiddenText of forbiddenProductBoundaryText) {
+      expect(html).not.toContain(forbiddenText);
+    }
   });
 
   it("keeps approval visually and semantically disabled while fixture is blocked", () => {
@@ -46,5 +51,118 @@ describe("impact review prototype", () => {
     expect(isImpactApprovalActionEnabled(review)).toBe(false);
     expect(html).toContain('<button class="approval-button" disabled>');
     expect(html).toContain("Approval requires scenario coverage");
+  });
+
+  it("renders curated handoff-state labels for ready no-update handoff targets", () => {
+    const readyReview = parseImpactReview({
+      ...review,
+      mapping: {
+        ...review.mapping,
+        state: "mapped",
+        warnings: []
+      },
+      affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "mapped" })),
+      affected_scenarios: review.affected_scenarios.map((scenario) => ({ ...scenario, state: "accepted" })),
+      validation: {
+        status: "passed",
+        blocking_codes: [],
+        content_hash_status: "fresh"
+      },
+      approval: {
+        ...review.approval,
+        state: "needs_customer_review"
+      },
+      handoff_targets: [
+        {
+          target: "n8n_chatbot",
+          state: "ready_for_owner",
+          requires_update: false
+        },
+        {
+          target: "elevenlabs_voice",
+          state: "owner_acknowledged",
+          requires_update: false
+        }
+      ]
+    });
+    const html = renderImpactReviewPrototype(readyReview);
+    const lowerCaseHtml = html.toLowerCase();
+
+    expect(html).toContain("Ready for handoff review");
+    expect(html).toContain("Handoff review acknowledged");
+    expect(html).not.toContain("Owner Acknowledged");
+    expect(html).not.toContain("Ready For Owner");
+    for (const forbiddenText of forbiddenProductBoundaryText) {
+      expect(lowerCaseHtml).not.toContain(forbiddenText);
+    }
+
+    const evidenceReview = parseImpactReview({
+      ...readyReview,
+      handoff_targets: [
+        {
+          target: "n8n_chatbot",
+          state: "not_verified",
+          requires_update: true
+        },
+        {
+          target: "elevenlabs_voice",
+          state: "implemented_outside_skilllayer",
+          requires_update: false
+        }
+      ]
+    });
+    const evidenceHtml = renderImpactReviewPrototype(evidenceReview);
+
+    expect(evidenceHtml).toContain("Needs handoff evidence");
+    expect(evidenceHtml).toContain("Implemented outside SkillLayer");
+    expect(evidenceHtml).not.toContain("Not Verified");
+  });
+
+  it("renders blocker labels from blocker codes instead of reusing scenario copy", () => {
+    const ambiguousReview = parseImpactReview({
+      ...review,
+      mapping: {
+        ...review.mapping,
+        state: "ambiguous",
+        warnings: []
+      },
+      affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "ambiguous" })),
+      validation: {
+        ...review.validation,
+        blocking_codes: ["MappingAmbiguous"]
+      },
+      approval: {
+        ...review.approval,
+        state: "blocked_mapping"
+      }
+    });
+    const html = renderImpactReviewPrototype(ambiguousReview);
+
+    expect(html).toContain("Mapping needs customer clarification");
+    expect(html).toContain("MappingAmbiguous");
+  });
+
+  it("escapes dynamic impact-review text before rendering", () => {
+    const unsafeTextReview = parseImpactReview({
+      ...review,
+      source_summary: {
+        ...review.source_summary,
+        sanitized_reason: "<script>alert('x')</script>"
+      },
+      affected_scenarios: [
+        {
+          ...review.affected_scenarios[0],
+          title: '<img src="x" alt="bad">'
+        },
+        ...review.affected_scenarios.slice(1)
+      ]
+    });
+    const html = renderImpactReviewPrototype(unsafeTextReview);
+
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("</script>");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;");
+    expect(html).toContain("&lt;img src=&quot;x&quot; alt=&quot;bad&quot;&gt;");
   });
 });

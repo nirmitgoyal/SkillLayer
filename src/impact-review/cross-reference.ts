@@ -32,8 +32,9 @@ function issue(code: ImpactReviewIssueCode, path: string, message: string): Impa
 }
 
 function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
+  const leftSet = new Set(left);
   const rightSet = new Set(right);
-  return left.length === right.length && left.every((value) => rightSet.has(value));
+  return left.length === right.length && leftSet.size === rightSet.size && right.every((value) => leftSet.has(value));
 }
 
 function isUnsafeFixtureText(value: string): boolean {

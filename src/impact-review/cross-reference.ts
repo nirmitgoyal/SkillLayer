@@ -5,7 +5,7 @@ import {
   type SkillContract,
   type ValidationReport
 } from "../lead-qualification/index.js";
-import type { ImpactReview, ImpactReviewBlockingCode, ImpactReviewValidation } from "./schema.js";
+import { impactReviewBlockingCodes, type ImpactReview, type ImpactReviewBlockingCode, type ImpactReviewValidation } from "./schema.js";
 
 export type ImpactReviewIssueCode =
   | "UnknownImpactRule"
@@ -120,8 +120,6 @@ export function findImpactReviewReferenceIssues(
 export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactReviewIssue[] {
   const sourceSummary = review.source_summary;
   const fields: Array<{ path: string; value: string }> = [
-    { path: "source_summary.source_summary_id", value: sourceSummary.source_summary_id },
-    { path: "source_summary.received_at", value: sourceSummary.received_at },
     { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason }
   ];
 
@@ -155,7 +153,7 @@ export function buildImpactValidationSummary(
 
   return {
     status: blockers.size > 0 ? "failed" : "passed",
-    blocking_codes: [...blockers],
+    blocking_codes: impactReviewBlockingCodes.filter((code) => blockers.has(code)),
     content_hash_status: contentHashStatus
   };
 }

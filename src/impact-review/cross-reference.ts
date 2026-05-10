@@ -5,7 +5,7 @@ import {
   type SkillContract,
   type ValidationReport
 } from "../lead-qualification/index.js";
-import { impactReviewBlockingCodes, type ImpactReview, type ImpactReviewBlockingCode, type ImpactReviewValidation } from "./schema.js";
+import { handoffTargets, impactReviewBlockingCodes, type ImpactReview, type ImpactReviewBlockingCode, type ImpactReviewValidation } from "./schema.js";
 
 export type ImpactReviewIssueCode =
   | "UnknownImpactRule"
@@ -49,6 +49,13 @@ function isImpactHandoffTargetReady(target: ImpactReview["handoff_targets"][numb
   }
 
   return target.state === "ready_for_owner" || target.state === "owner_acknowledged" || target.state === "implemented_outside_skilllayer";
+}
+
+function hasExactImpactHandoffTargets(review: ImpactReview): boolean {
+  return sameStringSet(
+    review.handoff_targets.map((target) => target.target),
+    handoffTargets
+  );
 }
 
 function hasMissingScenarioCoverage(review: ImpactReview, scenarios: ScenarioSet): boolean {
@@ -241,6 +248,7 @@ export function isImpactApprovalActionEnabled(review: ImpactReview, issues: read
     ) &&
     review.affected_rules.every((rule) => rule.state === "mapped") &&
     review.affected_scenarios.every((scenario) => scenario.state === "accepted" || scenario.state === "updated_expected_outcome") &&
+    hasExactImpactHandoffTargets(review) &&
     review.handoff_targets.every((target) => isImpactHandoffTargetReady(target))
   );
 }

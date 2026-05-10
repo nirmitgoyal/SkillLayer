@@ -9,6 +9,10 @@ describe("impact review docs", () => {
     expect(text).toContain("Approval blocked");
     expect(text).toContain("Read-only handoff target");
     expect(text).toContain("Do not display raw CRM records");
+    expect(text).toContain("isImpactApprovalActionEnabled(review, issues)");
+    expect(text).toContain("mapping warnings");
+    expect(text).toContain("Affected rule rows");
+    expect(text).toContain("non-blocking states");
   });
 
   it("documents the responsive and accessibility QA path", () => {
@@ -18,6 +22,8 @@ describe("impact review docs", () => {
     expect(text).toContain("Mobile < 768px");
     expect(text).toContain("Tab order");
     expect(text).toContain("approval blockers");
+    expect(text).toContain("Future accessibility acceptance");
+    expect(text).toContain("approval-blocking errors should use assertive live-region semantics");
   });
 
   it("keeps the root README prototype command discoverable", () => {

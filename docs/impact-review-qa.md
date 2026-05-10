@@ -34,8 +34,8 @@ Use this checklist against:
 ## Screen Reader
 
 - Navigation, main impact review, complementary handoff targets, and audit evidence use landmarks.
-- Approval-blocking errors use assertive live-region semantics.
-- Loading or nonblocking status changes use polite live-region semantics.
+- Future accessibility acceptance: if the prototype is promoted beyond static HTML, approval-blocking errors should use assertive live-region semantics.
+- Future accessibility acceptance: if the prototype is promoted beyond static HTML, loading or nonblocking status changes should use polite live-region semantics.
 - Blocked, warning, ready, and approved states are text labels, not color alone.
 
 ## Data Safety

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildValidationReport, parseScenarioSet, parseSkillContract } from "../../src/lead-qualification/index.js";
+import { buildValidationReport, createValidationError, parseScenarioSet, parseSkillContract } from "../../src/lead-qualification/index.js";
 import {
   assertImpactReviewSafeForFixture,
   buildImpactValidationSummary,
@@ -222,6 +222,38 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
+  it("reports duplicate-distribution affected rule mismatches and keeps approval disabled", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      mapping: {
+        ...readyReview().mapping,
+        affected_rule_ids: ["budget.monthly_gbp", "budget.monthly_gbp", "budget.period_unclear"]
+      },
+      affected_rules: [
+        ...readyReview().affected_rules,
+        {
+          rule_id: "budget.period_unclear",
+          label: "Budget period unclear",
+          state: "mapped"
+        },
+        {
+          rule_id: "budget.period_unclear",
+          label: "Budget period unclear duplicate",
+          state: "mapped"
+        }
+      ]
+    });
+
+    expect(findImpactReviewReferenceIssues(review, contract, scenarios)).toEqual([
+      {
+        code: "ValidationSummaryMismatch",
+        path: "affected_rules",
+        message: "Impact review affected rule rows must match mapping affected rule IDs."
+      }
+    ]);
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
   it("keeps blocked approval disabled and ready approval enabled", () => {
     expect(isImpactApprovalActionEnabled(baseReview)).toBe(false);
     expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);
@@ -368,6 +400,47 @@ describe("impact review cross-reference helpers", () => {
       status: "failed",
       blocking_codes: ["MissingScenarioCoverage"],
       content_hash_status: "fresh"
+    });
+  });
+
+  it("adds validator and stale-content blockers to impact-review validation summaries", () => {
+    const failedReport = buildValidationReport({
+      folderPath: `${process.cwd()}/fixtures/lead-qualification/valid`,
+      errors: [
+        createValidationError({
+          error_code: "UnknownCanonicalReference",
+          check_id: "canonical_references",
+          file: "scenarios.json",
+          path: "scenarios[0].expected.budget_rule_id",
+          problem: "Unknown budget rule reference.",
+          why: "The scenario references a budget rule that is not defined in skill_contract.json.",
+          fix: "Use a synthetic budget rule from skill_contract.json.",
+          docs_url: "docs/validator.md#unknowncanonicalreference",
+          blocking: true
+        })
+      ],
+      checks: []
+    });
+    const passedReport = buildValidationReport({
+      folderPath: `${process.cwd()}/fixtures/lead-qualification/valid`,
+      errors: [],
+      checks: []
+    });
+
+    expect(buildImpactValidationSummary(failedReport)).toEqual({
+      status: "failed",
+      blocking_codes: ["ValidatorFailed"],
+      content_hash_status: "fresh"
+    });
+    expect(buildImpactValidationSummary(passedReport, [], "stale")).toEqual({
+      status: "failed",
+      blocking_codes: ["StaleContentHash"],
+      content_hash_status: "stale"
+    });
+    expect(buildImpactValidationSummary(failedReport, [], "stale")).toEqual({
+      status: "failed",
+      blocking_codes: ["ValidatorFailed", "StaleContentHash"],
+      content_hash_status: "stale"
     });
   });
 

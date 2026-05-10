@@ -235,6 +235,34 @@ describe("impact review cross-reference helpers", () => {
     expect(isImpactApprovalActionEnabled(review)).toBe(false);
   });
 
+  it("keeps approval disabled when mapping includes a rule without an affected rule row", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      mapping: {
+        ...readyReview().mapping,
+        affected_rule_ids: ["budget.monthly_gbp", "budget.period_unclear"]
+      }
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
+  it("keeps approval disabled when affected rules include a row missing from mapping", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      affected_rules: [
+        ...readyReview().affected_rules,
+        {
+          rule_id: "budget.period_unclear",
+          label: "Budget period unclear",
+          state: "mapped"
+        }
+      ]
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
   it("keeps missing-edge-case scenario rows disabled even if validation looks passed", () => {
     const review = parseImpactReview({
       ...readyReview(),

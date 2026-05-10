@@ -141,6 +141,10 @@ export function isImpactApprovalActionEnabled(review: ImpactReview): boolean {
     review.validation.status === "passed" &&
     review.validation.blocking_codes.length === 0 &&
     review.validation.content_hash_status === "fresh" &&
+    sameStringSet(
+      review.mapping.affected_rule_ids,
+      review.affected_rules.map((rule) => rule.rule_id)
+    ) &&
     review.affected_rules.every((rule) => rule.state === "mapped") &&
     review.affected_scenarios.every((scenario) => scenario.state === "accepted" || scenario.state === "updated_expected_outcome") &&
     review.handoff_targets.every((target) => target.state === "ready_for_owner" || !target.requires_update)

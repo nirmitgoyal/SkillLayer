@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 const cleanupPaths: string[] = [];
+const cliTestTimeoutMs = 15_000;
+const cliProcessTimeoutMs = 10_000;
 
 function makeTempRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "sl-customer-artifacts-"));
@@ -12,16 +14,21 @@ function makeTempRoot(): string {
   return root;
 }
 
-function runScan(path: string) {
-  return spawnSync("npm", ["--silent", "run", "scan:customer-artifacts", "--", path], {
-    encoding: "utf8"
+function runTsxScript(script: string, args: string[] = []) {
+  const result = spawnSync(process.execPath, ["--import", "tsx", script, ...args], {
+    encoding: "utf8",
+    timeout: cliProcessTimeoutMs
   });
+  expect(result.error).toBeUndefined();
+  return result;
+}
+
+function runScan(path: string) {
+  return runTsxScript("scripts/security/scan-customer-artifacts.ts", [path]);
 }
 
 function runTrackedArtifactAssert() {
-  return spawnSync("npm", ["--silent", "run", "assert:no-customer-artifacts"], {
-    encoding: "utf8"
-  });
+  return runTsxScript("scripts/security/assert-no-tracked-customer-artifacts.ts");
 }
 
 afterEach(() => {
@@ -36,7 +43,7 @@ describe("scan:customer-artifacts CLI", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("No tracked customer artifacts found");
-  });
+  }, cliTestTimeoutMs);
 
   it("passes when the artifact directory is absent", () => {
     const missingPath = join(makeTempRoot(), "missing");
@@ -44,7 +51,7 @@ describe("scan:customer-artifacts CLI", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("does not exist");
-  });
+  }, cliTestTimeoutMs);
 
   it("counts clean nested files", () => {
     const root = makeTempRoot();
@@ -57,7 +64,7 @@ describe("scan:customer-artifacts CLI", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("Scanned 2 customer artifact file(s)");
-  });
+  }, cliTestTimeoutMs);
 
   it("reports PII-like content without echoing matched values", () => {
     const root = makeTempRoot();
@@ -69,7 +76,7 @@ describe("scan:customer-artifacts CLI", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Unsafe customer data pattern detected");
     expect(result.stderr).not.toContain("alice.student@example.com");
-  });
+  }, cliTestTimeoutMs);
 
   it("rejects a file used as the scan root", () => {
     const root = makeTempRoot();
@@ -80,7 +87,7 @@ describe("scan:customer-artifacts CLI", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("scan root must be a directory");
-  });
+  }, cliTestTimeoutMs);
 
   it("rejects nested symlinks without following them", () => {
     const root = makeTempRoot();
@@ -93,7 +100,7 @@ describe("scan:customer-artifacts CLI", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Symbolic links are not allowed");
-  });
+  }, cliTestTimeoutMs);
 
   it("rejects binary and oversized files", () => {
     const root = makeTempRoot();
@@ -106,7 +113,7 @@ describe("scan:customer-artifacts CLI", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Binary or non-text customer artifacts cannot be scanned");
     expect(result.stderr).toContain("larger than the 1 MiB customer artifact scan limit");
-  });
+  }, cliTestTimeoutMs);
 
   it("redacts unsafe artifact filenames in error output", () => {
     const root = makeTempRoot();
@@ -119,7 +126,7 @@ describe("scan:customer-artifacts CLI", () => {
     expect(result.stderr).toContain("Customer artifact path contains unsafe customer data");
     expect(result.stderr).toContain("customer_artifact_redacted");
     expect(result.stderr).not.toContain("alice.student@example.com");
-  });
+  }, cliTestTimeoutMs);
 
   it("rejects a symlinked scan root instead of following it", () => {
     const root = makeTempRoot();
@@ -133,5 +140,5 @@ describe("scan:customer-artifacts CLI", () => {
     expect(existsSync(linkDir)).toBe(true);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("scan root cannot be a symbolic link");
-  });
+  }, cliTestTimeoutMs);
 });

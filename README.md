@@ -50,6 +50,7 @@ npm run validate:lead-qualification -- fixtures/lead-qualification/valid
 
 ## Documentation
 
+- `AGENTS.md`: Codex project instructions, skill routing, and scope boundaries.
 - `SECURITY.md`: customer-artifact privacy rules and safety guard commands.
 - `CHANGELOG.md`: release notes by version.
 - `TODOS.md`: open follow-up work and completed validator milestones.

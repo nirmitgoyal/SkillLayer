@@ -164,20 +164,20 @@ describe("impact review prototype", () => {
       mapping: {
         ...review.mapping,
         state: "mapped",
-        affected_rule_ids: ["lead_abcdef123456"],
+        affected_rule_ids: ["crm.lead.abcdef123456"],
         warnings: []
       },
       affected_rules: [
         {
           ...review.affected_rules[0],
-          rule_id: "lead_abcdef123456",
+          rule_id: "crm.lead.abcdef123456",
           state: "mapped"
         }
       ],
       affected_scenarios: [
         {
           ...review.affected_scenarios[0],
-          scenario_id: "contactabcdef123456",
+          scenario_id: "contact:abcdef123456",
           state: "accepted"
         },
         {
@@ -201,8 +201,8 @@ describe("impact review prototype", () => {
     );
     expect(html).toContain("[redacted unsafe fixture text]");
     expect(html).toContain("Review issues found");
-    expect(html).not.toContain("lead_abcdef123456");
-    expect(html).not.toContain("contactabcdef123456");
+    expect(html).not.toContain("crm.lead.abcdef123456");
+    expect(html).not.toContain("contact:abcdef123456");
     expect(html).not.toContain("Approve for handoff");
   });
 

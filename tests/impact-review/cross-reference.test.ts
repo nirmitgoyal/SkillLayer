@@ -557,6 +557,24 @@ describe("impact review cross-reference helpers", () => {
     expect(assertImpactReviewSafeForFixture(review)).toEqual([]);
   });
 
+  it("rejects dotted CRM-shaped source summary IDs without flagging safe synthetic IDs", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      source_summary: {
+        ...baseReview.source_summary,
+        source_summary_id: "crm.lead.abcdef123456"
+      }
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "source_summary.source_summary_id",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      }
+    ]);
+  });
+
   it("rejects raw CRM and lead-like source summary text for committed fixtures", () => {
     expect(assertImpactReviewSafeForFixture(baseReview)).toEqual([]);
 
@@ -602,18 +620,18 @@ describe("impact review cross-reference helpers", () => {
       ...baseReview,
       mapping: {
         ...baseReview.mapping,
-        affected_rule_ids: ["lead_abcdef123456"]
+        affected_rule_ids: ["crm.lead.abcdef123456"]
       },
       affected_rules: [
         {
           ...baseReview.affected_rules[0],
-          rule_id: "lead_abcdef123456"
+          rule_id: "crm.lead.abcdef123456"
         }
       ],
       affected_scenarios: [
         {
           ...baseReview.affected_scenarios[0],
-          scenario_id: "contactabcdef123456"
+          scenario_id: "contact:abcdef123456"
         },
         baseReview.affected_scenarios[1]
       ]

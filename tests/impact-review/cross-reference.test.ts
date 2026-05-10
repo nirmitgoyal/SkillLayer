@@ -204,6 +204,24 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
+  it("reports affected rule row mismatches without echoing rule IDs", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      mapping: {
+        ...readyReview().mapping,
+        affected_rule_ids: ["budget.monthly_gbp", "budget.period_unclear"]
+      }
+    });
+
+    expect(findImpactReviewReferenceIssues(review, contract, scenarios)).toEqual([
+      {
+        code: "ValidationSummaryMismatch",
+        path: "affected_rules",
+        message: "Impact review affected rule rows must match mapping affected rule IDs."
+      }
+    ]);
+  });
+
   it("keeps blocked approval disabled and ready approval enabled", () => {
     expect(isImpactApprovalActionEnabled(baseReview)).toBe(false);
     expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);

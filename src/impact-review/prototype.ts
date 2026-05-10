@@ -6,6 +6,11 @@ type HandoffState = HandoffTarget["state"];
 type MappingState = ImpactReview["mapping"]["state"];
 type ScenarioState = ImpactReview["affected_scenarios"][number]["state"];
 type StatusClass = "status-danger" | "status-neutral" | "status-ok" | "status-warning";
+type DisabledReason = {
+  button: string;
+  title: string;
+  panel: string;
+};
 
 const blockerLabels: Record<ImpactReviewBlockingCode, string> = {
   MissingScenarioCoverage: "Missing scenario coverage",
@@ -72,34 +77,60 @@ const handoffSummaryLabels = {
 
 const blockerSummaryLabels: Record<
   ImpactReviewBlockingCode,
-  {
-    button: string;
-    panel: string;
-  }
+  DisabledReason
 > = {
   MissingScenarioCoverage: {
     button: "Approval requires scenario coverage",
+    title: "Approval blocked",
     panel: "Missing scenario coverage must be resolved before this fixture can move into approved folder handoff."
   },
   MappingAmbiguous: {
     button: "Approval requires mapping clarification",
+    title: "Approval blocked",
     panel: "Mapping needs customer clarification before this fixture can move into approved folder handoff."
   },
   MappingUnmapped: {
     button: "Approval requires mapped rules",
+    title: "Approval blocked",
     panel: "Mapping unavailable for review must be resolved before this fixture can move into approved folder handoff."
   },
   ValidatorFailed: {
     button: "Approval requires folder validation",
+    title: "Approval blocked",
     panel: "Folder validation must pass before this fixture can move into approved folder handoff."
   },
   StaleContentHash: {
     button: "Approval requires fresh folder content",
+    title: "Approval blocked",
     panel: "Folder content changes must be reviewed before this fixture can move into approved folder handoff."
   },
   UnsafeSourceSummary: {
     button: "Approval requires sanitized source summary",
+    title: "Approval blocked",
     panel: "Source summary sanitization must be resolved before this fixture can move into approved folder handoff."
+  }
+};
+
+const approvalStateDisabledReasons: Partial<Record<ImpactReview["approval"]["state"], DisabledReason>> = {
+  draft: {
+    button: "Approval requires customer review state",
+    title: "Draft review",
+    panel: "Draft reviews must be moved into customer review before approved folder handoff."
+  },
+  blocked_mapping: {
+    button: "Approval requires mapping clearance",
+    title: "Mapping blocked",
+    panel: "Mapping blockers must be resolved before this fixture can move into approved folder handoff."
+  },
+  blocked_validation: {
+    button: "Approval requires validation clearance",
+    title: "Validation blocked",
+    panel: "Validation blockers must be resolved before this fixture can move into approved folder handoff."
+  },
+  revoked_after_change: {
+    button: "Approval requires renewed customer review",
+    title: "Approval revoked after change",
+    panel: "This review changed after approval and needs renewed customer review before handoff."
   }
 };
 
@@ -141,10 +172,74 @@ function handoffSummary(targets: readonly HandoffTarget[]): { state: HandoffTarg
   return { state: "owner_acknowledged", label: handoffSummaryLabels.acknowledged };
 }
 
-function blockingSummary(blockingCodes: readonly ImpactReviewBlockingCode[]): { button: string; panel: string } {
-  const primaryBlocker = blockingCodes[0] ?? "ValidatorFailed";
+function isScenarioReady(state: ScenarioState): boolean {
+  return state === "accepted" || state === "updated_expected_outcome";
+}
 
-  return blockerSummaryLabels[primaryBlocker];
+function isHandoffTargetReady(target: HandoffTarget): boolean {
+  if (target.requires_update) {
+    return target.state === "ready_for_owner";
+  }
+
+  return target.state === "ready_for_owner" || target.state === "owner_acknowledged" || target.state === "implemented_outside_skilllayer";
+}
+
+function disabledReason(review: ImpactReview): DisabledReason {
+  const primaryBlocker = review.validation.blocking_codes[0];
+  if (primaryBlocker !== undefined) {
+    return blockerSummaryLabels[primaryBlocker];
+  }
+
+  const approvalStateReason = approvalStateDisabledReasons[review.approval.state];
+  if (approvalStateReason !== undefined) {
+    return approvalStateReason;
+  }
+
+  if (review.mapping.state !== "mapped" || review.mapping.warnings.length > 0) {
+    return {
+      button: "Approval requires mapping review",
+      title: "Mapping review required",
+      panel: "Mapping warnings must be reviewed before this fixture can move into approved folder handoff."
+    };
+  }
+
+  if (review.validation.content_hash_status === "stale") {
+    return {
+      button: "Approval requires fresh folder content",
+      title: "Folder content changed",
+      panel: "Folder content changes must be reviewed before this fixture can move into approved folder handoff."
+    };
+  }
+
+  if (review.affected_rules.some((rule) => rule.state !== "mapped")) {
+    return {
+      button: "Approval requires mapped rules",
+      title: "Rule mapping review required",
+      panel: "Affected rules must be mapped before this fixture can move into approved folder handoff."
+    };
+  }
+
+  if (review.affected_scenarios.some((scenario) => !isScenarioReady(scenario.state))) {
+    return {
+      button: "Approval requires scenario review",
+      title: "Scenario review required",
+      panel: "Affected scenarios must be accepted or have updated expected outcomes before approved folder handoff."
+    };
+  }
+
+  if (review.handoff_targets.some((target) => !isHandoffTargetReady(target))) {
+    return {
+      button: "Approval requires handoff readiness",
+      title: "Handoff review required",
+      panel: "Read-only handoff targets must be ready before this fixture can move into approved folder handoff."
+    };
+  }
+
+  return {
+    button: "Approval unavailable",
+    title: "Approval unavailable",
+    panel: "This fixture needs another review before approved folder handoff."
+  };
 }
 
 function renderScenarioRows(review: ImpactReview): string {
@@ -185,10 +280,10 @@ function renderHandoffTargets(review: ImpactReview): string {
 export function renderImpactReviewPrototype(review: ImpactReview): string {
   const approvalEnabled = isImpactApprovalActionEnabled(review);
   const handoffSummaryState = handoffSummary(review.handoff_targets);
-  const blockerSummary = blockingSummary(review.validation.blocking_codes);
+  const disabledApprovalReason = disabledReason(review);
   const approvalButton = approvalEnabled
     ? '<button class="approval-button">Approve for handoff</button>'
-    : `<button class="approval-button" disabled>${escapeHtml(blockerSummary.button)}</button>`;
+    : `<button class="approval-button" disabled>${escapeHtml(disabledApprovalReason.button)}</button>`;
   const ruleRows = review.affected_rules
     .map(
       (rule) => `<tr>
@@ -209,8 +304,8 @@ export function renderImpactReviewPrototype(review: ImpactReview): string {
             <p>This fixture is ready for customer review before approved folder handoff.</p>
           </div>`
     : `<div class="alert">
-            <h2>Approval blocked</h2>
-            <p>${escapeHtml(blockerSummary.panel)}</p>
+            <h2>${escapeHtml(disabledApprovalReason.title)}</h2>
+            <p>${escapeHtml(disabledApprovalReason.panel)}</p>
             <ul class="blockers">${blockerRows}</ul>
           </div>`;
 

@@ -13,6 +13,41 @@ const forbiddenProductBoundaryText = [
   "verified live"
 ];
 
+function reviewWithPassedValidation(overrides: Partial<Parameters<typeof parseImpactReview>[0]> = {}) {
+  return parseImpactReview({
+    ...review,
+    mapping: {
+      ...review.mapping,
+      state: "mapped",
+      warnings: []
+    },
+    affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "mapped" })),
+    affected_scenarios: review.affected_scenarios.map((scenario) => ({ ...scenario, state: "accepted" })),
+    validation: {
+      status: "passed",
+      blocking_codes: [],
+      content_hash_status: "fresh"
+    },
+    approval: {
+      ...review.approval,
+      state: "needs_customer_review"
+    },
+    handoff_targets: [
+      {
+        target: "n8n_chatbot",
+        state: "ready_for_owner",
+        requires_update: true
+      },
+      {
+        target: "elevenlabs_voice",
+        state: "ready_for_owner",
+        requires_update: true
+      }
+    ],
+    ...overrides
+  });
+}
+
 describe("impact review prototype", () => {
   it("renders the approved workspace shell around impact-review content", () => {
     const html = renderImpactReviewPrototype(review);
@@ -65,24 +100,7 @@ describe("impact review prototype", () => {
   });
 
   it("renders curated handoff-state labels for ready no-update handoff targets", () => {
-    const readyReview = parseImpactReview({
-      ...review,
-      mapping: {
-        ...review.mapping,
-        state: "mapped",
-        warnings: []
-      },
-      affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "mapped" })),
-      affected_scenarios: review.affected_scenarios.map((scenario) => ({ ...scenario, state: "accepted" })),
-      validation: {
-        status: "passed",
-        blocking_codes: [],
-        content_hash_status: "fresh"
-      },
-      approval: {
-        ...review.approval,
-        state: "needs_customer_review"
-      },
+    const readyReview = reviewWithPassedValidation({
       handoff_targets: [
         {
           target: "n8n_chatbot",
@@ -133,24 +151,7 @@ describe("impact review prototype", () => {
   });
 
   it("does not render a blocked handoff summary for implemented targets", () => {
-    const implementedReview = parseImpactReview({
-      ...review,
-      mapping: {
-        ...review.mapping,
-        state: "mapped",
-        warnings: []
-      },
-      affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "mapped" })),
-      affected_scenarios: review.affected_scenarios.map((scenario) => ({ ...scenario, state: "accepted" })),
-      validation: {
-        status: "passed",
-        blocking_codes: [],
-        content_hash_status: "fresh"
-      },
-      approval: {
-        ...review.approval,
-        state: "needs_customer_review"
-      },
+    const implementedReview = reviewWithPassedValidation({
       handoff_targets: [
         {
           target: "n8n_chatbot",
@@ -170,6 +171,80 @@ describe("impact review prototype", () => {
     expect(html).not.toContain("Blocked pending approval");
     expect(html).not.toContain("Owner Acknowledged");
     expect(html).not.toContain("Ready For Owner");
+  });
+
+  it("renders draft-specific disabled copy without validation blocker text", () => {
+    const draftReview = reviewWithPassedValidation({
+      approval: {
+        ...review.approval,
+        state: "draft"
+      }
+    });
+    const html = renderImpactReviewPrototype(draftReview);
+
+    expect(html).toContain("Draft review");
+    expect(html).toContain("Approval requires customer review state");
+    expect(html).toContain("Draft reviews must be moved into customer review");
+    expect(html).not.toContain("Folder validation failed");
+    expect(html).not.toContain("Folder validation must pass");
+  });
+
+  it("renders revoked-change disabled copy without validation blocker text", () => {
+    const revokedReview = reviewWithPassedValidation({
+      approval: {
+        ...review.approval,
+        state: "revoked_after_change"
+      }
+    });
+    const html = renderImpactReviewPrototype(revokedReview);
+
+    expect(html).toContain("Approval revoked after change");
+    expect(html).toContain("Approval requires renewed customer review");
+    expect(html).toContain("needs renewed customer review before handoff");
+    expect(html).not.toContain("Folder validation failed");
+    expect(html).not.toContain("Folder validation must pass");
+  });
+
+  it("renders handoff-specific disabled copy when validation passes without blockers", () => {
+    const handoffBlockedReview = reviewWithPassedValidation({
+      handoff_targets: [
+        {
+          target: "n8n_chatbot",
+          state: "blocked_pending_approval",
+          requires_update: true
+        },
+        {
+          target: "elevenlabs_voice",
+          state: "ready_for_owner",
+          requires_update: true
+        }
+      ]
+    });
+    const html = renderImpactReviewPrototype(handoffBlockedReview);
+
+    expect(html).toContain("Handoff review required");
+    expect(html).toContain("Approval requires handoff readiness");
+    expect(html).toContain("Read-only handoff targets must be ready");
+    expect(html).not.toContain("Folder validation failed");
+    expect(html).not.toContain("Folder validation must pass");
+  });
+
+  it("renders mapping-review disabled copy for warnings without blocker codes", () => {
+    const warningReview = reviewWithPassedValidation({
+      mapping: {
+        ...review.mapping,
+        state: "mapped",
+        warnings: ["missing_edge_case"]
+      }
+    });
+    const html = renderImpactReviewPrototype(warningReview);
+
+    expect(html).toContain("Mapping review required");
+    expect(html).toContain("Approval requires mapping review");
+    expect(html).toContain("Mapping warnings must be reviewed");
+    expect(html).not.toContain("Approval requires scenario coverage");
+    expect(html).not.toContain("Folder validation failed");
+    expect(html).not.toContain("Folder validation must pass");
   });
 
   it("renders blocker labels from blocker codes instead of reusing scenario copy", () => {

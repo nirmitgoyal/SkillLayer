@@ -281,6 +281,54 @@ describe("impact review cross-reference helpers", () => {
     expect(isImpactApprovalActionEnabled(review)).toBe(false);
   });
 
+  it("keeps approval disabled when no-update handoff target is still blocked", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      handoff_targets: [
+        {
+          ...readyReview().handoff_targets[0],
+          state: "blocked_pending_approval",
+          requires_update: false
+        },
+        readyReview().handoff_targets[1]
+      ]
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
+  it("keeps approval disabled when no-update handoff target is not verified", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      handoff_targets: [
+        {
+          ...readyReview().handoff_targets[0],
+          state: "not_verified",
+          requires_update: false
+        },
+        readyReview().handoff_targets[1]
+      ]
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
+  it("allows approval when no-update handoff target is implemented outside SkillLayer", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      handoff_targets: [
+        {
+          ...readyReview().handoff_targets[0],
+          state: "implemented_outside_skilllayer",
+          requires_update: false
+        },
+        readyReview().handoff_targets[1]
+      ]
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+  });
+
   it("keeps missing-edge-case scenario rows disabled even if validation looks passed", () => {
     const review = parseImpactReview({
       ...readyReview(),

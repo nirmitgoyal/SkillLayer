@@ -23,6 +23,15 @@ const forbiddenProductBoundaryText = [
   "due date",
   "verified live"
 ];
+const completeBudgetScenarioRows = [
+  ...review.affected_scenarios,
+  {
+    scenario_id: "scenario.missing_room.voice.1",
+    title: "Missing room voice",
+    state: "affected_review_required" as const,
+    reason: "References budget.monthly_gbp after the upstream budget-rule update"
+  }
+];
 
 function reviewWithPassedValidation(overrides: Partial<Parameters<typeof parseImpactReview>[0]> = {}) {
   return parseImpactReview({
@@ -33,7 +42,7 @@ function reviewWithPassedValidation(overrides: Partial<Parameters<typeof parseIm
       warnings: []
     },
     affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "mapped" })),
-    affected_scenarios: review.affected_scenarios.map((scenario) => ({ ...scenario, state: "accepted" })),
+    affected_scenarios: completeBudgetScenarioRows.map((scenario) => ({ ...scenario, state: "accepted" as const })),
     validation: {
       status: "passed",
       blocking_codes: [],
@@ -207,6 +216,28 @@ describe("impact review prototype", () => {
     expect(html).not.toContain("Approve for handoff");
   });
 
+  it("redacts operational promise text while blocking approval", () => {
+    const operationalPromiseReview = reviewWithPassedValidation({
+      source_summary: {
+        ...review.source_summary,
+        sanitized_reason: "Sync to n8n after upstream update"
+      }
+    });
+    const issues = issuesFor(operationalPromiseReview);
+    const html = renderImpactReviewPrototype(operationalPromiseReview, issues);
+
+    expect(issues).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "source_summary.sanitized_reason",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      }
+    ]);
+    expect(html).toContain("[redacted unsafe fixture text]");
+    expect(html.toLowerCase()).not.toContain("sync to n8n");
+    expect(html).not.toContain("Approve for handoff");
+  });
+
   it("renders curated handoff-state labels for ready no-update handoff targets", () => {
     const readyReview = reviewWithPassedValidation({
       handoff_targets: [
@@ -364,6 +395,7 @@ describe("impact review prototype", () => {
         warnings: []
       },
       affected_rules: review.affected_rules.map((rule) => ({ ...rule, state: "ambiguous" })),
+      affected_scenarios: completeBudgetScenarioRows,
       validation: {
         ...review.validation,
         blocking_codes: ["MappingAmbiguous"]

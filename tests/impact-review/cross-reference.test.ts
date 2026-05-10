@@ -93,10 +93,24 @@ function readyReview(): ImpactReview {
         state: "mapped"
       }
     ],
-    affected_scenarios: baseReview.affected_scenarios.map((scenario) => ({
-      ...scenario,
-      state: "accepted"
-    })),
+    affected_scenarios: [
+      ...baseReview.affected_scenarios.map((scenario) => ({
+        ...scenario,
+        state: "accepted" as const
+      })),
+      {
+        scenario_id: "scenario.missing_room.chat.1",
+        title: "Missing room chat",
+        state: "accepted" as const,
+        reason: "References budget.monthly_gbp after the upstream budget-rule update"
+      },
+      {
+        scenario_id: "scenario.missing_room.voice.1",
+        title: "Missing room voice",
+        state: "accepted" as const,
+        reason: "References budget.monthly_gbp after the upstream budget-rule update"
+      }
+    ],
     validation: {
       status: "passed",
       blocking_codes: [],
@@ -339,6 +353,25 @@ describe("impact review cross-reference helpers", () => {
 
     expect(issues).toEqual([]);
     expect(isImpactApprovalActionEnabled(review, issues)).toBe(true);
+  });
+
+  it("blocks passed reviews that omit scenarios for an affected budget rule", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      affected_scenarios: readyReview().affected_scenarios.filter((scenario) => scenario.scenario_id !== "scenario.missing_room.voice.1")
+    });
+    const issues = findImpactReviewReferenceIssues(review, contract, scenarios);
+
+    expect(issues).toEqual([
+      {
+        code: "ValidationSummaryMismatch",
+        path: "affected_scenarios",
+        message:
+          "Impact review must include every scenario that references an affected budget rule, or keep MissingScenarioCoverage blocking approval."
+      }
+    ]);
+    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
   });
 
   it("keeps approval disabled when mapped review still has mapping warnings", () => {
@@ -614,6 +647,27 @@ describe("impact review cross-reference helpers", () => {
         message: "Impact fixture contains raw customer-data-shaped text."
       }
     ]);
+  });
+
+  it("rejects operational promise text before it can reach approval or rendering", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      source_summary: {
+        ...readyReview().source_summary,
+        sanitized_reason: "Sync to n8n after upstream update"
+      }
+    });
+    const issues = assertImpactReviewSafeForFixture(review);
+
+    expect(issues).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "source_summary.sanitized_reason",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      }
+    ]);
+    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
   });
 
   it("rejects unsafe affected rule labels without echoing the unsafe text", () => {

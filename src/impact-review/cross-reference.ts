@@ -124,6 +124,15 @@ export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactRe
     { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason }
   ];
 
+  review.affected_rules.forEach((affectedRule, index) => {
+    fields.push({ path: `affected_rules[${index}].label`, value: affectedRule.label });
+  });
+
+  review.affected_scenarios.forEach((affectedScenario, index) => {
+    fields.push({ path: `affected_scenarios[${index}].title`, value: affectedScenario.title });
+    fields.push({ path: `affected_scenarios[${index}].reason`, value: affectedScenario.reason });
+  });
+
   return fields
     .filter(({ value }) => isUnsafeFixtureText(value))
     .map(({ path }) =>

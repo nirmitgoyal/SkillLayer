@@ -463,4 +463,66 @@ describe("impact review cross-reference helpers", () => {
       }
     ]);
   });
+
+  it("rejects unsafe affected rule labels without echoing the unsafe text", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      affected_rules: [
+        {
+          ...baseReview.affected_rules[0],
+          label: "Budget rule copied from raw transcript lead_abcdef123456."
+        }
+      ]
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "affected_rules[0].label",
+        message: "Impact fixture source summary contains raw customer-data-shaped text."
+      }
+    ]);
+  });
+
+  it("rejects unsafe affected scenario titles without echoing the unsafe text", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      affected_scenarios: [
+        {
+          ...baseReview.affected_scenarios[0],
+          title: "Call recording for lead_abcdef123456"
+        },
+        baseReview.affected_scenarios[1]
+      ]
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "affected_scenarios[0].title",
+        message: "Impact fixture source summary contains raw customer-data-shaped text."
+      }
+    ]);
+  });
+
+  it("rejects unsafe affected scenario reasons without echoing the unsafe text", () => {
+    const review = parseImpactReview({
+      ...baseReview,
+      affected_scenarios: [
+        baseReview.affected_scenarios[0],
+        {
+          ...baseReview.affected_scenarios[1],
+          reason: "References raw before value from contactabcdef123456."
+        }
+      ]
+    });
+
+    expect(assertImpactReviewSafeForFixture(review)).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "affected_scenarios[1].reason",
+        message: "Impact fixture source summary contains raw customer-data-shaped text."
+      }
+    ]);
+  });
 });

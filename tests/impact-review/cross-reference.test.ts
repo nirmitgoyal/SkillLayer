@@ -575,6 +575,27 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
+  it("blocks final-gate approval when required reviewer contains a CRM-shaped identifier", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      approval: {
+        ...readyReview().approval,
+        required_reviewer: "crm.lead.abcdef123456"
+      }
+    });
+    const issues = assertImpactReviewSafeForFixture(review);
+
+    expect(issues).toEqual([
+      {
+        code: "UnsafeImpactFixture",
+        path: "approval.required_reviewer",
+        message: "Impact fixture contains raw customer-data-shaped text."
+      }
+    ]);
+    expect(isImpactApprovalActionEnabled(review)).toBe(true);
+    expect(isImpactApprovalActionEnabled(review, issues)).toBe(false);
+  });
+
   it("rejects raw CRM and lead-like source summary text for committed fixtures", () => {
     expect(assertImpactReviewSafeForFixture(baseReview)).toEqual([]);
 

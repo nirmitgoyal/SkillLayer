@@ -121,7 +121,8 @@ export function assertImpactReviewSafeForFixture(review: ImpactReview): ImpactRe
   const sourceSummary = review.source_summary;
   const fields: Array<{ path: string; value: string }> = [
     { path: "source_summary.source_summary_id", value: sourceSummary.source_summary_id },
-    { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason }
+    { path: "source_summary.sanitized_reason", value: sourceSummary.sanitized_reason },
+    { path: "approval.required_reviewer", value: review.approval.required_reviewer }
   ];
 
   review.affected_rules.forEach((affectedRule, index) => {

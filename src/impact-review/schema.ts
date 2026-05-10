@@ -160,6 +160,12 @@ const handoffTargetSchema = z
   })
   .strict();
 
+function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  return left.length === right.length && leftSet.size === left.length && rightSet.size === right.length && right.every((value) => leftSet.has(value));
+}
+
 export const impactReviewSchema = z
   .object({
     schema_version: z.literal(impactReviewSchemaVersion),
@@ -172,13 +178,19 @@ export const impactReviewSchema = z
     approval: approvalSchema,
     handoff_targets: z
       .array(handoffTargetSchema)
-      .min(1)
-      .max(2)
+      .length(handoffTargets.length)
       .superRefine((targets, ctx) => {
         for (const duplicate of findDuplicateValues(targets.map((target) => target.target))) {
           ctx.addIssue({
             code: "custom",
             message: `Duplicate handoff target: ${duplicate}`
+          });
+        }
+
+        if (!sameStringSet(targets.map((target) => target.target), handoffTargets)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Impact review handoff targets must include n8n_chatbot and elevenlabs_voice."
           });
         }
       })

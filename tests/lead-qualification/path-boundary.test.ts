@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,7 @@ type InspectionResult = Awaited<ReturnType<typeof inspectLeadQualificationFolder
 const cleanupPaths: string[] = [];
 const hasMkfifo = process.platform !== "win32" && spawnSync("sh", ["-c", "command -v mkfifo >/dev/null 2>&1"]).status === 0;
 const hasPosixSpecialPaths = process.platform !== "win32";
+const hasPermissionDeniedReads = process.platform !== "win32" && (typeof process.getuid !== "function" || process.getuid() !== 0);
 
 async function createTempRoot(prefix = "sl-path-"): Promise<string> {
   const root = await mkdtemp(join(await realpath(tmpdir()), prefix));
@@ -260,6 +261,29 @@ describe("folder path boundary", () => {
       throw new Error("Expected safe read to reject the swapped symlink.");
     }
     expect(result.error.error_code).toBe("FileSymlinkRejected");
+  });
+
+  it.skipIf(!hasPermissionDeniedReads)("reports unreadable required files as internal read errors before safe read", async () => {
+    const root = await createTempRoot();
+    const folder = await createValidFolder(root);
+    const inspected = await inspectLeadQualificationFolder(folder);
+    if (!inspected.ok) {
+      throw new Error(`Expected valid folder to inspect, got ${inspected.errors[0]?.error_code}.`);
+    }
+    const requiredPath = inspected.files["README.md"];
+    await chmod(requiredPath, 0o000);
+
+    try {
+      const result = await readRequiredFileSafely("README.md", requiredPath);
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        throw new Error("Expected safe read to reject the unreadable file.");
+      }
+      expect(result.error.error_code).toBe("InternalValidationError");
+    } finally {
+      await chmod(requiredPath, 0o600).catch(() => undefined);
+    }
   });
 
   it("rejects required file hardlinks during folder inspection", async () => {

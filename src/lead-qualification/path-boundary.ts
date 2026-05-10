@@ -150,14 +150,21 @@ function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
   return typeof error === "object" && error !== null && "code" in error;
 }
 
+function isMissingPathError(error: unknown): boolean {
+  return isErrnoException(error) && ["ENOENT", "ENOTDIR"].includes(error.code ?? "");
+}
+
 function requiredFileOpenError(file: RequiredFolderFile, error: unknown): ValidationError {
+  if (isMissingPathError(error)) {
+    return missingRequiredFileError(file);
+  }
   if (isErrnoException(error) && error.code === "ELOOP") {
     return fileSymlinkRejectedError(file);
   }
   if (isErrnoException(error) && ["ENXIO", "ENODEV", "EOPNOTSUPP", "ENOTSUP"].includes(error.code ?? "")) {
     return nonRegularFileError(file);
   }
-  return missingRequiredFileError(file);
+  return internalReadError(file);
 }
 
 async function inspectRequiredPathBeforeOpen(file: RequiredFolderFile, path: string): Promise<{ ok: true } | { ok: false; error: ValidationError }> {
@@ -177,7 +184,10 @@ async function inspectRequiredPathBeforeOpen(file: RequiredFolderFile, path: str
     if (isErrnoException(error) && error.code === "ELOOP") {
       return { ok: false, error: fileSymlinkRejectedError(file) };
     }
-    return { ok: false, error: missingRequiredFileError(file) };
+    if (isMissingPathError(error)) {
+      return { ok: false, error: missingRequiredFileError(file) };
+    }
+    return { ok: false, error: internalReadError(file) };
   }
 }
 
@@ -221,7 +231,7 @@ async function openRegularRequiredFile(file: RequiredFolderFile, path: string): 
     }
   } catch {
     await closeFileHandleQuietly(handle);
-    return { ok: false, error: missingRequiredFileError(file) };
+    return { ok: false, error: internalReadError(file) };
   }
 
   return { ok: true, handle };

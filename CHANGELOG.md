@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.2.0] - 2026-05-10
+
+### Added
+
+- Added explicit hardlink rejection so required lead-qualification files cannot alias customer data through another filesystem path.
+- Added regression coverage for FIFO, Unix socket, device, hardlink, and swapped required-file paths using synthetic temporary filesystem shapes.
+
+### Changed
+
+- Required file reads now use read-only, no-follow, nonblocking open flags and classify special filesystem nodes before opening.
+- Validator path-safety docs now name hardlinked files and FIFO, socket, and device paths as rejected folder shapes.
+
 ## [0.1.1.0] - 2026-05-09
 
 ### Added

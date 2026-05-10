@@ -2,18 +2,6 @@
 
 ## Lead Qualification
 
-### Advanced Path Safety Coverage
-
-**What:** Add hardlink-specific policy, FIFO/socket/device nonblocking rejection coverage, and deeper path-boundary tests for hostile local filesystem shapes.
-
-**Why:** The validator already rejects symlinks, non-regular files after open, and symlink swaps, but special filesystem nodes can still create awkward local behavior if tests do not pin the intended failure mode.
-
-**Context:** Keep the v0.1 read-only folder validator safe for local customer artifacts. Prefer explicit nonblocking checks and focused tests over relying on platform-specific open behavior.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** None
-
 ### Broaden PII And Input-Bound Fixtures
 
 **What:** Add planned unsafe-data and input-bound fixtures for passport, visa, application IDs, WhatsApp handles, invalid UTF-8, line length, JSON depth, and broader false-positive cases.
@@ -87,6 +75,20 @@
 **Depends on:** Staging-only budget-change compiler and buyer feedback on affected-scenario review output.
 
 ## Completed
+
+### Advanced Path Safety Coverage
+
+**What:** Add hardlink-specific policy, FIFO/socket/device nonblocking rejection coverage, and deeper path-boundary tests for hostile local filesystem shapes.
+
+**Why:** The validator already rejects symlinks, non-regular files after open, and symlink swaps, but special filesystem nodes can still create awkward local behavior if tests do not pin the intended failure mode.
+
+**Context:** Keep the v0.1 read-only folder validator safe for local customer artifacts. Prefer explicit nonblocking checks and focused tests over relying on platform-specific open behavior.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+
+**Completed:** v0.1.2.0 (2026-05-10)
 
 ### Bootstrap Uppercase SkillLayer Before Validator Work
 

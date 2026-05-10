@@ -185,9 +185,54 @@ describe("impact review cross-reference helpers", () => {
     ]);
   });
 
+  it("reports failed validation summaries that omit blockers", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      validation: {
+        status: "failed",
+        blocking_codes: [],
+        content_hash_status: "fresh"
+      }
+    });
+
+    expect(findImpactReviewReferenceIssues(review, contract, scenarios)).toEqual([
+      {
+        code: "ValidationSummaryMismatch",
+        path: "validation.blocking_codes",
+        message: "Failed impact validation must include at least one blocking code."
+      }
+    ]);
+  });
+
   it("keeps blocked approval disabled and ready approval enabled", () => {
     expect(isImpactApprovalActionEnabled(baseReview)).toBe(false);
     expect(isImpactApprovalActionEnabled(readyReview())).toBe(true);
+  });
+
+  it("keeps approval disabled when mapped review still has mapping warnings", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      mapping: {
+        ...readyReview().mapping,
+        warnings: ["missing_edge_case"]
+      }
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
+  });
+
+  it("keeps approval disabled when any affected rule is not mapped", () => {
+    const review = parseImpactReview({
+      ...readyReview(),
+      affected_rules: [
+        {
+          ...readyReview().affected_rules[0],
+          state: "ambiguous"
+        }
+      ]
+    });
+
+    expect(isImpactApprovalActionEnabled(review)).toBe(false);
   });
 
   it("keeps missing-edge-case scenario rows disabled even if validation looks passed", () => {

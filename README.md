@@ -66,6 +66,34 @@ Verify the contract and UI support docs:
 npm test -- tests/impact-review tests/docs/impact-review-docs.test.ts
 ```
 
+## Impact Review App
+
+Milestone 1 is a local synthetic app slice. It does not use real customer folders, hosted auth, hosted database, downstream tool writes, Manager approval, or approved artifact export.
+
+Run the API:
+
+```bash
+npm run dev:api
+```
+
+Run the web app:
+
+```bash
+npm run dev:web
+```
+
+Open:
+
+```text
+http://127.0.0.1:5173
+```
+
+Local personas:
+
+- Dev: can edit supported files, save a draft, and submit only when blockers clear.
+- Manager: can inspect submitted context, without approve or reject actions in Milestone 1.
+- Admin: can inspect seeded users and roles.
+
 ## Documentation
 
 - `AGENTS.md`: Codex project instructions, skill routing, and scope boundaries.
@@ -75,3 +103,4 @@ npm test -- tests/impact-review tests/docs/impact-review-docs.test.ts
 - `docs/validator.md`: CLI output, exit codes, report schema, and error codes.
 - `docs/lead-qualification-folder.md`: required five-file folder contract.
 - `docs/schema-migrations.md`: schema-version support and migration policy.
+- `docs/impact-review-app.md`: local Impact Review app architecture, routes, roles, and graduation gates.

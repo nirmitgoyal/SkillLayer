@@ -53,6 +53,7 @@ const developerDetailStates = new Set<ReviewState>([
   "dev_draft",
   "changes_requested",
   "stale_after_update",
+  "submitted",
   "approved"
 ]);
 

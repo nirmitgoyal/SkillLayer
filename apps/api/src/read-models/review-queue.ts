@@ -14,6 +14,7 @@ const developerQueueStates = new Set<ReviewState>([
   "dev_draft",
   "changes_requested",
   "stale_after_update",
+  "submitted",
   "approved"
 ]);
 const managerQueueStates = new Set<ReviewState>(["submitted", "changes_requested", "approved"]);

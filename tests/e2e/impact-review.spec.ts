@@ -13,7 +13,7 @@ async function resetSyntheticReviewPackage(request: APIRequestContext) {
 
 async function openDevReview(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Dev" }).click();
+  await page.getByRole("button", { name: "Dev", exact: true }).click();
   await page.getByRole("button", { name: reviewPackageName }).click();
 }
 
@@ -56,13 +56,13 @@ test("Manager can approve a submitted review and export the locked artifact", as
   await createReadySubmittedReview(page.request);
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Manager" }).click();
+  await page.getByRole("button", { name: "Manager", exact: true }).click();
   await page.getByRole("button", { name: reviewPackageName }).click();
 
-  await expect(page.locator(".state-strip")).toContainText("submitted");
+  await expect(page.locator(".state-strip")).toContainText(/Submitted/);
   await page.getByRole("button", { name: "Approve" }).click();
 
-  await expect(page.locator(".state-strip")).toContainText("approved");
+  await expect(page.locator(".state-strip")).toContainText(/Approved/);
   await expect(page.getByRole("button", { name: "Export approved artifact" })).toBeVisible();
 
   await page.getByRole("button", { name: "Export approved artifact" }).click();
@@ -76,19 +76,22 @@ test("Manager requests changes and Dev can revise the returned review", async ({
   await createReadySubmittedReview(page.request);
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Manager" }).click();
+  await page.getByRole("button", { name: "Manager", exact: true }).click();
   await page.getByRole("button", { name: reviewPackageName }).click();
   await page.getByLabel("Request changes comment").fill("Please add the budget edge case before approval.");
   await page.getByRole("button", { name: "Request changes" }).click();
-  await expect(page.locator(".state-strip")).toContainText("changes_requested");
+  await expect(page.locator(".state-strip")).toContainText(/Changes Requested/);
 
-  await page.getByRole("button", { name: "Dev" }).click();
+  await page.getByRole("button", { name: "Dev", exact: true }).click();
   await page.getByRole("button", { name: reviewPackageName }).click();
-  await expect(page.locator(".state-strip")).toContainText("changes_requested");
+  await expect(page.locator(".state-strip")).toContainText(/Changes Requested/);
   await page.getByRole("button", { name: "README.md" }).click();
   await page.getByLabel("File content").fill("# Lead Qualification\n\nRevision after Manager request.\n");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.locator(".state-strip")).toContainText("Version 3");
+  await expect(page.getByRole("button", { name: "Submit" })).toBeEnabled();
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.locator(".state-strip")).toContainText(/Submitted/);
 });
 
 test("UI does not render forbidden raw or downstream-tool copy", async ({ page }) => {

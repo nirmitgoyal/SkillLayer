@@ -144,6 +144,19 @@ describe("manager decision commands", () => {
     expect(draft).toMatchObject({ ok: true, value: { state: "dev_draft", versionNumber: 3 } });
     const after = await store.getReviewWithCurrentVersion(devAuth.orgId, reviewId);
     expect(after?.review.currentVersionId).not.toBe(submitted.submittedVersionId);
+
+    if (!draft.ok) {
+      throw new Error(draft.message);
+    }
+
+    const resubmitted = await submitForManagerReview(store, devAuth, { reviewId });
+    expect(resubmitted).toMatchObject({
+      ok: true,
+      value: {
+        state: "submitted",
+        submittedVersionId: draft.value.versionId
+      }
+    });
   });
 
   it("request changes rejects unsafe comments without storing or echoing them", async () => {

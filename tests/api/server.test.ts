@@ -199,13 +199,18 @@ describe("impact review API server", () => {
     expect(response.body.toLowerCase()).not.toContain("elevenlabs");
   });
 
-  it("lets managers read submitted review details", async () => {
+  it("lets managers and developers read submitted review details with role-scoped actions", async () => {
     await makeSubmittedReview();
 
     const detailResponse = await app.inject({
       method: "GET",
       url: `/api/reviews/${reviewId}`,
       headers: { authorization: "Bearer local-manager" }
+    });
+    const devDetailResponse = await app.inject({
+      method: "GET",
+      url: `/api/reviews/${reviewId}`,
+      headers: { authorization: "Bearer local-dev" }
     });
 
     expect(detailResponse.statusCode).toBe(200);
@@ -214,6 +219,14 @@ describe("impact review API server", () => {
         reviewId,
         state: "submitted",
         allowedActions: ["comment", "approve", "request_changes"]
+      }
+    });
+    expect(devDetailResponse.statusCode).toBe(200);
+    expect(devDetailResponse.json()).toMatchObject({
+      review: {
+        reviewId,
+        state: "submitted",
+        allowedActions: []
       }
     });
   });

@@ -12,7 +12,7 @@ import {
   type ReviewState,
   type SkillApprovalArtifact
 } from "../../../../packages/contracts/src/index.js";
-import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
+import { sha256ApprovalSelfHash, sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 import { scanTextForUnsafeCustomerData } from "../../../../src/lead-qualification/pii.js";
 import type { LocalJsonStore } from "../store/local-json-store.js";
 import type { ReviewPackageRecord, ReviewVersionRecord } from "../store/types.js";
@@ -104,6 +104,40 @@ function canCommentOnReview(auth: AuthContext, review: ReviewPackageRecord): boo
 
 function hashFolderSnapshot(snapshot: FileSnapshot): string {
   return sha256NormalizedText(requiredFolderFiles.map((file) => `${file}\n${snapshot[file]}`).join("\n"));
+}
+
+function updateApprovalLockRow(markdown: string, file: RequiredFolderFile, hash: string): string {
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const cells = line.split("|");
+      if (cells.length < 4 || cells[1]?.trim() !== file) {
+        return line;
+      }
+
+      cells[2] = ` ${hash} `;
+      return cells.join("|");
+    })
+    .join("\n");
+}
+
+function refreshApprovalContentLock(snapshot: FileSnapshot): FileSnapshot {
+  let approvalMarkdown = snapshot["approval.md"];
+
+  for (const file of requiredFolderFiles) {
+    if (file === "approval.md") {
+      continue;
+    }
+    approvalMarkdown = updateApprovalLockRow(approvalMarkdown, file, sha256NormalizedText(snapshot[file]));
+  }
+
+  approvalMarkdown = updateApprovalLockRow(approvalMarkdown, "approval.md", `sha256:${"0".repeat(64)}`);
+  approvalMarkdown = updateApprovalLockRow(approvalMarkdown, "approval.md", sha256ApprovalSelfHash(approvalMarkdown));
+
+  return {
+    ...snapshot,
+    "approval.md": approvalMarkdown
+  };
 }
 
 async function insertAuditEvent(
@@ -290,10 +324,10 @@ export async function saveDraft(
     allowedStates: [...editableReviewStates],
     buildVersion: async ({ review, currentVersion, nextVersionNumber }) => {
       const createdAt = nowIso();
-      const folderSnapshot: FileSnapshot = {
+      const folderSnapshot = refreshApprovalContentLock({
         ...currentVersion.folderSnapshot,
         [input.file]: input.content
-      };
+      });
       const validationSnapshot = await validateStoredFileSnapshot(folderSnapshot);
 
       return {

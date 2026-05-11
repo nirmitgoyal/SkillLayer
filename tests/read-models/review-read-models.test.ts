@@ -132,10 +132,10 @@ describe("impact review read models", () => {
       expect.arrayContaining([
         expect.objectContaining({ reviewId, state: "updated" }),
         expect.objectContaining({ reviewId: "review.dev_draft", state: "dev_draft" }),
+        expect.objectContaining({ reviewId: "review.submitted", state: "submitted" }),
         expect.objectContaining({ reviewId: "review.stale_after_update", state: "stale_after_update" })
       ])
     );
-    expect((await buildReviewQueue(store, devAuth)).map((item) => item.state)).not.toContain("submitted");
 
     expect(await buildReviewQueue(store, managerAuth)).toEqual([
       expect.objectContaining({ reviewId: "review.submitted", state: "submitted" })
@@ -198,6 +198,7 @@ describe("impact review read models", () => {
   it("manager submitted detail exposes approve and request-changes actions with version hash", async () => {
     const { versionId, contentHash } = await makeSubmittedReadyReview();
     const detail = await buildReviewDetail(store, managerAuth, reviewId);
+    const devDetail = await buildReviewDetail(store, devAuth, reviewId);
 
     expect(detail).toMatchObject({
       state: "submitted",
@@ -207,6 +208,12 @@ describe("impact review read models", () => {
       approvalArtifact: { available: false }
     });
     expect(detail?.allowedActions).toEqual(["comment", "approve", "request_changes"]);
+    expect(devDetail).toMatchObject({
+      state: "submitted",
+      submittedVersionId: versionId,
+      contentHash
+    });
+    expect(devDetail?.allowedActions).toEqual([]);
   });
 
   it("approved detail is read-only and exposes export availability", async () => {

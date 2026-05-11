@@ -354,6 +354,15 @@ describe("local JSON review store", () => {
       },
       exportedAt: "2026-05-11T05:03:00.000Z"
     } satisfies ApprovalArtifactRecord;
+    await store.updateReviewPackage({
+      ...review,
+      state: "approved",
+      approvedVersionId: artifact.approvedVersionId,
+      approvedBy: "user.manager",
+      approvedAt: "2026-05-11T05:02:00.000Z",
+      approvalAuditEventId: artifact.payload.approval_audit_event_id,
+      updatedAt: "2026-05-11T05:02:00.000Z"
+    });
 
     const first = await store.upsertApprovalArtifact(artifact);
     const second = await store.upsertApprovalArtifact(artifact);

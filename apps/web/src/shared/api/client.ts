@@ -20,13 +20,15 @@ export type AdminUser = {
 };
 
 async function request<T>(token: SessionToken, path: string, init: RequestInit = {}): Promise<T> {
+  const headers = {
+    ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+    authorization: `Bearer ${token}`,
+    ...(init.headers ?? {})
+  };
+
   const response = await fetch(`${apiBase}${path}`, {
     ...init,
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      ...(init.headers ?? {})
-    }
+    headers
   });
 
   if (!response.ok) {

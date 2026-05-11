@@ -11,6 +11,10 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "@skilllayer/contracts": ["packages/contracts/src/index.ts"]
+    },
     "noEmit": true,
     "incremental": true,
     "tsBuildInfoFile": ".cache/tsconfig.tsbuildinfo",
@@ -21,6 +25,7 @@
     "scripts/**/*.ts",
     "src/**/*.ts",
     "tests/**/*.ts",
+    "playwright.config.ts",
     "vitest.config.ts"
   ],
   "references": [

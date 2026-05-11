@@ -1,8 +1,6 @@
 <!-- /autoplan restore point: /Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/main-autoplan-restore-20260511-222244.md -->
 # Milestone 2 Manager Approval Artifact Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Add the local Manager approve/request-changes loop and deterministic locked `skill_approval_artifact.v0` evidence packet for the submitted `Lead_Qualification_Skill` review.
 
 **Architecture:** Extend the existing Milestone 1 local app without introducing hosted auth, hosted storage, database migrations, deployment, real customer folders, or downstream writes. The Fastify API remains the source of truth for role checks, state transitions, audit events, exported artifact generation, and read models; React renders only API DTOs and safe copy.
@@ -85,6 +83,48 @@ Artifact upsert must detect conflicting payloads for the same artifact ID. If an
 
 Test-only routes must not be enabled by `NODE_ENV` alone. Register them through an explicit test-server option defaulting to false, and assert the route is absent in normal server tests.
 
+## Accepted /autoplan DX Revision
+
+Milestone 2 must be runnable and understandable by a new local contributor without reverse-engineering the plan. Add a human-first smoke demo lane before implementation tasks, and move agent execution notes below that context.
+
+DX requirements:
+
+- Root README and `docs/impact-review-app.md` must describe Milestone 2, not stale Milestone 1 Manager limitations.
+- Add a 5-8 minute local smoke path: install, start API, start web, open `http://127.0.0.1:5173`, use Dev/Manager/Admin personas, approve/request/export once, and verify the expected Approval Evidence state.
+- Add an API quickstart with copy-paste `curl` recipes for `GET /api/reviews/:id`, approve, request changes, and export. Recipes must pull expected version/hash values from `actionCapabilities`, not hard-code stale versions.
+- Standardize route errors to include `code`, `message`, `why`, `fix`, and `docsUrl`, with no unsafe input echo. Keep UI messages short, but keep API errors developer-actionable.
+- Add a public naming map so implementers know which route, command action, client function, DTO field, and artifact field are stable. `allowedActions` is compatibility-only; new callers use `actionCapabilities`.
+- Replace partial inline artifact objects with typed fixture builders so copy-paste examples compile.
+- Add an override matrix for ports, API base URL, local store root, test-only routes, seed package, clock/ID generation, and safety scanner configuration. Non-negotiables remain no real customer folders, no raw CRM, and no downstream writes.
+- Wrap the forbidden-copy scan in a script that exits `0` on no matches and nonzero on matches. Do not rely on `rg`'s no-match exit code as a "passing failure".
+
+## Human Smoke Demo
+
+After implementation, a new contributor should be able to run:
+
+```bash
+npm ci
+npm run dev:api
+npm run dev:web
+```
+
+Open:
+
+```text
+http://127.0.0.1:5173
+```
+
+Expected local path:
+
+1. Dev persona opens the seeded synthetic review, edits an allowed folder file if needed, and submits a ready review.
+2. Manager persona sees Approval Evidence before action controls.
+3. Manager approves the submitted version or requests changes with a safe comment.
+4. Dev can revise after `changes_requested` and resubmit.
+5. Manager or Admin exports `skill_approval_artifact.v0`.
+6. Export shows local-demo scope, submitted version, affected rules/scenarios, validation hash, approval rationale, and artifact hash.
+
+Agent execution note: agentic implementers should use `superpowers:subagent-driven-development` or `superpowers:executing-plans` and track task checkboxes. Human developers should start with the smoke demo above.
+
 ## Scope Boundary
 
 Milestone 2 includes:
@@ -116,6 +156,7 @@ Create:
 
 - `packages/contracts/src/approval-artifact.ts`: `skill_approval_artifact.v0` contract, schema, and safe artifact types.
 - `apps/api/src/workflow/approval-artifact.ts`: deterministic artifact builder and artifact hash helper.
+- `scripts/security/scan-forbidden-copy.ts`: source-copy scanner that exits `0` on no matches and fails with actionable file/line output on matches.
 - `tests/contracts/approval-artifact.test.ts`: contract and safe-copy tests.
 - `tests/workflow/manager-decisions.test.ts`: command-level approve/request-changes/export tests.
 - `tests/workflow/approval-artifact.test.ts`: deterministic artifact hash and payload tests.
@@ -132,6 +173,7 @@ Modify:
 - `apps/api/src/read-models/review-detail.ts`: expose manager actions, approval state, and artifact export state.
 - `apps/api/src/read-models/review-queue.ts`: expose submitted, changes-requested, and approved rows to the right roles.
 - `apps/api/src/routes/reviews.ts`: add approve, request-changes, and approval-artifact routes.
+- `README.md`: update the local app section to Milestone 2 run and smoke-demo instructions.
 - `tests/api/server.test.ts`: cover new API routes and unsafe-input behavior.
 - `tests/api/store/local-json-store.test.ts`: cover atomic transitions and idempotent artifact persistence.
 - `apps/web/src/shared/api/client.ts`: add Manager decision/export client calls and response types.
@@ -140,6 +182,8 @@ Modify:
 - `tests/e2e/impact-review.spec.ts`: replace the current “no approve controls” Manager test with approve/request-changes/export flows.
 - `docs/impact-review-app.md`: document Milestone 2 local-only routes and role capabilities.
 - `docs/impact-review-qa.md`: add Manager decision/export QA checks.
+- `docs/schema-migrations.md`: add compatibility policy for `skill_approval_artifact.v0`, `ReviewDetail.approvalEvidence`, and `actionCapabilities`.
+- `CHANGELOG.md` and `VERSION`: add the Milestone 2 local approval/export version entry.
 - `TODOS.md`: mark the hosted-graduation item as still deferred after local approval/export.
 
 ## Data Contract Decisions
@@ -176,6 +220,50 @@ export type ReviewAuditEvent = {
   summary: string;
 };
 ```
+
+Public naming map:
+
+| Layer | Stable Name | Notes |
+| --- | --- | --- |
+| Route | `POST /api/reviews/:reviewId/approve` | Manager-only approval command. |
+| Route | `POST /api/reviews/:reviewId/request-changes` | Manager-only return path with required safe comment. |
+| Route | `POST /api/reviews/:reviewId/approval-artifact` | Idempotent artifact creation/export for approved versions. |
+| Workflow action | `approve`, `request_changes`, `export_approval_artifact` | Audit and capability action names. |
+| Web client | `approveReview`, `requestChanges`, `exportApprovalArtifact` | CamelCase TypeScript functions wrapping route names. |
+| Read DTO | `approvalEvidence` | Stable server-owned evidence packet for UI. |
+| Read DTO | `actionCapabilities` | Stable caller contract for enabled actions, disabled reasons, and expected version/hash. |
+| Compatibility DTO | `allowedActions` | Compatibility summary only. Do not enable Manager actions from this field. |
+| Artifact schema | `skill_approval_artifact.v0` | Stable exported evidence-packet schema. |
+| Artifact fields | snake_case | Exported artifact is a portable JSON object, separate from camelCase API read models. |
+
+API error DTO:
+
+```ts
+export type ApiErrorBody = {
+  code: CommandFailureCode | "InvalidInput" | "Unauthenticated";
+  message: string;
+  why: string;
+  fix: string;
+  docsUrl: string;
+  details?: Record<string, unknown>;
+  correlationId?: string;
+};
+```
+
+Every approve/request/export route error must return `ApiErrorBody`. The API may include typed missing-evidence details, but must never echo unsafe request text, raw upstream values, or forbidden downstream copy.
+
+Override matrix:
+
+| Surface | Default | Override | Allowed In | Safety Constraint |
+| --- | --- | --- | --- | --- |
+| API port | `4173` | existing Fastify/Vite dev-server config | local/test | No hosted deployment config in Milestone 2. |
+| Web port | `5173` | Vite `--port` | local/test | README must show default URL. |
+| Web API base | `http://127.0.0.1:4173` | `VITE_API_BASE_URL` | local/test | Must not point at production customer data. |
+| Store root | `tmp/impact-review-app/store.json` | app construction/dev env option | local/test | Resettable synthetic store only. |
+| Test-only route | disabled | `enableTestOnlyRoutes: true` in test server construction | test only | Never enabled by `NODE_ENV` alone. |
+| Seed review package | committed synthetic fixture | explicit test helper | local/test | Real customer folders stay outside repo. |
+| Clock/ID generation | runtime defaults | injectable test clock/ID factory | test only | Keeps deterministic tests without weakening production code. |
+| Forbidden-copy scan | built-in pattern list | script-local allowlist only for split defensive literals | local/CI | No weakening by removing source directories. |
 
 ```ts
 export type ReviewDetail = {
@@ -803,29 +891,19 @@ it("upserts approval artifacts idempotently by artifact id", async () => {
   const store = createLocalJsonStore({ root });
   await resetLocalJsonStore(store);
   const review = (await store.listReviews("org.synthetic"))[0]!;
+  const payload = makeValidSkillApprovalArtifact({
+    review_id: review.reviewId,
+    submitted_version_id: "review-version.ready.2",
+    submitted_version_number: 2
+  });
   const artifact = {
-    id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
+    id: payload.artifact_id,
     orgId: review.orgId,
     reviewPackageId: review.id,
     reviewId: review.reviewId,
-    approvedVersionId: "review-version.ready.2",
-    artifactHash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    payload: {
-      schema_version: "skill_approval_artifact.v0",
-      artifact_id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
-      artifact_hash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      review_id: review.reviewId,
-      folder_label: "Lead_Qualification_Skill",
-      submitted_version_id: "review-version.ready.2",
-      submitted_version_number: 2,
-      content_hash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      approved_by: { user_id: "user.manager", role: "manager" },
-      approved_at: "2026-05-11T05:02:00.000Z",
-      approval_audit_event_id: "audit.approve.review.budget.2026-05-11.2",
-      export_audit_event_id: "audit.export_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
-      locked_files: [],
-      downstream_surfaces: []
-    },
+    approvedVersionId: payload.submitted_version_id,
+    artifactHash: payload.artifact_hash,
+    payload,
     exportedAt: "2026-05-11T05:03:00.000Z"
   };
 
@@ -1979,6 +2057,12 @@ it("enforces approval route auth, strict schemas, and no unsafe echo", async () 
   });
   expect(unsafeApprovalNote.statusCode).toBe(400);
   expect(unsafeApprovalNote.body.toLowerCase()).not.toContain("sync to n8n");
+  expect(unsafeApprovalNote.json()).toMatchObject({
+    code: "UnsafeInput",
+    why: expect.any(String),
+    fix: expect.any(String),
+    docsUrl: expect.stringContaining("docs/")
+  });
 });
 
 it("does not register test-only helpers unless explicitly requested by the test server", async () => {
@@ -2038,6 +2122,25 @@ const approvalArtifactBodySchema = z
   })
   .strict();
 ```
+
+Update `sendApiError`, `invalidInput`, and `sendCommandResult` so all error responses share `ApiErrorBody`:
+
+```ts
+function sendApiError(
+  reply: FastifyReply,
+  status: number,
+  error: ApiErrorBody
+): FastifyReply {
+  return reply.status(status).send(error);
+}
+```
+
+Examples:
+
+- Invalid schema input: `why` says the request body did not match the route schema; `fix` names the accepted fields.
+- Stale approval/export: `why` says the submitted or approved version changed; `fix` says to refetch detail and use `actionCapabilities`.
+- Missing approval evidence: `details.reasons` includes the typed missing evidence reasons.
+- Unsafe note/comment: `message`, `why`, and `fix` stay generic and do not echo the unsafe body.
 
 - [ ] **Step 3: Add routes**
 
@@ -2649,7 +2752,7 @@ type ApprovalActionsProps = {
   isDeciding: boolean;
   isExporting: boolean;
   requestChangesComment: string;
-  exportedArtifactSummary: string;
+  exportedArtifact: SkillApprovalArtifact | null;
   onRequestChangesCommentChange: (value: string) => void;
   onSubmitReview: () => Promise<void>;
   onApproveReview: () => Promise<void>;
@@ -2716,7 +2819,7 @@ Render Manager controls only when the server capability exists, and use `enabled
     >
       {isExporting ? "Exporting..." : "Export approved artifact"}
     </button>
-    {exportedArtifactSummary ? <ApprovalArtifactSummary artifact={exportedArtifactSummary} /> : null}
+    {exportedArtifact ? <ApprovalArtifactSummary artifact={exportedArtifact} /> : null}
   </div>
 ) : null}
 ```
@@ -2746,7 +2849,7 @@ Add state:
 const [decisionState, setDecisionState] = useState<"idle" | "saving" | "error">("idle");
 const [exportState, setExportState] = useState<"idle" | "exporting" | "error">("idle");
 const [requestChangesComment, setRequestChangesComment] = useState("");
-const [exportedArtifactSummary, setExportedArtifactSummary] = useState("");
+const [exportedArtifact, setExportedArtifact] = useState<SkillApprovalArtifact | null>(null);
 ```
 
 Add handlers:
@@ -2817,7 +2920,7 @@ async function handleExportArtifact() {
     const artifact = await exportApprovalArtifact(token, detail.reviewId, {
       approvedVersionId: exportCapability.expectedSubmittedVersionId
     });
-    setExportedArtifactSummary(artifact);
+    setExportedArtifact(artifact);
     setExportState("idle");
     setMessage("Approved artifact exported.");
     await onRefresh(detail.reviewId);
@@ -2892,8 +2995,13 @@ git commit -m "feat: add manager approval UI"
 
 - Modify: `docs/impact-review-app.md`
 - Modify: `docs/impact-review-qa.md`
+- Modify: `README.md`
+- Modify: `docs/schema-migrations.md`
+- Modify: `CHANGELOG.md`
+- Modify: `VERSION`
 - Modify: `TODOS.md`
 - Modify: `package.json`
+- Create: `scripts/security/scan-forbidden-copy.ts`
 - Modify: `tests/bootstrap/package-scripts.test.ts`
 - Modify: `tests/docs/impact-review-docs.test.ts`
 
@@ -2908,6 +3016,12 @@ expect(appDoc).toContain("POST /api/reviews/:reviewId/approval-artifact");
 expect(appDoc).toContain("skill_approval_artifact.v0");
 expect(appDoc).toContain("Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.");
 expect(appDoc).toContain("Forbidden UI copy");
+expect(appDoc).toContain("API Quickstart");
+expect(appDoc).toContain("actionCapabilities");
+expect(appDoc).toContain("why");
+expect(appDoc).toContain("fix");
+expect(readFileSync("README.md", "utf8")).toContain("Milestone 2 is a local synthetic app slice");
+expect(readFileSync("docs/schema-migrations.md", "utf8")).toContain("skill_approval_artifact.v0");
 ```
 
 Run:
@@ -2924,6 +3038,20 @@ Modify `docs/impact-review-app.md`:
 
 ```md
 Milestone 2 adds local Manager approve/request-changes and deterministic `skill_approval_artifact.v0` export. Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.
+```
+
+Add a Quickstart before Architecture:
+
+```md
+## Quickstart
+
+1. Run `npm ci`.
+2. In one terminal run `npm run dev:api`.
+3. In a second terminal run `npm run dev:web`.
+4. Open `http://127.0.0.1:5173`.
+5. Use the Dev persona to submit the seeded review, then use Manager to approve or request changes, then export as Manager or Admin.
+
+Expected first proof: a submitted review shows Approval Evidence before Manager action controls, and export shows `skill_approval_artifact.v0` plus a `sha256:` artifact hash.
 ```
 
 Add routes:
@@ -2952,7 +3080,30 @@ Update excluded behavior:
 The app still does not perform hosted authentication, hosted persistence, production deployment, or downstream platform writes.
 ```
 
-- [ ] **Step 3: Update QA checklist**
+Add API recipes:
+
+- Section heading: `## API Quickstart`.
+- State that Manager calls use `Bearer local-manager`.
+- Step 1: read `GET /api/reviews/:reviewId` and copy `expectedSubmittedVersionId` and `expectedContentHash` from `actionCapabilities`.
+- Step 2: show copy-paste `curl` for `POST /api/reviews/:reviewId/approve` with `submittedVersionId` and `contentHash`.
+- Step 3: show copy-paste `curl` for `POST /api/reviews/:reviewId/request-changes` with a safe comment.
+- Step 4: show copy-paste `curl` for `POST /api/reviews/:reviewId/approval-artifact` with `approvedVersionId`.
+- Include expected JSON snippets for approve and export.
+- State that errors return `code`, `message`, `why`, `fix`, and `docsUrl`.
+
+Add a public naming table matching the plan's Public naming map.
+
+- [ ] **Step 3: Update README quickstart**
+
+Modify `README.md` Impact Review App section so it says:
+
+```md
+Milestone 2 is a local synthetic app slice. It does not use real customer folders, hosted auth, hosted database, downstream tool writes, production deployment, or production artifact retention.
+```
+
+Add a short local demo sequence after the API/web run commands: Dev submits the seeded review, Manager sees Approval Evidence, Manager approves or requests changes, Manager/Admin exports `skill_approval_artifact.v0`.
+
+- [ ] **Step 4: Update QA checklist**
 
 Modify `docs/impact-review-qa.md`:
 
@@ -2969,21 +3120,31 @@ Modify `docs/impact-review-qa.md`:
 - Re-exporting the same approved review does not change the displayed artifact hash.
 ```
 
-- [ ] **Step 4: Update TODOs**
+- [ ] **Step 5: Update migration, changelog, version, and TODO docs**
+
+Modify `docs/schema-migrations.md` to add:
+
+- `skill_approval_artifact.v0` as a supported artifact schema.
+- Compatibility rules for `ReviewDetail.approvalEvidence`, `actionCapabilities`, and compatibility-only `allowedActions`.
+- A golden artifact fixture requirement for future schema changes.
+
+Modify `CHANGELOG.md` and `VERSION` for the Milestone 2 local approval/export version. The changelog entry must mention local-only Manager approval/request-changes, deterministic evidence packet export, API-owned approval evidence, and no hosted auth/database/deploy.
 
 Modify `TODOS.md` hosted-graduation item so it says Milestone 2 completes local Manager approval/export only, and hosted auth/database/deploy still require a later gate.
 
-- [ ] **Step 5: Add the forbidden-copy script gate**
+- [ ] **Step 6: Add the forbidden-copy script gate**
+
+Create `scripts/security/scan-forbidden-copy.ts`. It should scan the same directories and phrase set, print file/line matches with a clear fix, exit `0` when there are no matches, and exit nonzero when matches exist. Do not depend on `rg`'s no-match exit code as the success case.
 
 Modify `package.json`:
 
 ```json
-"scan:forbidden-copy": "rg -n 'n8n|ElevenLabs|raw CRM|raw payload|sync to|write to workflow|assign owner|due date|verified live' apps/web/src apps/api/src packages/contracts/src docs/impact-review-app.md docs/impact-review-qa.md"
+"scan:forbidden-copy": "tsx scripts/security/scan-forbidden-copy.ts"
 ```
 
 Update `tests/bootstrap/package-scripts.test.ts` so the required scripts include `scan:forbidden-copy`. This makes the final source scan a standard verification gate instead of an easy-to-skip manual command.
 
-- [ ] **Step 6: Verify docs tests pass**
+- [ ] **Step 7: Verify docs tests pass**
 
 Run:
 
@@ -2994,10 +3155,10 @@ npm run test:unit -- tests/bootstrap/package-scripts.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit docs**
+- [ ] **Step 8: Commit docs**
 
 ```bash
-git add docs/impact-review-app.md docs/impact-review-qa.md TODOS.md package.json tests/bootstrap/package-scripts.test.ts tests/docs/impact-review-docs.test.ts
+git add README.md docs/impact-review-app.md docs/impact-review-qa.md docs/schema-migrations.md CHANGELOG.md VERSION TODOS.md package.json scripts/security/scan-forbidden-copy.ts tests/bootstrap/package-scripts.test.ts tests/docs/impact-review-docs.test.ts
 git commit -m "docs: document local manager approval export"
 ```
 
@@ -3063,9 +3224,9 @@ Expected: PASS.
 npm run scan:forbidden-copy
 ```
 
-Expected: exit code `1`, no matches.
+Expected: PASS, exit code `0`, no matches.
 
-If defensive client-side validation needs these phrases, split the string literals the same way the contract layer does so the exact scanner still passes. Do not weaken the scan by removing `apps/web/src`; this gate protects rendered UI copy and accidental source-visible product copy.
+If defensive client-side validation needs these phrases, split the string literals the same way the contract layer does so the scanner still passes. Do not weaken the scan by removing `apps/web/src`; this gate protects rendered UI copy and accidental source-visible product copy.
 
 - [ ] **Step 8: Inspect diff for scope drift**
 
@@ -3212,6 +3373,13 @@ User decision: accepted Option B on 2026-05-12. Continue `/autoplan` with the ev
 | 19 | Phase 3 | Persist safe approval notes as approval rationale, or generate a deterministic default rationale. | Mechanical | P5 Explicit over clever | Accepting a note and dropping it would mislead callers and weaken auditability. | Keeping an unused `note` API field. |
 | 20 | Phase 3 | Register test-only setup routes through an explicit test-server option, not `NODE_ENV` alone. | Mechanical | P3 Pragmatic | Route registration must be visible in app construction and testable as default-off. | Hidden production route shape based only on process environment. |
 | 21 | Phase 3 | Promote the forbidden-copy source scan into `npm run scan:forbidden-copy`. | Mechanical | P1 Choose completeness | A standard script is less likely to be skipped and can be asserted in package script tests. | Leaving the exact scan as a manual final-review command only. |
+| 22 | Phase 3.5 | Add a human-first smoke demo lane before implementation tasks. | Mechanical | P5 Explicit over clever | Both DX voices found a new contributor otherwise starts at contract tests and reverse-engineers the app run path. | Keeping the plan agent-only at the top. |
+| 23 | Phase 3.5 | Require copy-paste API recipes that read expected values from `actionCapabilities`. | Mechanical | P1 Choose completeness | This gives implementers one small approval/export path before reading every contract/store/UI task. | Route lists without payload/response examples. |
+| 24 | Phase 3.5 | Standardize API errors on `code`, `message`, `why`, `fix`, and `docsUrl`. | Mechanical | P1 Choose completeness | DX review found `code + message` insufficient for stale version, missing evidence, and invalid schema failures. | Generic `Request body is invalid` style responses. |
+| 25 | Phase 3.5 | Add a public naming map and mark `allowedActions` compatibility-only. | Mechanical | P5 Explicit over clever | Route, action, client, read-model, and artifact names differ by layer; the map prevents caller confusion. | Letting implementers infer stable names. |
+| 26 | Phase 3.5 | Replace partial artifact examples with typed fixture builders. | Mechanical | P3 Pragmatic | Inline partial objects drift from the required artifact contract and waste implementer time. | Copy-paste payload snippets missing required fields. |
+| 27 | Phase 3.5 | Add an override matrix for local/test knobs and non-negotiable safety boundaries. | Mechanical | P5 Explicit over clever | Ports, store roots, test routes, seed fixtures, clocks, and scanner config need discoverable defaults and constraints. | Hidden environment assumptions. |
+| 28 | Phase 3.5 | Wrap forbidden-copy scanning so no matches exits `0`. | Mechanical | P3 Pragmatic | A passing command should not rely on `rg`'s no-match failure semantics in CI or local dev. | Treating exit code `1` as a successful gate. |
 
 ## /autoplan Phase 1 - CEO Completion
 
@@ -3565,7 +3733,7 @@ Local JSON persistence remains acceptable for resettable local proof. The eviden
 | Re-export mutates artifact hash or audit identity. | High | Stable first-export artifact record and conflict detection. |
 | Unsafe text rejected but echoed in error. | High | No-echo tests for approve, request changes, export. |
 | Test-only setup route leaks into normal server. | Medium | Explicit default-off option plus absent-route test. |
-| Source scanner false-fails on defensive literals. | Medium | Split literals and add `scan:forbidden-copy` script. |
+| Source scanner either false-fails on defensive literals or gets skipped. | Medium | Split literals and add a `scan:forbidden-copy` wrapper that exits `0` only when no matches exist. |
 
 ### Engineering Completion Summary
 
@@ -3580,3 +3748,146 @@ Local JSON persistence remains acceptable for resettable local proof. The eviden
 | Phase 3 verdict | DONE_WITH_CONCERNS: continue with evidence DTO, capabilities, atomic mutations, and scriptable safety gate. |
 
 **Phase 3 complete.** Codex: 8 concerns. Claude subagent: 7 issues. Consensus: 6/6 confirmed, 0 disagreements. Passing to Phase 3.5.
+
+## /autoplan Phase 3.5 - DX Review
+
+### Developer Persona Card
+
+| Field | Value |
+| --- | --- |
+| Who | Local contributor or implementation engineer picking up the SkillLayer Impact Review app. |
+| Context | They need to implement, verify, or demo the local Manager approval/export workflow without prior session context. |
+| Tolerance | 5-8 minutes to see the first working Approval Evidence screen; under 30 minutes to understand the main API route sequence. |
+| Expects | Root README quickstart, runnable dev servers, clear local persona tokens, copy-paste API recipes, actionable errors, and no real customer-data setup. |
+
+### Developer Empathy Narrative
+
+I open the repo and the first thing I need is not the artifact schema. I need to see the app run. The README currently starts with validator commands and the Impact Review section still talks like Milestone 1, so I cannot tell whether Manager approval exists without reading the plan. I run `npm ci`, then I need to know which server starts first, which URL to open, what local persona to choose, and how to get a submitted review into the right state. If approval fails, `code + message` is not enough; I need to know whether the issue is role, state, stale version, missing evidence, unsafe text, or a bad payload, and which field to change. The fastest successful path should be one local smoke demo plus one API recipe that reads expected IDs from `actionCapabilities`.
+
+### Competitive DX Benchmark
+
+| Reference | TTHW | Notable DX Choice | Applicability |
+| --- | ---: | --- | --- |
+| Stripe-style API docs | 5 min | Copy-paste request/response examples and actionable errors. | API recipe and error DTO. |
+| Vercel-style local app demo | 2-5 min | One command or clearly sequenced dev commands with URL. | Local smoke demo. |
+| Firebase-style local emulator docs | 5-8 min | Explicit local/test knobs and safety boundaries. | Override matrix and test routes. |
+
+Current TTHW estimate before DX changes: 20-40 minutes. Target after DX changes: 5-8 minutes.
+
+### Magical Moment Specification
+
+Delivery vehicle: local smoke demo plus API recipe.
+
+The developer should reach this moment: Manager sees Approval Evidence, clicks Approve, exports `skill_approval_artifact.v0`, and sees a stable `sha256:` artifact hash. The plan now requires README and app docs to make that path explicit.
+
+### Developer Journey Map
+
+| Stage | Developer Action | Friction Found | Plan Fix |
+| --- | --- | --- | --- |
+| Discover | Opens README. | Milestone 1 language hides Manager approval/export. | Update README to Milestone 2. |
+| Install | Runs `npm ci`. | Existing path is clear. | Keep. |
+| Start | Runs API/web dev servers. | No Manager approval smoke path. | Add smoke demo lane. |
+| Seed | Needs submitted review. | Test-only helper boundary unclear. | Explicit `enableTestOnlyRoutes`; human path uses seeded synthetic state. |
+| Inspect | Opens Manager view. | Needs evidence before buttons. | Approval Evidence panel. |
+| Approve | Needs expected version/hash. | Must infer from contracts. | Use `actionCapabilities` in docs and handlers. |
+| Export | Needs artifact call. | Route listed but no recipe. | API Quickstart. |
+| Debug | Hits stale/unsafe/missing evidence. | Error shape under-specified. | `ApiErrorBody` with why/fix/docs. |
+| Verify | Runs safety gates. | `rg` no-match exit looked like failure. | Wrapped scanner exits normally. |
+
+### First-Time Developer Confusion Report
+
+| Confusion | Severity | Addressed By |
+| --- | --- | --- |
+| "Is the app still Milestone 1 or does Manager approval exist?" | High | README and docs update. |
+| "How do I get to a submitted review without reading tests?" | High | Smoke demo lane and API Quickstart. |
+| "Which version ID goes into approve/export?" | Medium | `actionCapabilities` recipe and naming map. |
+| "Why did this approval fail?" | High | Standard error DTO. |
+| "Why does the forbidden-copy scan pass with exit 1?" | Medium | Scanner wrapper. |
+
+### DX Dual Voices - Consensus Table
+
+| Dimension | Claude Subagent | Codex | Consensus |
+| --- | --- | --- | --- |
+| Getting started < 5 min? | No; 20-40 min from plan. | No; root README is stale for Milestone 2. | CONFIRMED gap. |
+| API/CLI naming guessable? | Partial; needs public naming map. | Partial; mixed version/action names. | CONFIRMED gap. |
+| Error messages actionable? | No; needs problem/cause/fix/docs. | No; `code + message` is insufficient. | CONFIRMED gap. |
+| Docs findable and complete? | Partial; route assertions but no recipes. | Partial; no curl/payload examples. | CONFIRMED gap. |
+| Upgrade path safe? | Partial; schema migration docs omit artifact/read-model changes. | Partial; `allowedActions` compatibility not documented. | CONFIRMED gap. |
+| Dev environment friction-free? | Partial; overrides under-specified. | Partial; scanner exit semantics awkward. | CONFIRMED gap. |
+
+### CODEX SAYS (DX - Developer Experience Challenge)
+
+Codex found the plan architecturally strong but not competitive for a new developer. Its biggest concerns were stale root README language, no app hello-world path, missing curl examples, insufficient error bodies, mixed naming across route/action/client/artifact layers, incomplete migration docs, and a scanner command that used exit code `1` as success.
+
+### CLAUDE SUBAGENT (DX - Independent Review)
+
+The subagent found the same first-run gap: the plan starts at tests, not at a working local Manager approval screen. It also flagged developer-grade errors, public naming, partial copy-paste examples, docs IA, override/escape hatches, and weak progressive disclosure for the approve-one-review path.
+
+### Pass Scores
+
+| Pass | Score Before | Score After Plan Revisions | Decision |
+| --- | ---: | ---: | --- |
+| Getting Started | 4/10 | 8/10 | Add smoke demo lane and README update. |
+| API/CLI/SDK Design | 6/10 | 8/10 | Add public naming map and capability-first recipe. |
+| Error Messages | 5/10 | 8/10 | Add `ApiErrorBody`. |
+| Documentation | 5/10 | 8/10 | Add app docs quickstart and API recipes. |
+| Upgrade Path | 5/10 | 7/10 | Extend schema migration docs and changelog/version tasks. |
+| Dev Environment | 6/10 | 8/10 | Add override matrix and scanner wrapper. |
+| Community/Ecosystem | 6/10 | 6/10 | Local repo only; no community investment in scope. |
+| DX Measurement | 5/10 | 7/10 | Smoke demo and `/devex-review` follow-up become measurable. |
+
+### DX Scorecard
+
+| Dimension | Score | Prior | Trend |
+| --- | ---: | ---: | --- |
+| Getting Started | 8/10 | 4/10 | Up |
+| API/CLI/SDK | 8/10 | 6/10 | Up |
+| Error Messages | 8/10 | 5/10 | Up |
+| Documentation | 8/10 | 5/10 | Up |
+| Upgrade Path | 7/10 | 5/10 | Up |
+| Dev Environment | 8/10 | 6/10 | Up |
+| Community | 6/10 | 6/10 | Flat |
+| DX Measurement | 7/10 | 5/10 | Up |
+| TTHW | 5-8 min | 20-40 min | Up |
+| Competitive Rank | Competitive | Needs Work | Up |
+| Magical Moment | Designed via local smoke demo plus API recipe | Missing | Up |
+| Product Type | Local app + API/service docs | Local app + API/service docs | Same |
+| Mode | DX POLISH | DX POLISH | Same |
+| Overall DX | 7.5/10 | 5.25/10 | Up |
+
+### DX Implementation Checklist
+
+- [ ] Time to hello world is 5-8 minutes.
+- [ ] README Impact Review section reflects Milestone 2.
+- [ ] First run produces visible Approval Evidence and exportable artifact hash.
+- [ ] API Quickstart includes copy-paste approve/request/export recipes.
+- [ ] Every API error has `code`, `message`, `why`, `fix`, and `docsUrl`.
+- [ ] Public naming map distinguishes route, action, client, DTO, and artifact names.
+- [ ] `allowedActions` is documented as compatibility-only.
+- [ ] Fixture builders replace partial artifact payload examples.
+- [ ] Override matrix documents local/test knobs and hard safety boundaries.
+- [ ] `scan:forbidden-copy` exits `0` on no matches and nonzero on matches.
+- [ ] Schema migration docs cover `skill_approval_artifact.v0` and read-model compatibility.
+- [ ] `/devex-review` can measure the smoke demo after implementation.
+
+### DX NOT In Scope
+
+| Item | Rationale |
+| --- | --- |
+| One-command process supervisor for API+web. | Useful, but current two-terminal dev flow is acceptable for local proof. |
+| Hosted demo deployment. | Explicitly deferred by Milestone 2 scope. |
+| Public docs search/community channel. | Repo is still local proof, not public developer platform. |
+| SDKs beyond TypeScript contracts. | Current developer surface is local API and React app. |
+
+### DX Completion Summary
+
+| Area | Result |
+| --- | --- |
+| Developer persona | Local contributor / implementation engineer. |
+| TTHW | 20-40 min -> 5-8 min target. |
+| Dual voices | 6/6 consensus gaps. |
+| Passes | 8/8 evaluated. |
+| Taste decisions | 0. All accepted changes are mechanical DX fixes in blast radius. |
+| Phase 3.5 verdict | DONE_WITH_CONCERNS: docs and error ergonomics must land before implementation handoff. |
+
+**Phase 3.5 complete.** DX overall: 7.5/10. TTHW: 20-40 min -> 5-8 min. Codex: 7 concerns. Claude subagent: 7 issues. Consensus: 6/6 confirmed, 0 disagreements. Passing to Phase 4.

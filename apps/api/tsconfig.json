@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "composite": true,
-    "rootDir": "../..",
+    "rootDir": ".",
     "noEmit": false,
     "declaration": true,
     "declarationMap": true,
@@ -11,5 +11,6 @@
     "tsBuildInfoFile": "../../.cache/apps-api.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../../packages/contracts/src/**/*.ts", "../../src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "references": [{ "path": "../../packages/contracts" }]
 }

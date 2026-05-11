@@ -6,6 +6,10 @@
     "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@skilllayer/contracts": ["../../packages/contracts/src/index.ts"]
+    },
     "noEmit": false,
     "declaration": true,
     "declarationMap": true,

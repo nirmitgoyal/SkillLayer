@@ -5,6 +5,7 @@ import {
   skillFolderUpdateSchemaVersion,
   toImpactReviewInput
 } from "../../packages/contracts/src/index.js";
+import { parseImpactReview } from "../../src/impact-review/index.js";
 
 const folderFiles = {
   "README.md": "# Lead Qualification\n",
@@ -56,6 +57,15 @@ const validUpdate = {
   }
 };
 
+const scenarioEvidence = [
+  {
+    scenario_id: "scenario.budget.chat.1",
+    title: "Budget change chat coverage",
+    state: "affected_review_required",
+    reason: "References budget.monthly_gbp after the upstream budget rule update"
+  }
+] as const;
+
 describe("skill_folder_update.v0", () => {
   it("parses the app input package and adapts it to the impact read model input", () => {
     const parsed = parseSkillFolderUpdate(validUpdate);
@@ -100,6 +110,25 @@ describe("skill_folder_update.v0", () => {
     expect(impactInput.affected_scenarios).toEqual([]);
   });
 
+  it("documents that no-evidence adapter output is not legacy-parser-valid yet", () => {
+    const parsed = parseSkillFolderUpdate(validUpdate);
+    const impactInput = toImpactReviewInput(parsed);
+
+    expect(impactInput.affected_scenarios).toEqual([]);
+    expect(() => parseImpactReview(impactInput)).toThrow(/affected_scenarios/);
+  });
+
+  it("adapts scenario evidence into legacy-parser-valid affected scenarios", () => {
+    const parsed = parseSkillFolderUpdate({
+      ...validUpdate,
+      scenario_evidence: scenarioEvidence
+    });
+    const impactInput = toImpactReviewInput(parsed);
+
+    expect(impactInput.affected_scenarios).toEqual(scenarioEvidence);
+    expect(parseImpactReview(impactInput).affected_scenarios).toEqual(scenarioEvidence);
+  });
+
   it("marks incomplete downstream coverage as missing scenario coverage", () => {
     const parsed = parseSkillFolderUpdate(validUpdate);
     const impactInput = toImpactReviewInput(parsed);
@@ -136,6 +165,15 @@ describe("skill_folder_update.v0", () => {
       parseSkillFolderUpdate({
         ...validUpdate,
         changed_files: ["skill_contract.json", "scenarios.json", "skill_contract.json"]
+      })
+    ).toThrow();
+  });
+
+  it("rejects duplicate scenario evidence IDs", () => {
+    expect(() =>
+      parseSkillFolderUpdate({
+        ...validUpdate,
+        scenario_evidence: [scenarioEvidence[0], scenarioEvidence[0]]
       })
     ).toThrow();
   });

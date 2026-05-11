@@ -31,6 +31,34 @@ The artifact must lock:
 
 Buyer acceptance test: Shailendra or an equivalent University Living approver should be able to inspect the packet and answer, "I understand what changed, which scenarios were affected, why validation passed, and what can be handed to the chat or voice implementation owner next."
 
+## Accepted /autoplan Design Revision
+
+Milestone 2 must make approval evidence visible before approval, not only inside the exported artifact after the fact.
+
+Add a first-class Manager-facing Approval Evidence panel above the action controls and above handoff context. The panel must be rendered from server DTOs and show:
+
+- Local-demo scope: resettable local proof, not production approval.
+- Submitted version and submitted content hash.
+- Affected rule IDs and affected scenario IDs.
+- Validation, mapping, and coverage state.
+- Locked file list or locked-file count with content-hash proof.
+- Manager-safe approval rationale.
+- Already-exported state, including artifact hash and exported timestamp when present.
+
+Manager approval must feel like signing evidence. The approval action appears after the evidence panel. Export shows the same evidence as a structured panel with labeled rows; raw `<pre>` output is allowed only as a secondary diagnostic, not the primary artifact view.
+
+Mobile placement: rename the `Blockers` mobile tab to `Approval` if needed, and keep Approval Evidence pinned or directly reachable before Handoff. Handoff remains read-only and visually secondary.
+
+State matrix required:
+
+| Persona | State | Primary Evidence / Action | Empty / Error Behavior |
+| --- | --- | --- | --- |
+| Dev | `changes_requested` | Request note, editable files, validation blockers, submit readiness. | Preserve last visible review on API error when possible. |
+| Manager | `submitted` | Approval Evidence first, then Approve / Request changes. | If submitted version or evidence is unavailable, disable actions with specific reason. |
+| Manager | `approved` | Approval Evidence plus export / already-exported state. | Re-export must keep the same artifact hash. |
+| Admin | `approved` | Read-only approval evidence plus export. | Admin cannot approve/request changes. |
+| Any role | loading/error/empty | Polite live-region status; empty queue copy remains `No reviews need your action`. | Do not echo unsafe request body or comment text. |
+
 ## Scope Boundary
 
 Milestone 2 includes:
@@ -2185,6 +2213,12 @@ export async function exportApprovalArtifact(
 
 - [ ] **Step 3: Render action controls from `allowedActions`**
 
+Before rendering action controls, add a Manager-facing `ApprovalEvidencePanel` or equivalent section in the right rail. It must render before `ApprovalActions` and before Handoff for submitted and approved review states.
+
+The evidence panel must use server-provided DTOs and artifact/export state. It shows local-demo scope, submitted version, submitted content hash, affected rule IDs, affected scenario IDs, validation/mapping/coverage state, locked-file proof, approval rationale, and already-exported hash/timestamp when available. If any required evidence is unavailable, Manager approve/export actions are disabled with a visible reason instead of hidden behind a generic error.
+
+Do not make `<pre>` output the primary artifact view. Use labeled rows and keep raw JSON/preformatted output only as optional diagnostics.
+
 Modify `ApprovalActions.tsx` props:
 
 ```ts
@@ -2236,7 +2270,7 @@ Render Manager controls only when server allows them:
     <button className="primary-button" type="button" disabled={isExporting} onClick={() => void onExportArtifact()}>
       {isExporting ? "Exporting..." : "Export approved artifact"}
     </button>
-    {exportedArtifactSummary ? <pre>{exportedArtifactSummary}</pre> : null}
+    {exportedArtifactSummary ? <ApprovalArtifactSummary artifact={exportedArtifactSummary} /> : null}
   </div>
 ) : null}
 ```
@@ -2326,9 +2360,7 @@ async function handleExportArtifact() {
     const artifact = await exportApprovalArtifact(token, detail.reviewId, {
       approvedVersionId: detail.approvalDecision.submittedVersionId
     });
-    setExportedArtifactSummary(
-      `${artifact.schema_version}\n${artifact.artifact_hash}\n${artifact.submitted_version_id}`
-    );
+    setExportedArtifactSummary(artifact);
     setExportState("idle");
     setMessage("Approved artifact exported.");
     await onRefresh(detail.reviewId);
@@ -2341,15 +2373,28 @@ async function handleExportArtifact() {
 
 Pass props into `ApprovalActions`.
 
+Preserve last visible review detail during recoverable API failures when possible. On stale approval/export conflicts, show a specific message telling the user to refresh because the submitted version changed.
+
 - [ ] **Step 5: Add minimal styling**
 
 Modify `apps/web/src/app/styles.css`:
 
 ```css
+.approval-evidence,
 .request-changes-form,
 .artifact-export {
   display: grid;
   gap: 8px;
+}
+
+.approval-evidence__rows {
+  display: grid;
+  gap: 6px;
+}
+
+.approval-evidence__row {
+  display: grid;
+  gap: 4px;
 }
 
 .request-changes-form textarea {
@@ -2363,6 +2408,8 @@ Modify `apps/web/src/app/styles.css`:
   white-space: pre-wrap;
 }
 ```
+
+Responsive requirement: on mobile, Approval Evidence is pinned above the tab content or appears in an `Approval` tab before Handoff. Add a Playwright assertion at mobile and tablet widths that submitted/approved approval evidence remains visible or directly reachable before Handoff.
 
 - [ ] **Step 6: Verify UI and E2E**
 
@@ -2458,6 +2505,8 @@ Modify `docs/impact-review-qa.md`:
 - Approved reviews hide edit controls for every persona.
 - Approved reviews expose Export approved artifact for Manager and Admin.
 - Exported artifact visibly identifies `skill_approval_artifact.v0`, the submitted version id, and a `sha256:` hash.
+- Submitted and approved Manager views show Approval Evidence before action controls and before Handoff.
+- Approval Evidence shows local-demo scope, affected rules, affected scenarios, validation/mapping/coverage state, submitted content hash, locked-file proof, approval rationale, and already-exported hash/timestamp when present.
 - Re-exporting the same approved review does not change the displayed artifact hash.
 ```
 
@@ -2545,6 +2594,8 @@ rg -n "n8n|ElevenLabs|raw CRM|raw payload|sync to|write to workflow|assign owner
 ```
 
 Expected: exit code `1`, no matches.
+
+If defensive client-side validation needs these phrases, split the string literals the same way the contract layer does so the exact scanner above still passes. Do not weaken the scan by removing `apps/web/src`; this gate protects rendered UI copy and accidental source-visible product copy.
 
 - [ ] **Step 8: Inspect diff for scope drift**
 
@@ -2680,6 +2731,11 @@ User decision: accepted Option B on 2026-05-12. Continue `/autoplan` with the ev
 | 8 | Phase 1 | Add a plan guard for the forbidden-copy scanner mismatch in `apps/web/src/features/reviews/ReviewWorkspace.tsx`. | Mechanical | P1 Choose completeness | The final verification command would currently match forbidden phrases inside a client-side regex literal. | Leaving Task 8 with a scanner command that can false-fail. |
 | 9 | Phase 1 | Require idempotent export to keep the first exported artifact and audit ID stable for the same approved version. | Mechanical | P1 Choose completeness | The evidence packet is only trustable if repeated export does not mutate the locked proof. | Allowing each export to create a different artifact hash. |
 | 10 | Phase 1 | Defer customer-facing buyer packet sharing and hosted read-only review URL to `TODOS.md` graduation criteria. | Mechanical | P2 Boil lakes | It is outside the local milestone and needs customer access, retention, and privacy decisions. | Building hosted buyer sharing now. |
+| 11 | Phase 2 | Add Approval Evidence as a first-class Manager UI panel before action controls. | Mechanical | P1 Choose completeness | Both design voices found that approval must be based on visible evidence, not a post-action receipt. | Leaving evidence only inside export JSON or `<pre>` output. |
+| 12 | Phase 2 | Replace primary artifact `<pre>` summary with structured labeled rows. | Mechanical | P5 Explicit over clever | The buyer-trust packet needs readable scope, affected IDs, validation proof, rationale, and locked-file proof. | Making raw preformatted text the primary artifact UI. |
+| 13 | Phase 2 | Add role/state matrix for Dev, Manager, Admin, submitted, changes_requested, approved, loading, error, and empty states. | Mechanical | P1 Choose completeness | Missing states would produce inconsistent approval, export, and conflict recovery behavior. | Letting implementation infer state behavior. |
+| 14 | Phase 2 | Keep Approval Evidence visible or directly reachable before Handoff on mobile/tablet. | Mechanical | P1 Choose completeness | Prior app work had context-rail visibility risk; the trust proof cannot disappear at smaller widths. | Only testing desktop happy path. |
+| 15 | Phase 2 | Keep Admin export-only and Manager approval/request-changes authority derived from server `allowedActions`. | Mechanical | P5 Explicit over clever | Server DTOs are the capability source of truth and prevent local role-copy drift. | Client-side role inference. |
 
 ## /autoplan Phase 1 - CEO Completion
 
@@ -2810,3 +2866,108 @@ Deferred:
 | Phase 1 verdict | DONE_WITH_CONCERNS: continue, but fix the forbidden-copy scanner mismatch before ship. |
 
 **Phase 1 complete.** Codex: 1 strategic concern from prior voice. Claude subagent: 1 strategic concern from prior voice. Consensus: 5/6 confirmed, 1 original-premise disagreement resolved by user. Passing to Phase 2.
+
+## /autoplan Phase 2 - Design Review
+
+### Design Scope Assessment
+
+Initial design completeness: 6/10.
+
+The plan is specific about contracts, roles, API routes, command states, and test files. It is less specific about the Manager-facing moment that matters most: what the approver reads before deciding. The accepted premise says the artifact is a buyer-trust evidence packet, but the original UI task mostly added action controls and an export summary.
+
+Existing design contract checked:
+
+- `DESIGN.md`: dense dark operator workspace, approval readiness before secondary context, no raw CRM or specific downstream tool names, 44px targets, live region, mobile tabs.
+- `docs/impact-review-qa.md`: desktop/tablet/mobile, keyboard, screen-reader, app failure/empty states, Manager approval/export.
+- Current UI files: `ReviewWorkspace.tsx`, `ApprovalActions.tsx`, `ApprovalReadinessPanel.tsx`, `ReviewShell.tsx`.
+
+Design system alignment is good at the shell level. The gap is evidence hierarchy and state specificity.
+
+### Design Dual Voices - Litmus Scorecard
+
+| Dimension | Claude Subagent | Codex | Consensus |
+| --- | --- | --- | --- |
+| Information hierarchy serves Manager? | No. Evidence does not reliably precede approval controls. | No. Dev path is clearer than Manager trust path. | CONFIRMED gap. |
+| Missing states covered? | Partial. No already-exported, stale approval, partial evidence, export unavailable matrix. | Partial. Empty, stale/conflict, export unavailable, already-exported under-specified. | CONFIRMED gap. |
+| Emotional arc intact? | No. Approval feels like a workflow button, not signing evidence. | No. Current UI risks being a receipt viewer. | CONFIRMED gap. |
+| Specific UI decisions? | Partial. Contracts are specific; evidence layout is generic. | Partial. Mostly buttons, textarea, and `<pre>`. | CONFIRMED gap. |
+| Responsive strategy intentional? | Partial. Mobile tabs exist, but approval/export placement is ambiguous. | No. Approval context may disappear at tablet/mobile widths. | CONFIRMED risk. |
+| Accessibility specified? | Partial. Labels/live region exist, but focus and semantic artifact view are weak. | Partial. Needs focus, status, disabled reasons, semantic artifact rows. | CONFIRMED gap. |
+| AI slop / generic approval risk? | High risk unless evidence panel is added. | High risk: working feature, not trust experience. | CONFIRMED risk. |
+
+### CODEX SAYS (Design - UX Challenge)
+
+Codex's design verdict: the plan would produce a working approval feature, not a Manager-trust experience. It called out that the contract understands the evidence packet, but the UI task does not carry that through. Approval evidence must appear above handoff context and action controls, with local-demo scope, affected rules/scenarios, validation proof, content hash, and rationale visible before the Manager clicks approve.
+
+### CLAUDE SUBAGENT (Design - Independent Review)
+
+The subagent found the same issue. It recommended a first-class Approval Evidence summary for submitted and approved Manager views, a structured artifact panel instead of `<pre>` as the primary export display, a role/state matrix, and explicit mobile placement for approval/export actions.
+
+### Pass 1 - Information Architecture
+
+Score: 5/10 -> 8/10 after review changes.
+
+Examined the plan goal, accepted premise, Task 6 UI steps, `ApprovalActions.tsx`, and `ReviewWorkspace.tsx`. The original hierarchy served Dev editing more clearly than Manager approval. The plan now requires Approval Evidence before action controls and before Handoff, with Handoff visually secondary.
+
+### Pass 2 - Interaction State Coverage
+
+Score: 5/10 -> 8/10 after review changes.
+
+Covered states now include Dev `changes_requested`, Manager `submitted`, Manager/Admin `approved`, loading/error/empty, export unavailable, and already-exported. Remaining future depth: production hosted states are intentionally out of scope.
+
+### Pass 3 - User Journey And Emotional Arc
+
+Score: 6/10 -> 8/10 after review changes.
+
+The intended arc is: SkillLayer interprets a source update, shows affected rules/scenarios, proves validation and coverage, locks the folder, and lets the Manager approve evidence. The design revision makes approval feel like signing evidence instead of pressing a workflow button.
+
+### Pass 4 - AI Slop Risk
+
+Score: 6/10 -> 8/10 after review changes.
+
+The plan avoids marketing-page slop and keeps the approved operator workspace shell. The risk was generic approval software. The fix is concrete evidence rows tied to `Lead_Qualification_Skill`, validation proof, affected scenario IDs, and local-demo scope.
+
+### Pass 5 - Design System Alignment
+
+Score: 8/10 -> 8/10 after review changes.
+
+The plan stays aligned with `DESIGN.md`: dense workspace, no raw CRM, safe downstream language, visible labels, text status, and mobile tabs. No new design system primitives are required beyond a compact evidence panel.
+
+### Pass 6 - Responsive And Accessibility
+
+Score: 6/10 -> 8/10 after review changes.
+
+The plan now requires Approval Evidence to remain pinned or directly reachable before Handoff on mobile/tablet. It also requires labeled rows, specific disabled reasons, live-region status, and no unsafe text echo. Implementation should add Playwright assertions for mobile and tablet approval-evidence visibility.
+
+### Pass 7 - Unresolved Design Decisions
+
+Resolved:
+
+- Approval happens after reading evidence.
+- Export shows structured evidence, not a primary `<pre>`.
+- Admin can export approved artifacts but cannot approve/request changes.
+- Server DTOs and `allowedActions` remain source of truth.
+- Mobile keeps approval evidence before Handoff, either pinned or via an `Approval` tab.
+
+Deferred:
+
+- Production customer approver naming.
+- Hosted shareable buyer packet.
+- PDF or printable artifact layout.
+
+### Design Completion Summary
+
+| Area | Result |
+| --- | --- |
+| Step 0 | 6/10 initial completeness; main gap was Manager evidence hierarchy. |
+| Dual voices | 7/7 consensus gaps or risks. |
+| Pass 1 Info Architecture | 5/10 -> 8/10. |
+| Pass 2 States | 5/10 -> 8/10. |
+| Pass 3 Journey | 6/10 -> 8/10. |
+| Pass 4 AI Slop | 6/10 -> 8/10. |
+| Pass 5 Design System | 8/10 -> 8/10. |
+| Pass 6 Responsive/A11y | 6/10 -> 8/10. |
+| Pass 7 Decisions | 5 resolved, 3 deferred. |
+| Phase 2 verdict | DONE_WITH_CONCERNS: continue with Approval Evidence panel and state matrix as required plan changes. |
+
+**Phase 2 complete.** Codex: 5 concerns. Claude subagent: 5 findings. Consensus: 7/7 confirmed, 0 taste disagreements. Passing to Phase 3.

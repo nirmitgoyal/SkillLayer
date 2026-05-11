@@ -33,6 +33,9 @@ describe("impact review docs", () => {
     expect(appDoc).toContain("POST /api/reviews/:reviewId/request-changes");
     expect(appDoc).toContain("POST /api/reviews/:reviewId/approval-artifact");
     expect(appDoc).toContain("skill_approval_artifact.v0");
+    expect(appDoc).toContain("Approval Evidence Packet");
+    expect(appDoc).toContain("affected scenario IDs");
+    expect(appDoc).toContain("validation snapshot hash");
     expect(appDoc).toContain("Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.");
     expect(appDoc).toContain("Forbidden UI copy");
   });

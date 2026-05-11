@@ -10,13 +10,14 @@ import {
   type RequiredFolderFile,
   type ReviewAuditEvent,
   type ReviewState,
-  type SkillApprovalArtifact
+  type SkillApprovalArtifact,
+  type SkillFolderUpdate
 } from "../../../../packages/contracts/src/index.js";
 import { sha256ApprovalSelfHash, sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 import { scanTextForUnsafeCustomerData } from "../../../../src/lead-qualification/pii.js";
 import type { LocalJsonStore } from "../store/local-json-store.js";
 import type { ReviewPackageRecord, ReviewVersionRecord } from "../store/types.js";
-import { buildSkillApprovalArtifact } from "./approval-artifact.js";
+import { buildSkillApprovalArtifact, hashApprovalArtifactCanonicalJson } from "./approval-artifact.js";
 import { requireRole } from "./authz.js";
 import { buildFolderDiff } from "./diff.js";
 import { evaluateSubmitReadiness } from "./evaluate-submit-readiness.js";
@@ -53,6 +54,7 @@ const forbiddenCommandPhrases = [
   `after ${"value"}`
 ] as const;
 const forbiddenCommandTextPattern = new RegExp(`\\b(?:${forbiddenCommandPhrases.join("|")})\\b`, "i");
+const approvableScenarioEvidenceStates = new Set(["accepted", "updated_expected_outcome"]);
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -222,9 +224,29 @@ function isApprovalReady(review: ReviewPackageRecord, version: ReviewVersionReco
     version.validationSnapshot.blockerCodes.length === 0 &&
     review.packageSnapshot.mapping.state === "mapped" &&
     review.packageSnapshot.mapping.warnings.length === 0 &&
+    hasApprovableScenarioEvidence(review.packageSnapshot) &&
     Object.values(review.packageSnapshot.coverage).every((coverage) => coverage !== "incomplete") &&
     review.packageHash === review.packageSnapshot.update_hash
   );
+}
+
+function hasApprovableScenarioEvidence(update: SkillFolderUpdate): boolean {
+  const evidence = update.scenario_evidence ?? [];
+  return evidence.length > 0 && evidence.every((scenario) => approvableScenarioEvidenceStates.has(scenario.state));
+}
+
+function affectedScenarioIdsFor(update: SkillFolderUpdate): string[] {
+  return update.scenario_evidence
+    ?.filter((scenario) => approvableScenarioEvidenceStates.has(scenario.state))
+    .map((scenario) => scenario.scenario_id) ?? [];
+}
+
+function approvalRationaleFor(update: SkillFolderUpdate, affectedScenarioIds: string[]): string {
+  const ruleCount = update.mapping.affected_rule_ids.length;
+  const scenarioCount = affectedScenarioIds.length;
+  return `Submitted folder passed validation with mapped impact for ${ruleCount} affected rule${
+    ruleCount === 1 ? "" : "s"
+  } and complete coverage across ${scenarioCount} affected scenario${scenarioCount === 1 ? "" : "s"}.`;
 }
 
 function clearSubmittedMetadata(review: ReviewPackageRecord): ReviewPackageRecord {
@@ -654,11 +676,20 @@ export async function exportApprovalArtifact(
     return commandFailure("Conflict", "Approved version contentHash is invalid.");
   }
 
+  const affectedScenarioIds = affectedScenarioIdsFor(current.review.packageSnapshot);
+  if (affectedScenarioIds.length === 0) {
+    return commandFailure("Conflict", "Approval artifact requires accepted scenario evidence.");
+  }
   const artifact = buildSkillApprovalArtifact({
     reviewId: current.review.reviewId,
     submittedVersionId: approvedVersion.id,
     submittedVersionNumber: approvedVersion.versionNumber,
     contentHash: approvedVersion.contentHash as `sha256:${string}`,
+    sourceUpdateHash: current.review.packageSnapshot.update_hash as `sha256:${string}`,
+    affectedRuleIds: current.review.packageSnapshot.mapping.affected_rule_ids,
+    affectedScenarioIds,
+    validationSnapshotHash: hashApprovalArtifactCanonicalJson(approvedVersion.validationSnapshot),
+    approvalRationale: approvalRationaleFor(current.review.packageSnapshot, affectedScenarioIds),
     folderSnapshot: approvedVersion.folderSnapshot,
     approvedBy: current.review.approvedBy,
     approvedAt: current.review.approvedAt,

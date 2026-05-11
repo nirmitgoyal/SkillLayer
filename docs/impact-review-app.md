@@ -2,7 +2,7 @@
 
 Milestone 2 is a local, synthetic Impact Review workspace for `Lead_Qualification_Skill`. It shows SkillLayer's interpreted impact of a budget-rule update and lets local personas review the generated skill folder before any implementation owner works in chat, voice, or CRM systems.
 
-Milestone 2 adds local Manager approve/request-changes and deterministic `skill_approval_artifact.v0` export. Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.
+Milestone 2 adds local Manager approve/request-changes and deterministic `skill_approval_artifact.v0` evidence-packet export. Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.
 
 It is not a hosted product slice. It does not include real customer folders, hosted auth, hosted database, downstream writes, or production deployment.
 
@@ -71,7 +71,7 @@ Manager:
 - Sees submitted, changes-requested, and approved review context.
 - Approves a submitted review only when the submitted version, validation state, mapping state, scenario coverage, and content hash are ready.
 - Requests changes and must include a safe comment.
-- Exports the `skill_approval_artifact.v0` artifact upon approval.
+- Exports the `skill_approval_artifact.v0` evidence packet upon approval.
 - Cannot edit skill folder files.
 
 Admin:
@@ -80,6 +80,17 @@ Admin:
 - Inspects seeded users and their local roles.
 - Exports the `skill_approval_artifact.v0` artifact upon approval.
 - Role mutations remain non-persistent in the local store.
+
+## Approval Evidence Packet
+
+The exported `skill_approval_artifact.v0` packet is deterministic for the same approved version. It locks:
+
+- Local-demo scope semantics: `local_demo`, `production_approval: false`, and resettable local retention.
+- Interpreted change trace: source update hash, affected rule IDs, and affected scenario IDs.
+- Validation proof: submitted folder content hash, validation snapshot hash, mapped state, and complete coverage state.
+- Manager-safe approval rationale explaining why the submitted skill folder can be handed to the next implementation owner.
+
+The packet must not include raw upstream records, upstream request bodies, lead identifiers, transcripts, raw before/after values, or downstream write instructions.
 
 ## Submit Blockers
 

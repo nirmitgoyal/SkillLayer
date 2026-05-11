@@ -62,6 +62,7 @@ Use this checklist against both Impact Review surfaces:
 - Approved reviews hide edit controls for every persona.
 - Approved reviews expose Export approved artifact for Manager and Admin.
 - Exported artifact visibly identifies `skill_approval_artifact.v0`, the submitted version id, and a `sha256:` hash.
+- Exported artifact also shows local-demo scope, affected rules, affected scenarios, validation snapshot hash, and approval rationale.
 - Re-exporting the same approved review does not change the displayed artifact hash.
 
 ## Data Safety

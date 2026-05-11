@@ -68,6 +68,8 @@ test("Manager can approve a submitted review and export the locked artifact", as
   await page.getByRole("button", { name: "Export approved artifact" }).click();
   await expect(page.getByText("skill_approval_artifact.v0")).toBeVisible();
   await expect(page.getByText(/sha256:[a-f0-9]{64}/)).toBeVisible();
+  await expect(page.getByText(/Affected scenarios: scenario\.invalid_budget\.chat, scenario\.invalid_budget\.voice/)).toBeVisible();
+  await expect(page.getByText(/Approval rationale: Submitted folder passed validation/)).toBeVisible();
   await expect(page.locator("body")).not.toContainText(forbiddenUiCopy);
   await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
 });

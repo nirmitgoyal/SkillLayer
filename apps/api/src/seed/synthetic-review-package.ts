@@ -31,6 +31,20 @@ export function buildSyntheticSkillFolderUpdate(): SkillFolderUpdate {
     chat_surface: "incomplete" as const,
     voice_surface: "incomplete" as const
   };
+  const scenarioEvidence = [
+    {
+      scenario_id: "scenario.invalid_budget.chat",
+      title: "Chat invalid budget response",
+      state: "updated_expected_outcome" as const,
+      reason: "Chat budget scenario covers the updated monthly budget rule."
+    },
+    {
+      scenario_id: "scenario.invalid_budget.voice",
+      title: "Voice invalid budget response",
+      state: "updated_expected_outcome" as const,
+      reason: "Voice budget scenario covers the updated monthly budget rule."
+    }
+  ];
 
   return parseSkillFolderUpdate({
     schema_version: "skill_folder_update.v0",
@@ -46,10 +60,13 @@ export function buildSyntheticSkillFolderUpdate(): SkillFolderUpdate {
       sanitized_reason: "Accommodation budget rule changed upstream"
     },
     previous_hash: sha256NormalizedText("org.synthetic:lead_qualification:budget.monthly_gbp:previous"),
-    update_hash: sha256NormalizedText(JSON.stringify({ files, changed_files: changedFiles, mapping, coverage })),
+    update_hash: sha256NormalizedText(
+      JSON.stringify({ files, changed_files: changedFiles, mapping, coverage, scenario_evidence: scenarioEvidence })
+    ),
     files,
     changed_files: changedFiles,
     mapping,
-    coverage
+    coverage,
+    scenario_evidence: scenarioEvidence
   });
 }

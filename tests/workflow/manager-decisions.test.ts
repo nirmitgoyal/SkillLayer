@@ -33,7 +33,12 @@ describe("manager decision commands", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function submitReadyDraft(): Promise<{ submittedVersionId: string; contentHash: string }> {
+  async function submitReadyDraft(
+    options: { withoutScenarioEvidence?: boolean; nonApprovableScenarioEvidence?: boolean } = {}
+  ): Promise<{
+    submittedVersionId: string;
+    contentHash: string;
+  }> {
     const appendResult = await store.appendCurrentReviewVersion({
       orgId: devAuth.orgId,
       reviewId,
@@ -48,18 +53,31 @@ describe("manager decision commands", () => {
         diffSnapshot: [],
         createdAt: readyCreatedAt
       }),
-      updateReview: (review, version) => ({
-        ...review,
-        state: "dev_draft",
-        currentVersionId: version.id,
-        packageSnapshot: {
+      updateReview: (review, version) => {
+        const packageSnapshot = {
           ...review.packageSnapshot,
           update_hash: review.packageHash,
-          mapping: { ...review.packageSnapshot.mapping, state: "mapped", warnings: [] },
-          coverage: { chat_surface: "complete", voice_surface: "complete" }
-        },
-        updatedAt: readyCreatedAt
-      })
+          mapping: { ...review.packageSnapshot.mapping, state: "mapped" as const, warnings: [] },
+          coverage: { chat_surface: "complete" as const, voice_surface: "complete" as const },
+          scenario_evidence: options.nonApprovableScenarioEvidence
+            ? review.packageSnapshot.scenario_evidence?.map((scenario) => ({
+                ...scenario,
+                state: "affected_review_required" as const
+              }))
+            : review.packageSnapshot.scenario_evidence
+        };
+        const effectivePackageSnapshot = options.withoutScenarioEvidence
+          ? (({ scenario_evidence: _scenarioEvidence, ...rest }) => rest)(packageSnapshot)
+          : packageSnapshot;
+
+        return {
+          ...review,
+          state: "dev_draft",
+          currentVersionId: version.id,
+          packageSnapshot: effectivePackageSnapshot,
+          updatedAt: readyCreatedAt
+        };
+      }
     });
     if (!appendResult.ok) {
       throw new Error(`Failed to make ready draft: ${appendResult.reason}`);
@@ -96,6 +114,28 @@ describe("manager decision commands", () => {
     const after = await store.getReviewWithCurrentVersion(devAuth.orgId, reviewId);
     expect(after?.review.state).toBe("approved");
     expect(after?.review.approvedVersionId).toBe(submitted.submittedVersionId);
+  });
+
+  it("approval requires explicit approvable scenario evidence", async () => {
+    const submitted = await submitReadyDraft({ withoutScenarioEvidence: true });
+    const result = await approveReview(store, managerAuth, {
+      reviewId,
+      submittedVersionId: submitted.submittedVersionId,
+      contentHash: submitted.contentHash
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "Conflict" });
+  });
+
+  it("approval rejects scenario evidence that still requires review", async () => {
+    const submitted = await submitReadyDraft({ nonApprovableScenarioEvidence: true });
+    const result = await approveReview(store, managerAuth, {
+      reviewId,
+      submittedVersionId: submitted.submittedVersionId,
+      contentHash: submitted.contentHash
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "Conflict" });
   });
 
   it("rejects wrong role, wrong state, stale version, and failed validation approvals", async () => {
@@ -198,6 +238,20 @@ describe("manager decision commands", () => {
     expect(second.value.artifact).toEqual(first.value.artifact);
     expect(first.value.artifact.artifact_hash).toBe(second.value.artifact.artifact_hash);
     expect(first.value.artifact.content_hash).toBe(submitted.contentHash);
+    expect(first.value.artifact.artifact_scope).toEqual({
+      environment: "local_demo",
+      production_approval: false,
+      retention: "resettable_local_store"
+    });
+    expect(first.value.artifact.evidence).toMatchObject({
+      affected_rule_ids: ["budget.monthly_gbp"],
+      affected_scenario_ids: ["scenario.invalid_budget.chat", "scenario.invalid_budget.voice"],
+      mapping_state: "mapped",
+      coverage_state: "complete"
+    });
+    expect(first.value.artifact.evidence.source_update_hash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(first.value.artifact.evidence.validation_snapshot_hash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(first.value.artifact.evidence.approval_rationale).toContain("passed validation");
     expect(JSON.stringify(first.value.artifact).toLowerCase()).not.toContain("n8n");
     expect(JSON.stringify(first.value.artifact).toLowerCase()).not.toContain("elevenlabs");
   });

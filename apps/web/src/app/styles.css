@@ -578,17 +578,22 @@ h2 {
     z-index: 12;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 6px;
+    gap: 4px;
     overflow-x: auto;
     border-bottom: 1px solid #202b38;
     background: #0d131b;
-    padding: 8px;
+    padding: 8px 6px;
   }
 
   .mobile-tabs__button {
-    min-width: 44px;
-    padding: 0 4px;
-    font-size: 0.95rem;
+    min-width: 0;
+    width: 100%;
+    padding: 0 2px;
+    overflow: hidden;
+    font-size: 0.82rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
   }
 
   .review-shell__main {

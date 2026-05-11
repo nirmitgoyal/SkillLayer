@@ -14,6 +14,11 @@ type BuildSkillApprovalArtifactInput = {
   submittedVersionId: string;
   submittedVersionNumber: number;
   contentHash: `sha256:${string}`;
+  sourceUpdateHash: `sha256:${string}`;
+  affectedRuleIds: string[];
+  affectedScenarioIds: string[];
+  validationSnapshotHash: `sha256:${string}`;
+  approvalRationale: string;
   folderSnapshot: FileSnapshot;
   approvedBy: string;
   approvedAt: string;
@@ -28,7 +33,7 @@ function exportAuditEventIdFor(reviewId: string, versionId: string): string {
   return `audit.export_approval_artifact.${reviewId}.${versionId}`;
 }
 
-function hashCanonicalJson(value: unknown): `sha256:${string}` {
+export function hashApprovalArtifactCanonicalJson(value: unknown): `sha256:${string}` {
   const canonical = canonicalize(value);
   if (canonical === undefined) {
     throw new Error("Approval artifact is not canonicalizable");
@@ -40,11 +45,25 @@ export function buildSkillApprovalArtifact(input: BuildSkillApprovalArtifactInpu
   const withoutArtifactHash = {
     schema_version: "skill_approval_artifact.v0" as const,
     artifact_id: artifactIdFor(input.reviewId, input.submittedVersionId),
+    artifact_scope: {
+      environment: "local_demo" as const,
+      production_approval: false as const,
+      retention: "resettable_local_store" as const
+    },
     review_id: input.reviewId,
     folder_label: "Lead_Qualification_Skill" as const,
     submitted_version_id: input.submittedVersionId,
     submitted_version_number: input.submittedVersionNumber,
     content_hash: input.contentHash,
+    evidence: {
+      source_update_hash: input.sourceUpdateHash,
+      affected_rule_ids: input.affectedRuleIds,
+      affected_scenario_ids: input.affectedScenarioIds,
+      validation_snapshot_hash: input.validationSnapshotHash,
+      mapping_state: "mapped" as const,
+      coverage_state: "complete" as const,
+      approval_rationale: input.approvalRationale
+    },
     approved_by: {
       user_id: input.approvedBy,
       role: "manager" as const
@@ -64,6 +83,6 @@ export function buildSkillApprovalArtifact(input: BuildSkillApprovalArtifactInpu
 
   return skillApprovalArtifactSchema.parse({
     ...withoutArtifactHash,
-    artifact_hash: hashCanonicalJson(withoutArtifactHash)
+    artifact_hash: hashApprovalArtifactCanonicalJson(withoutArtifactHash)
   });
 }

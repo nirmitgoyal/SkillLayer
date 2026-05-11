@@ -23,5 +23,9 @@
     "tests/**/*.ts",
     "vitest.config.ts"
   ],
-  "references": []
+  "references": [
+    { "path": "./packages/contracts" },
+    { "path": "./apps/api" },
+    { "path": "./apps/web" }
+  ]
 }

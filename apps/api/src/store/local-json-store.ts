@@ -314,6 +314,11 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       const version = data.versions.find(
         (candidate) => candidate.id === review.currentVersionId && candidate.reviewPackageId === review.id
       );
+
+      if (!version) {
+        return undefined;
+      }
+
       return clone({ review, version });
     },
 

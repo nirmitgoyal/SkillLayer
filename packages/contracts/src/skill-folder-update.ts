@@ -210,6 +210,10 @@ function impactBlockingCodes(update: SkillFolderUpdate): ImpactBlockingCode[] {
     blockingCodes.push("MappingUnmapped");
   }
 
+  if (update.mapping.warnings.includes("content_hash_stale")) {
+    blockingCodes.push("StaleContentHash");
+  }
+
   return blockingCodes;
 }
 
@@ -217,6 +221,7 @@ export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactRevi
   const blockingCodes = impactBlockingCodes(update);
   const hasMappingBlocker = blockingCodes.some((code) => code === "MappingAmbiguous" || code === "MappingUnmapped");
   const hasValidationBlocker = blockingCodes.length > 0;
+  const hasStaleContent = blockingCodes.includes("StaleContentHash");
 
   const affectedScenarios =
     update.scenario_evidence && update.scenario_evidence.length > 0
@@ -252,7 +257,7 @@ export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactRevi
     validation: {
       status: hasValidationBlocker ? "failed" : "passed",
       blocking_codes: blockingCodes,
-      content_hash_status: "fresh"
+      content_hash_status: hasStaleContent ? "stale" : "fresh"
     },
     approval: {
       state: hasMappingBlocker ? "blocked_mapping" : hasValidationBlocker ? "blocked_validation" : "needs_customer_review",

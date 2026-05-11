@@ -63,4 +63,21 @@ describe("stored snapshot validation materialization", () => {
     await expect(lstat(materializedFolder!)).rejects.toMatchObject({ code: "ENOENT" });
     expect(JSON.stringify(result)).not.toContain("skilllayer-review-");
   });
+
+  it("removes the materialized temp folder when validation throws", async () => {
+    const snapshot = await readValidSnapshot();
+    let materializedFolder: string | undefined;
+
+    await expect(
+      validateStoredFileSnapshotWithOptions(snapshot, {
+        validateFolder: (folderPath) => {
+          materializedFolder = folderPath;
+          throw new Error("synthetic validator failure");
+        }
+      })
+    ).rejects.toThrow("synthetic validator failure");
+
+    expect(materializedFolder).toBeDefined();
+    await expect(lstat(materializedFolder!)).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });

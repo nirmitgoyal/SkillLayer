@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "../..",
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": true,
+    "emitDeclarationOnly": true,
+    "outDir": "../../dist/api-types",
+    "tsBuildInfoFile": "../../.cache/apps-api.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "../../packages/contracts/src/**/*.ts", "../../src/**/*.ts"]
+}

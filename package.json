@@ -10,6 +10,13 @@
   "scripts": {
     "typecheck": "tsc --build --pretty false",
     "test": "vitest run",
+    "dev:api": "tsx apps/api/src/dev.ts",
+    "dev:web": "vite --config apps/web/vite.config.ts --host 127.0.0.1",
+    "build:api": "tsc -p apps/api/tsconfig.build.json",
+    "build:web": "vite build --config apps/web/vite.config.ts",
+    "test:unit": "vitest run tests/contracts tests/workflow tests/editor tests/read-models",
+    "test:api": "vitest run tests/api",
+    "test:e2e": "playwright test",
     "fixtures:lead-qualification": "tsx scripts/dev/write-lead-qualification-fixtures.ts",
     "prototype:impact-review": "tsx scripts/impact-review/render-prototype.ts",
     "validate:lead-qualification": "tsx scripts/lead-qualification/validate.ts",
@@ -17,11 +24,21 @@
     "scan:customer-artifacts": "tsx scripts/security/scan-customer-artifacts.ts"
   },
   "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@vitejs/plugin-react": "^6.0.1",
     "canonicalize": "3.0.0",
+    "fastify": "^5.8.5",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "vite": "^8.0.12",
     "zod": "4.4.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.59.1",
     "@types/node": "24.12.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "jsdom": "^29.1.1",
     "tsx": "4.21.0",
     "typescript": "6.0.3",
     "vitest": "4.1.5"

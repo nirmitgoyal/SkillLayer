@@ -53,6 +53,15 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     reply.status(500).send({ code: "Conflict", message: "Request could not be completed." });
   });
 
+  app.setNotFoundHandler((request, reply) => {
+    if (isApiRoute(request.url) && verifyLocalSession(request.headers.authorization) === undefined) {
+      reply.status(401).send({ code: "Unauthenticated", message: "Authentication is required." });
+      return;
+    }
+
+    reply.status(404).send({ code: "NotFound", message: "Route was not found." });
+  });
+
   app.addHook("preHandler", async (request, reply) => {
     if (!isApiRoute(request.url)) {
       return;

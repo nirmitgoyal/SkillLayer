@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { verifyLocalSession } from "../../apps/api/src/auth/local-session.js";
 import { buildServer } from "../../apps/api/src/server.js";
 import { createLocalJsonStore } from "../../apps/api/src/store/local-json-store.js";
 
@@ -26,7 +27,7 @@ describe("impact review API server", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function makeSubmittedReview(): Promise<void> {
+  async function makeReadyDraft(): Promise<string> {
     const store = createLocalJsonStore({ root });
     const appendResult = await store.appendCurrentReviewVersion({
       orgId: devAuth.orgId,
@@ -71,11 +72,18 @@ describe("impact review API server", () => {
       throw new Error(`Failed to create ready draft: ${appendResult.reason}`);
     }
 
+    return appendResult.version.id;
+  }
+
+  async function makeSubmittedReview(): Promise<void> {
+    const store = createLocalJsonStore({ root });
+    const versionId = await makeReadyDraft();
+
     const submitResult = await store.submitReviewIfCurrent({
       orgId: devAuth.orgId,
       reviewId,
       expectedState: "dev_draft",
-      expectedCurrentVersionId: appendResult.version.id,
+      expectedCurrentVersionId: versionId,
       submittedBy: devAuth.userId,
       submittedAt: "2026-05-11T05:01:00.000Z"
     });
@@ -84,6 +92,23 @@ describe("impact review API server", () => {
       throw new Error(`Failed to submit ready draft: ${submitResult.reason}`);
     }
   }
+
+  it("verifies local sessions with exact Bearer tokens and defensive role copies", () => {
+    expect(verifyLocalSession(undefined)).toBeUndefined();
+    expect(verifyLocalSession("local-dev")).toBeUndefined();
+    expect(verifyLocalSession("bearer local-dev")).toBeUndefined();
+    expect(verifyLocalSession("Bearer  local-dev")).toBeUndefined();
+    expect(verifyLocalSession("Bearer local-dev extra")).toBeUndefined();
+
+    const auth = verifyLocalSession("Bearer local-dev");
+    expect(auth).toEqual({ userId: "user.dev", orgId: "org.synthetic", roles: ["dev"] });
+    auth?.roles.push("admin");
+    expect(verifyLocalSession("Bearer local-dev")).toEqual({
+      userId: "user.dev",
+      orgId: "org.synthetic",
+      roles: ["dev"]
+    });
+  });
 
   it("GET /healthz returns a safe health response", async () => {
     const response = await app.inject({ method: "GET", url: "/healthz" });
@@ -95,11 +120,64 @@ describe("impact review API server", () => {
     expect(response.body.toLowerCase()).not.toContain("token");
   });
 
+  it("sets CORS headers only for local web origins", async () => {
+    const allowed = await app.inject({
+      method: "GET",
+      url: "/healthz",
+      headers: { origin: "http://127.0.0.1:5173" }
+    });
+    const disallowed = await app.inject({
+      method: "GET",
+      url: "/healthz",
+      headers: { origin: "https://example.invalid" }
+    });
+
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.headers["access-control-allow-origin"]).toBe("http://127.0.0.1:5173");
+    expect(disallowed.statusCode).toBe(200);
+    expect(disallowed.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
   it("GET /api/reviews requires auth", async () => {
     const response = await app.inject({ method: "GET", url: "/api/reviews" });
 
     expect(response.statusCode).toBe(401);
     expect(response.json()).toMatchObject({ code: "Unauthenticated" });
+  });
+
+  it("GET /api/me returns the authenticated local user without session tokens", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/me",
+      headers: { authorization: "Bearer local-manager" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      user: {
+        id: "user.manager",
+        orgId: "org.synthetic",
+        roles: ["manager"],
+        displayName: "Manager Reviewer",
+        email: "manager@skilllayer.local"
+      }
+    });
+    expect(response.body.toLowerCase()).not.toContain("local-manager");
+  });
+
+  it("returns API-shaped errors for authenticated unknown API routes", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/unknown",
+      headers: { authorization: "Bearer local-dev" },
+      payload: { raw_payload: "sync to n8n after update" }
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ code: "NotFound", message: "Route was not found." });
+    expect(response.body).not.toContain("statusCode");
+    expect(response.body).not.toContain("error");
+    expect(response.body.toLowerCase()).not.toContain("sync to n8n");
   });
 
   it("GET /api/reviews returns the developer queue without raw downstream targets", async () => {
@@ -140,6 +218,91 @@ describe("impact review API server", () => {
     });
   });
 
+  it("enforces admin access and returns local users with roles", async () => {
+    const forbidden = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { authorization: "Bearer local-manager" }
+    });
+    const allowed = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { authorization: "Bearer local-admin" }
+    });
+
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toMatchObject({ code: "Forbidden" });
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.json()).toMatchObject({
+      users: expect.arrayContaining([
+        expect.objectContaining({ id: "user.dev", roles: ["dev"] }),
+        expect.objectContaining({ id: "user.manager", roles: ["manager"] }),
+        expect.objectContaining({ id: "user.admin", roles: ["admin"] })
+      ])
+    });
+    expect(allowed.body.toLowerCase()).not.toContain("local-admin");
+  });
+
+  it("stores safe comments and returns display names through detail", async () => {
+    const commentResponse = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/comments`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { body: "Please confirm scenario coverage before customer approval." }
+    });
+
+    expect(commentResponse.statusCode).toBe(200);
+    expect(commentResponse.json()).toMatchObject({
+      result: {
+        commentId: expect.stringMatching(/^comment\./)
+      }
+    });
+
+    const detailResponse = await app.inject({
+      method: "GET",
+      url: `/api/reviews/${reviewId}`,
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    expect(detailResponse.statusCode).toBe(200);
+    expect(detailResponse.json()).toMatchObject({
+      review: {
+        comments: [
+          {
+            authorName: "Manager Reviewer",
+            body: "Please confirm scenario coverage before customer approval."
+          }
+        ]
+      }
+    });
+  });
+
+  it("submit route blocks unready drafts and submits ready drafts", async () => {
+    const blocked = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/submit`,
+      headers: { authorization: "Bearer local-dev" },
+      payload: {}
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json()).toMatchObject({ code: "SubmitBlocked" });
+
+    const versionId = await makeReadyDraft();
+    const submitted = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/submit`,
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    expect(submitted.statusCode).toBe(200);
+    expect(submitted.json()).toEqual({
+      result: {
+        state: "submitted",
+        submittedVersionId: versionId
+      }
+    });
+  });
+
   it("rejects manager draft saves", async () => {
     const response = await app.inject({
       method: "POST",
@@ -163,6 +326,19 @@ describe("impact review API server", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ code: "InvalidInput" });
     expect(response.body).not.toContain("42");
+  });
+
+  it("returns a generic 400 for invalid submit bodies", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/submit`,
+      headers: { authorization: "Bearer local-dev" },
+      payload: { raw_payload: "sync to n8n after update" }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: "InvalidInput" });
+    expect(response.body.toLowerCase()).not.toContain("sync to n8n");
   });
 
   it("rejects import request bodies instead of accepting raw customer payloads", async () => {

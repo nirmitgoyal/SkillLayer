@@ -559,8 +559,9 @@ h2 {
   }
 
   .mobile-tabs__button {
-    min-width: 92px;
-    padding: 0 8px;
+    min-width: 44px;
+    padding: 0 4px;
+    font-size: 0.95rem;
   }
 
   .review-shell__main {

@@ -32,9 +32,15 @@ export function ReviewShell({ detail, activeMobileTab, onMobileTabChange, childr
   const blockerSummary =
     detail === undefined
       ? "Select a review"
-      : detail.submitReadiness.blockers.length === 0
-        ? "No server blockers returned"
-        : detail.submitReadiness.blockers.map((blocker) => blocker.message).join("; ");
+      : detail.state === "approved"
+        ? "Approved artifact ready"
+        : detail.state === "submitted"
+          ? "Ready for Manager decision"
+          : detail.state === "changes_requested"
+            ? "Changes requested"
+            : detail.submitReadiness.blockers.length === 0
+              ? "No server blockers returned"
+              : detail.submitReadiness.blockers.map((blocker) => blocker.message).join("; ");
 
   return (
     <div className="review-shell">

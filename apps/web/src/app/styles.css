@@ -508,12 +508,17 @@ h2 {
     width: 184px;
   }
 
-  .context-rail {
-    display: none;
-  }
-
   .workspace-grid {
     grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  }
+
+  .context-rail {
+    display: grid;
+    grid-column: 2;
+    position: static;
+    max-height: none;
+    border-top: 1px solid #202b38;
+    border-left: 0;
   }
 }
 
@@ -538,6 +543,10 @@ h2 {
 
   .product-rail__nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .context-rail {
+    display: none;
   }
 
   .state-strip {

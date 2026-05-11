@@ -195,6 +195,12 @@ function assertApprovalArtifactReviewExists(data: StoreData, artifact: ApprovalA
   if (review === undefined) {
     throw new Error("Review package not found");
   }
+  if (review.state !== "approved") {
+    throw new Error("Review not approved");
+  }
+  if (review.approvedVersionId !== artifact.approvedVersionId) {
+    throw new Error("approvedVersionId mismatch");
+  }
   return review;
 }
 
@@ -681,7 +687,13 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
     async upsertApprovalArtifact(artifact: ApprovalArtifactRecord) {
       return mutate((data) => {
         assertApprovalArtifactReviewExists(data, artifact);
-        const existing = data.approvalArtifacts.find((candidate) => candidate.id === artifact.id);
+        const existing = data.approvalArtifacts.find(
+          (candidate) =>
+            candidate.id === artifact.id &&
+            candidate.orgId === artifact.orgId &&
+            candidate.reviewId === artifact.reviewId &&
+            candidate.approvedVersionId === artifact.approvedVersionId
+        );
         if (existing !== undefined) {
           return { data, result: clone(existing) };
         }

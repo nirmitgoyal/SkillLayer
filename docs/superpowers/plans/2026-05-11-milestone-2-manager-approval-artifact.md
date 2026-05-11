@@ -12,7 +12,7 @@
 
 ## Source Inputs
 
-- Engineering test plan: `/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/nirmit-main-eng-review-test-plan-20260511-193137.md`
+- Engineering test plan: Referenced in planning session (ephemeral)
 - Existing Milestone 1 plan: `docs/superpowers/plans/2026-05-11-milestone-1-impact-review-app.md`
 - Existing app docs: `docs/impact-review-app.md`, `docs/impact-review-qa.md`
 - Existing local app implementation: `apps/api`, `apps/web`, `packages/contracts`, `tests`

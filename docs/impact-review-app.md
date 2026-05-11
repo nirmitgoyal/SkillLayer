@@ -69,17 +69,17 @@ Dev:
 Manager:
 
 - Sees submitted, changes-requested, and approved review context.
-- Can approve a submitted review only when the submitted version, validation state, mapping state, scenario coverage, and content hash are ready.
-- Can request changes with a required safe comment.
-- Can export `skill_approval_artifact.v0` after approval.
+- Approves a submitted review only when the submitted version, validation state, mapping state, scenario coverage, and content hash are ready.
+- Requests changes and must include a safe comment.
+- Exports the `skill_approval_artifact.v0` artifact upon approval.
 - Cannot edit skill folder files.
 
 Admin:
 
-- Can inspect all synthetic review queue states.
-- Can inspect seeded users and their local roles.
-- Can export `skill_approval_artifact.v0` after approval.
-- Role mutation is intentionally non-persistent in the local store.
+- Has access to all synthetic review queue states.
+- Inspects seeded users and their local roles.
+- Exports the `skill_approval_artifact.v0` artifact upon approval.
+- Role mutations remain non-persistent in the local store.
 
 ## Submit Blockers
 

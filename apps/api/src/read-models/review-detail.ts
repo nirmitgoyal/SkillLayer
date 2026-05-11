@@ -79,18 +79,20 @@ function allowedActionsFor(auth: AuthContext, state: ReviewState): ReviewDetail[
   return orderedActions.filter((action) => actions.has(action));
 }
 
-function approvalDecisionFor(
+async function approvalDecisionFor(
+  store: LocalJsonStore,
   review: ReviewPackageRecord,
   version: ReviewVersionRecord,
   users: SeededUser[]
-): ReviewDetail["approvalDecision"] {
+): Promise<ReviewDetail["approvalDecision"]> {
   if (review.state === "approved" && review.approvedBy && review.approvedAt && review.approvedVersionId) {
+    const approvedVersion = await store.getVersion(review.approvedVersionId);
     return {
       state: "approved",
       decidedBy: displayNameFor(users, review.approvedBy),
       decidedAt: review.approvedAt,
       submittedVersionId: review.approvedVersionId,
-      contentHash: version.contentHash
+      contentHash: approvedVersion?.contentHash ?? version.contentHash
     };
   }
 
@@ -171,7 +173,7 @@ export async function buildReviewDetail(
       body: comment.body,
       createdAt: comment.createdAt
     })),
-    approvalDecision: approvalDecisionFor(current.review, current.version, users),
+    approvalDecision: await approvalDecisionFor(store, current.review, current.version, users),
     approvalArtifact: await approvalArtifactFor(store, current.review),
     allowedActions: allowedActionsFor(auth, current.review.state)
   };

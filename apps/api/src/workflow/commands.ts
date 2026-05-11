@@ -613,6 +613,13 @@ export async function exportApprovalArtifact(
     return commandFailure("Conflict", "Approved review version was not found.");
   }
 
+  if (
+    typeof approvedVersion.contentHash !== "string" ||
+    !approvedVersion.contentHash.startsWith("sha256:")
+  ) {
+    return commandFailure("Conflict", "Approved version contentHash is invalid.");
+  }
+
   const artifact = buildSkillApprovalArtifact({
     reviewId: current.review.reviewId,
     submittedVersionId: approvedVersion.id,

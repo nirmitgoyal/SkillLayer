@@ -79,7 +79,7 @@ function canReadDetail(auth: AuthContext, state: ReviewState): boolean {
   return (hasRole(auth, "dev") && developerDetailStates.has(state)) || (hasRole(auth, "manager") && state === "submitted");
 }
 
-function hasUnsupportedImportBody(body: unknown): boolean {
+function hasUnsupportedEmptyBody(body: unknown): boolean {
   return body !== undefined && (typeof body !== "object" || body === null || Array.isArray(body) || Object.keys(body).length > 0);
 }
 
@@ -122,7 +122,7 @@ export function registerReviewRoutes(app: FastifyInstance, options: { store: Loc
       return sendUnauthenticated(reply);
     }
 
-    if (hasUnsupportedImportBody(request.body)) {
+    if (hasUnsupportedEmptyBody(request.body)) {
       return invalidInput(reply);
     }
 
@@ -183,7 +183,7 @@ export function registerReviewRoutes(app: FastifyInstance, options: { store: Loc
     }
 
     const params = parseReviewParams(request.params);
-    if (params === undefined) {
+    if (params === undefined || hasUnsupportedEmptyBody(request.body)) {
       return invalidInput(reply);
     }
 

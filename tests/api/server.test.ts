@@ -403,10 +403,22 @@ describe("impact review API server", () => {
         artifact: {
           schema_version: "skill_approval_artifact.v0",
           review_id: reviewId,
-          submitted_version_id: versionId
+          submitted_version_id: versionId,
+          artifact_scope: {
+            environment: "local_demo",
+            production_approval: false,
+            retention: "resettable_local_store"
+          },
+          evidence: {
+            affected_rule_ids: ["budget.monthly_gbp"],
+            affected_scenario_ids: ["scenario.invalid_budget.chat", "scenario.invalid_budget.voice"],
+            mapping_state: "mapped",
+            coverage_state: "complete"
+          }
         }
       }
     });
+    expect(exportResponse.json().result.artifact.evidence.approval_rationale).toContain("passed validation");
     expect(exportResponse.body.toLowerCase()).not.toContain("n8n");
     expect(exportResponse.body.toLowerCase()).not.toContain("elevenlabs");
   });

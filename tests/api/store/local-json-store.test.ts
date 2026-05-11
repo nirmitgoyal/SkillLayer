@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createLocalJsonStore, resetLocalJsonStore } from "../../../apps/api/src/store/local-json-store.js";
 import type { ApprovalArtifactRecord } from "../../../apps/api/src/store/types.js";
+import { downstreamSurfaceLabels, requiredFolderFiles } from "../../../packages/contracts/src/index.js";
 
 describe("local JSON review store", () => {
   let root: string;
@@ -340,17 +341,37 @@ describe("local JSON review store", () => {
         schema_version: "skill_approval_artifact.v0",
         artifact_id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
         artifact_hash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        artifact_scope: {
+          environment: "local_demo",
+          production_approval: false,
+          retention: "resettable_local_store"
+        },
         review_id: review.reviewId,
         folder_label: "Lead_Qualification_Skill",
         submitted_version_id: "review-version.ready.2",
         submitted_version_number: 2,
         content_hash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        evidence: {
+          source_update_hash: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          affected_rule_ids: ["budget.monthly_gbp"],
+          affected_scenario_ids: ["scenario.invalid_budget.chat", "scenario.invalid_budget.voice"],
+          validation_snapshot_hash: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          mapping_state: "mapped",
+          coverage_state: "complete",
+          approval_rationale: "Submitted folder passed validation with mapped impact and complete scenario coverage."
+        },
         approved_by: { user_id: "user.manager", role: "manager" },
         approved_at: "2026-05-11T05:02:00.000Z",
         approval_audit_event_id: "audit.approve.review.budget.2026-05-11.2",
         export_audit_event_id: "audit.export_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
-        locked_files: [],
-        downstream_surfaces: []
+        locked_files: requiredFolderFiles.map((file) => ({
+          file,
+          content_hash: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        })),
+        downstream_surfaces: [
+          { id: "chat_surface", label: downstreamSurfaceLabels.chat_surface },
+          { id: "voice_surface", label: downstreamSurfaceLabels.voice_surface }
+        ]
       },
       exportedAt: "2026-05-11T05:03:00.000Z"
     } satisfies ApprovalArtifactRecord;

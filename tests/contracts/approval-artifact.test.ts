@@ -12,11 +12,25 @@ const artifact = {
   schema_version: "skill_approval_artifact.v0",
   artifact_id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
   artifact_hash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  artifact_scope: {
+    environment: "local_demo",
+    production_approval: false,
+    retention: "resettable_local_store"
+  },
   review_id: "review.budget.2026-05-11",
   folder_label: "Lead_Qualification_Skill",
   submitted_version_id: "review-version.ready.2",
   submitted_version_number: 2,
   content_hash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  evidence: {
+    source_update_hash: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    affected_rule_ids: ["budget_rule.fall_2026"],
+    affected_scenario_ids: ["scenario.invalid_budget.chat", "scenario.invalid_budget.voice"],
+    validation_snapshot_hash: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    mapping_state: "mapped",
+    coverage_state: "complete",
+    approval_rationale: "Budget rule update is covered by chat and voice invalid-budget scenarios."
+  },
   approved_by: {
     user_id: "user.manager",
     role: "manager"
@@ -52,6 +66,18 @@ describe("skill approval artifact contract", () => {
       parseSkillApprovalArtifact({
         ...artifact,
         raw_payload: "sync to n8n"
+      })
+    ).toThrow();
+  });
+
+  it("rejects unsafe approval rationale copy", () => {
+    expect(() =>
+      parseSkillApprovalArtifact({
+        ...artifact,
+        evidence: {
+          ...artifact.evidence,
+          approval_rationale: "Call student@example.com before approving this version."
+        }
       })
     ).toThrow();
   });

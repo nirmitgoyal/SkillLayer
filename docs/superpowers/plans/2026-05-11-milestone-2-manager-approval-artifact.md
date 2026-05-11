@@ -1,8 +1,9 @@
+<!-- /autoplan restore point: /Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/main-autoplan-restore-20260511-222244.md -->
 # Milestone 2 Manager Approval Artifact Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add the local Manager approve/request-changes loop and deterministic locked `skill_approval_artifact.v0` export for the submitted `Lead_Qualification_Skill` review.
+**Goal:** Add the local Manager approve/request-changes loop and deterministic locked `skill_approval_artifact.v0` evidence packet for the submitted `Lead_Qualification_Skill` review.
 
 **Architecture:** Extend the existing Milestone 1 local app without introducing hosted auth, hosted storage, database migrations, deployment, real customer folders, or downstream writes. The Fastify API remains the source of truth for role checks, state transitions, audit events, exported artifact generation, and read models; React renders only API DTOs and safe copy.
 
@@ -17,6 +18,19 @@
 - Existing app docs: `docs/impact-review-app.md`, `docs/impact-review-qa.md`
 - Existing local app implementation: `apps/api`, `apps/web`, `packages/contracts`, `tests`
 
+## Accepted /autoplan Premise Revision
+
+Milestone 2 remains a local Manager approve/request-changes workflow, but the exported artifact is not just a hash receipt. It must be a buyer-trust evidence packet that explains why the submitted skill folder is safe to approve without showing raw CRM data.
+
+The artifact must lock:
+
+- Local-demo scope semantics: this is a resettable local proof, not production approval or retention.
+- The interpreted change trace: source update hash, affected rule IDs, and affected scenario IDs.
+- The validation proof: validation snapshot hash, mapping state, coverage state, and submitted folder content hash.
+- The approval rationale: a short Manager-safe reason that can be read by a buyer or implementation owner.
+
+Buyer acceptance test: Shailendra or an equivalent University Living approver should be able to inspect the packet and answer, "I understand what changed, which scenarios were affected, why validation passed, and what can be handed to the chat or voice implementation owner next."
+
 ## Scope Boundary
 
 Milestone 2 includes:
@@ -25,7 +39,7 @@ Milestone 2 includes:
 - Manager-only request-changes with a required safe comment.
 - Dev return path from `changes_requested` into a new draft version.
 - Approved review read-only state for Dev, Manager, and Admin.
-- Manager/Admin export of deterministic `skill_approval_artifact.v0` after approval.
+- Manager/Admin export of deterministic `skill_approval_artifact.v0` evidence packet after approval.
 - Idempotent export for the same approved version.
 - Audit events for approve, request changes, and export.
 - Unit, API, read-model, E2E, docs, and forbidden-copy coverage.
@@ -147,11 +161,25 @@ export type SkillApprovalArtifact = {
   schema_version: "skill_approval_artifact.v0";
   artifact_id: string;
   artifact_hash: `sha256:${string}`;
+  artifact_scope: {
+    environment: "local_demo";
+    production_approval: false;
+    retention: "resettable_local_store";
+  };
   review_id: string;
   folder_label: "Lead_Qualification_Skill";
   submitted_version_id: string;
   submitted_version_number: number;
   content_hash: `sha256:${string}`;
+  evidence: {
+    source_update_hash: `sha256:${string}`;
+    affected_rule_ids: string[];
+    affected_scenario_ids: string[];
+    validation_snapshot_hash: `sha256:${string}`;
+    mapping_state: "mapped";
+    coverage_state: "complete";
+    approval_rationale: string;
+  };
   approved_by: {
     user_id: string;
     role: "manager";
@@ -200,11 +228,25 @@ const artifact = {
   schema_version: "skill_approval_artifact.v0",
   artifact_id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
   artifact_hash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  artifact_scope: {
+    environment: "local_demo",
+    production_approval: false,
+    retention: "resettable_local_store"
+  },
   review_id: "review.budget.2026-05-11",
   folder_label: "Lead_Qualification_Skill",
   submitted_version_id: "review-version.ready.2",
   submitted_version_number: 2,
   content_hash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  evidence: {
+    source_update_hash: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    affected_rule_ids: ["budget_rule.fall_2026"],
+    affected_scenario_ids: ["scenario.invalid_budget.chat", "scenario.invalid_budget.voice"],
+    validation_snapshot_hash: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    mapping_state: "mapped",
+    coverage_state: "complete",
+    approval_rationale: "Budget rule update is covered by chat and voice invalid-budget scenarios."
+  },
   approved_by: {
     user_id: "user.manager",
     role: "manager"
@@ -312,6 +354,26 @@ const lockedFileSchema = z
   })
   .strict();
 
+const artifactScopeSchema = z
+  .object({
+    environment: z.literal("local_demo"),
+    production_approval: z.literal(false),
+    retention: z.literal("resettable_local_store")
+  })
+  .strict();
+
+const evidenceSchema = z
+  .object({
+    source_update_hash: sha256HashSchema,
+    affected_rule_ids: z.array(safeIdSchema).min(1),
+    affected_scenario_ids: z.array(safeIdSchema).min(1),
+    validation_snapshot_hash: sha256HashSchema,
+    mapping_state: z.literal("mapped"),
+    coverage_state: z.literal("complete"),
+    approval_rationale: z.string().min(20).max(500)
+  })
+  .strict();
+
 const downstreamSurfaceSchema = z.discriminatedUnion("id", [
   z
     .object({
@@ -334,11 +396,13 @@ export const skillApprovalArtifactSchema = z
     schema_version: z.literal(skillApprovalArtifactSchemaVersion),
     artifact_id: safeIdSchema,
     artifact_hash: sha256HashSchema,
+    artifact_scope: artifactScopeSchema,
     review_id: safeIdSchema,
     folder_label: z.literal("Lead_Qualification_Skill"),
     submitted_version_id: safeIdSchema,
     submitted_version_number: z.number().int().positive(),
     content_hash: sha256HashSchema,
+    evidence: evidenceSchema,
     approved_by: z
       .object({
         user_id: safeIdSchema,
@@ -1139,6 +1203,11 @@ type BuildSkillApprovalArtifactInput = {
   submittedVersionId: string;
   submittedVersionNumber: number;
   contentHash: `sha256:${string}`;
+  sourceUpdateHash: `sha256:${string}`;
+  affectedRuleIds: string[];
+  affectedScenarioIds: string[];
+  validationSnapshotHash: `sha256:${string}`;
+  approvalRationale: string;
   folderSnapshot: FileSnapshot;
   approvedBy: string;
   approvedAt: string;
@@ -1165,11 +1234,25 @@ export function buildSkillApprovalArtifact(input: BuildSkillApprovalArtifactInpu
   const withoutArtifactHash = {
     schema_version: "skill_approval_artifact.v0" as const,
     artifact_id: artifactIdFor(input.reviewId, input.submittedVersionId),
+    artifact_scope: {
+      environment: "local_demo" as const,
+      production_approval: false as const,
+      retention: "resettable_local_store" as const
+    },
     review_id: input.reviewId,
     folder_label: "Lead_Qualification_Skill" as const,
     submitted_version_id: input.submittedVersionId,
     submitted_version_number: input.submittedVersionNumber,
     content_hash: input.contentHash,
+    evidence: {
+      source_update_hash: input.sourceUpdateHash,
+      affected_rule_ids: input.affectedRuleIds,
+      affected_scenario_ids: input.affectedScenarioIds,
+      validation_snapshot_hash: input.validationSnapshotHash,
+      mapping_state: "mapped" as const,
+      coverage_state: "complete" as const,
+      approval_rationale: input.approvalRationale
+    },
     approved_by: {
       user_id: input.approvedBy,
       role: "manager" as const
@@ -2503,3 +2586,89 @@ Expected: clean working tree.
 - Scope check: Hosted auth, hosted database, database migrations, production deployment, and downstream writes are explicitly excluded in the boundary, docs task, and final diff review.
 - Type consistency: State names are `changes_requested` and `approved`; action name is `export_approval_artifact`; artifact schema version is `skill_approval_artifact.v0`; route names match the eng-review plan.
 - Risk callout: The E2E setup needs a reliable ready-submitted review. Prefer a test-only route guarded by `NODE_ENV === "test"` if direct API setup remains awkward; do not seed the JSON store behind the running API process.
+
+---
+
+## /autoplan Phase 1 - CEO Premise Gate
+
+Review started: 2026-05-11
+Base branch: `main`
+Target plan: `docs/superpowers/plans/2026-05-11-milestone-2-manager-approval-artifact.md`
+
+### Premise Challenge
+
+| Premise | Evidence Checked | Verdict | Risk |
+| --- | --- | --- | --- |
+| Milestone 2 should add local Manager approve/request-changes and deterministic `skill_approval_artifact.v0` export. | Plan goal and boundary; `docs/impact-review-app.md`; `TODOS.md`; existing app/contracts/API/web files. | Plausible but not yet proven as the highest-leverage buyer proof. | A local approval workflow can look like generic approval software unless the artifact captures SkillLayer's unique interpreted evidence chain. |
+| Local-only remains the right boundary for this milestone. | Plan exclusions; docs graduation gates; synthetic fixture boundary; no hosted auth/database/deploy in scope. | Accepted for safety, but needs explicit local-demo semantics. | Buyers may ask whether their team can actually use it; the milestone must not imply production approval or retention. |
+| `Manager` is the right approver role to harden into contracts now. | Plan role model; artifact schema `approved_by.role: "manager"`; local personas. | Questionable. | The real approver may be customer ops, founder, implementation owner, or CS; hard-coding Manager can create product debt. |
+| Hash-locked exported artifact is enough to prove approval. | Artifact contract in the plan; current app docs; lead-qualification folder contract. | Not enough. | Hashes prove content stability, not why the change was safe, what scenario evidence was reviewed, or what the implementation owner should trust. |
+
+### What Already Exists
+
+| Sub-problem | Existing Code / Docs |
+| --- | --- |
+| Lead-qualification folder validation and content locks | `src/lead-qualification/*`, `docs/lead-qualification-folder.md`, synthetic fixtures. |
+| Impact review app shell and local workflow | `apps/api`, `apps/web`, `packages/contracts`, `tests/e2e/impact-review.spec.ts`. |
+| Safe UI/product language | `DESIGN.md`, `docs/impact-review-design.md`, forbidden-copy tests and scans. |
+| Local milestone documentation | `docs/impact-review-app.md`, `docs/impact-review-qa.md`, `TODOS.md`. |
+
+### Dream State Delta
+
+```text
+CURRENT
+  Local synthetic app can review an updated Lead_Qualification_Skill package.
+
+THIS PLAN
+  Local Manager can approve/request changes and export a deterministic artifact.
+
+12-MONTH IDEAL
+  A real customer approver trusts a SkillLayer evidence packet that traces an upstream change
+  to affected rules, affected scenarios, validation state, approved folder hashes, and
+  implementation-owner handoff without exposing raw CRM data.
+```
+
+Delta: this plan adds approval mechanics, but the artifact must carry the interpreted evidence chain to become buyer-trust proof instead of a generic approval receipt.
+
+### Implementation Alternatives
+
+| Option | Description | Effort | Risk | CEO Verdict |
+| --- | --- | ---: | --- | --- |
+| A | Keep the current Manager approval/export plan unchanged. | S | Generic approval flow may not prove the buyer-trust wedge. | User's original direction; safe to continue only if the user confirms. |
+| B | Keep the local Manager workflow, but revise the plan so `skill_approval_artifact.v0` becomes an evidence-rich approval packet with affected rules/scenarios, validation snapshot hash, mapping/coverage summary, local-demo semantics, and buyer acceptance script. | M | More files and tests, but stays inside the current milestone blast radius. | Recommended by `/autoplan` principles because it preserves momentum while fixing the core strategic gap. |
+| C | Pause Manager workflow hardening and build a shareable buyer-review packet/prototype first. | M | May discard useful local app mechanics already present. | Viable if buyer validation is the only immediate goal. |
+
+### CEO Dual Voices - Consensus Table
+
+| Dimension | Claude Subagent | Codex | Consensus |
+| --- | --- | --- | --- |
+| Premises valid? | Approval/export premise is plausible but insufficiently buyer-validated. | Do not implement unchanged; approval artifact is not proven as next proof. | DISAGREE with current premise as complete. |
+| Right problem to solve? | Stronger problem is buyer trust in the changed skill folder evidence. | Stronger problem is customer-readable approval packet for interpreted change. | CONFIRMED reframe needed. |
+| Scope calibration correct? | Local-only is safe, but artifact needs richer evidence. | Local-only can disappoint buyers unless framed as demo proof. | CONFIRMED local boundary needs sharper semantics. |
+| Alternatives sufficiently explored? | No; static evidence packet and hosted read-only demo not compared. | No; buyer-review packet dismissed too quickly. | CONFIRMED gap. |
+| Competitive/market risks covered? | Generic approval UI is commodity. | Approve/request changes is table stakes. | CONFIRMED risk. |
+| 6-month trajectory sound? | Risk of polished approval state nobody treats as real. | Risk fake-token local workflow is not usable by real team. | CONFIRMED concern. |
+
+### CODEX SAYS (CEO - strategy challenge)
+
+Codex's strategic verdict: do not implement the plan unchanged. It found that the plan is engineering-complete for a local simulated approval system but does not establish that the approval artifact is the right next buyer proof. Its strongest objection is that the artifact locks file hashes and downstream surface labels without carrying the decision story: changed rule, affected scenarios, unresolved assumptions, why approval is safe, and what implementation owners should do next.
+
+### CLAUDE SUBAGENT (CEO - strategic independence)
+
+The subagent found the same strategic gap: Manager approval/export is coherent, but the artifact must lock enough business evidence to support the auditable workflow promise. It recommended adding `skill_folder_update` trace identity, affected rule/scenario IDs, validation snapshot hash, mapping/coverage summary, and approved rationale.
+
+### Premise Gate
+
+This is a User Challenge because both outside voices recommend changing the stated direction. The user's original direction remains valid unless explicitly changed.
+
+Recommendation: choose Option B. It keeps the local Manager approve/request-changes loop but changes the artifact and acceptance criteria into buyer-trust evidence, which is the differentiated SkillLayer wedge.
+
+<!-- AUTONOMOUS DECISION LOG -->
+## Decision Audit Trail
+
+| # | Phase | Decision | Classification | Principle | Rationale | Rejected |
+|---|-------|----------|----------------|-----------|-----------|----------|
+| 1 | Phase 0 | Target latest plan file `2026-05-11-milestone-2-manager-approval-artifact.md`. | Mechanical | P6 Bias toward action | Latest modified plan and current repo docs point to Milestone 2 as active review target. | Asking for a file path before inspecting repo evidence. |
+| 2 | Phase 0 | Treat UI scope as in-scope. | Mechanical | P1 Choose completeness | Plan changes review actions, workspace behavior, frontend client calls, and E2E UI flows. | Skipping design review. |
+| 3 | Phase 0 | Treat DX scope as in-scope. | Mechanical | P1 Choose completeness | Plan changes contracts, API routes, commands, docs, tests, and local developer verification. | Skipping DX review. |
+| 4 | Phase 1 | Use SELECTIVE EXPANSION review mode. | Mechanical | P2 Boil lakes | Current plan is close but needs targeted scope additions inside the same milestone blast radius. | Full product expansion or scope reduction. |

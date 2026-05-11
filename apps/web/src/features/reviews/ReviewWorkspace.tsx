@@ -177,7 +177,19 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
       setExportState("idle");
       setMessage("Approved artifact exported.");
       await onRefresh(detail.reviewId);
-      setExportedArtifactSummary(`${artifact.schema_version}\n${artifact.artifact_hash}\n${artifact.submitted_version_id}`);
+      setExportedArtifactSummary(
+        [
+          artifact.schema_version,
+          artifact.artifact_hash,
+          artifact.submitted_version_id,
+          `Scope: ${artifact.artifact_scope.environment}; production approval: ${artifact.artifact_scope.production_approval ? "yes" : "no"}`,
+          `Source update: ${artifact.evidence.source_update_hash}`,
+          `Affected rules: ${artifact.evidence.affected_rule_ids.join(", ")}`,
+          `Affected scenarios: ${artifact.evidence.affected_scenario_ids.join(", ")}`,
+          `Validation snapshot: ${artifact.evidence.validation_snapshot_hash}`,
+          `Approval rationale: ${artifact.evidence.approval_rationale}`
+        ].join("\n")
+      );
     } catch (error) {
       setExportState("error");
       setMessage(error instanceof Error ? error.message : "Artifact export failed.");

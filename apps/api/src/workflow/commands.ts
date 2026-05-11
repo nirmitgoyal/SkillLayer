@@ -29,7 +29,7 @@ const requiredFolderFileSet = new Set<string>(requiredFolderFiles);
 const editableFolderFileSet = new Set<string>(editableFolderFiles);
 const maxCommandTextLength = 400_000;
 const maxCommentLength = 4_000;
-const editableReviewStates = ["updated", "dev_draft", "stale_after_update"] satisfies ReviewState[];
+const editableReviewStates = ["updated", "dev_draft", "changes_requested", "stale_after_update"] satisfies ReviewState[];
 const editableReviewStateSet: ReadonlySet<ReviewState> = new Set(editableReviewStates);
 const forbiddenCommandTextPattern =
   /\b(?:crm record|raw payload|raw crm|sync to n8n|sync to tool|write to elevenlabs|write to workflow|assign owner|due date|verified live|raw before|raw after|before value|after value)\b/i;

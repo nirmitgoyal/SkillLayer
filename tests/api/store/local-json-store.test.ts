@@ -237,4 +237,128 @@ describe("local JSON review store", () => {
     expect(current?.review.currentVersionId).toBe(nextVersion.id);
     expect(current?.version?.id).toBe(nextVersion.id);
   });
+
+  it("approves a submitted current version atomically", async () => {
+    const store = createLocalJsonStore({ root });
+    await resetLocalJsonStore(store);
+    const current = await store.getReviewWithCurrentVersion("org.synthetic", "review.budget.2026-05-11");
+    const version = {
+      ...current!.version!,
+      id: "review-version.ready.2",
+      versionNumber: 2,
+      validationSnapshot: { status: "passed" as const, generatedAt: "2026-05-11T05:00:00.000Z", blockerCodes: [] },
+      contentHash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      createdAt: "2026-05-11T05:00:00.000Z"
+    };
+    const review = await store.appendVersionAndUpdateReview(version, (record) => ({
+      ...record,
+      state: "submitted",
+      currentVersionId: version.id,
+      submittedVersionId: version.id,
+      submittedBy: "user.dev",
+      submittedAt: "2026-05-11T05:01:00.000Z",
+      updatedAt: "2026-05-11T05:01:00.000Z"
+    }));
+
+    const approved = await store.approveReviewIfCurrent({
+      orgId: "org.synthetic",
+      reviewId: review.reviewId,
+      expectedSubmittedVersionId: version.id,
+      expectedContentHash: version.contentHash,
+      approvedBy: "user.manager",
+      approvedAt: "2026-05-11T05:02:00.000Z",
+      approvalAuditEventId: "audit.approve.review.budget.2026-05-11.2"
+    });
+
+    expect(approved).toMatchObject({ ok: true });
+    const after = await store.getReviewWithCurrentVersion("org.synthetic", review.reviewId);
+    expect(after?.review).toMatchObject({
+      state: "approved",
+      approvedVersionId: version.id,
+      approvedBy: "user.manager",
+      approvedAt: "2026-05-11T05:02:00.000Z",
+      approvalAuditEventId: "audit.approve.review.budget.2026-05-11.2"
+    });
+  });
+
+  it("requests changes while preserving the submitted version for audit", async () => {
+    const store = createLocalJsonStore({ root });
+    await resetLocalJsonStore(store);
+    const current = await store.getReviewWithCurrentVersion("org.synthetic", "review.budget.2026-05-11");
+    const version = {
+      ...current!.version!,
+      id: "review-version.ready.2",
+      versionNumber: 2,
+      validationSnapshot: { status: "passed" as const, generatedAt: "2026-05-11T05:00:00.000Z", blockerCodes: [] },
+      createdAt: "2026-05-11T05:00:00.000Z"
+    };
+    const review = await store.appendVersionAndUpdateReview(version, (record) => ({
+      ...record,
+      state: "submitted",
+      currentVersionId: version.id,
+      submittedVersionId: version.id,
+      submittedBy: "user.dev",
+      submittedAt: "2026-05-11T05:01:00.000Z",
+      updatedAt: "2026-05-11T05:01:00.000Z"
+    }));
+
+    const requested = await store.requestChangesIfCurrent({
+      orgId: "org.synthetic",
+      reviewId: review.reviewId,
+      expectedSubmittedVersionId: version.id,
+      requestedBy: "user.manager",
+      requestedAt: "2026-05-11T05:02:00.000Z",
+      requestChangesAuditEventId: "audit.request_changes.review.budget.2026-05-11.2",
+      note: "Please add the missing counterexample before approval."
+    });
+
+    expect(requested).toMatchObject({ ok: true });
+    const after = await store.getReviewWithCurrentVersion("org.synthetic", review.reviewId);
+    expect(after?.review).toMatchObject({
+      state: "changes_requested",
+      currentVersionId: version.id,
+      submittedVersionId: version.id,
+      changesRequestedBy: "user.manager",
+      changesRequestedAt: "2026-05-11T05:02:00.000Z",
+      changesRequestedNote: "Please add the missing counterexample before approval."
+    });
+  });
+
+  it("upserts approval artifacts idempotently by artifact id", async () => {
+    const store = createLocalJsonStore({ root });
+    await resetLocalJsonStore(store);
+    const review = (await store.listReviews("org.synthetic"))[0]!;
+    const artifact = {
+      id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
+      orgId: review.orgId,
+      reviewPackageId: review.id,
+      reviewId: review.reviewId,
+      approvedVersionId: "review-version.ready.2",
+      artifactHash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      payload: {
+        schema_version: "skill_approval_artifact.v0",
+        artifact_id: "skill_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
+        artifact_hash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        review_id: review.reviewId,
+        folder_label: "Lead_Qualification_Skill",
+        submitted_version_id: "review-version.ready.2",
+        submitted_version_number: 2,
+        content_hash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        approved_by: { user_id: "user.manager", role: "manager" },
+        approved_at: "2026-05-11T05:02:00.000Z",
+        approval_audit_event_id: "audit.approve.review.budget.2026-05-11.2",
+        export_audit_event_id: "audit.export_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
+        locked_files: [],
+        downstream_surfaces: []
+      },
+      exportedAt: "2026-05-11T05:03:00.000Z"
+    };
+
+    const first = await store.upsertApprovalArtifact(artifact);
+    const second = await store.upsertApprovalArtifact(artifact);
+
+    expect(first.id).toBe(artifact.id);
+    expect(second).toEqual(first);
+    expect(await store.listApprovalArtifacts({ reviewPackageId: review.id })).toHaveLength(1);
+  });
 });

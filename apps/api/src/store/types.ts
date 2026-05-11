@@ -1,4 +1,9 @@
-import type { RoleName, ReviewAuditEvent, ReviewState } from "../../../../packages/contracts/src/index.js";
+import type {
+  RoleName,
+  ReviewAuditEvent,
+  ReviewState,
+  SkillApprovalArtifact
+} from "../../../../packages/contracts/src/index.js";
 import type { SkillFolderUpdate } from "../../../../packages/contracts/src/skill-folder-update.js";
 import type { RequiredFolderFile } from "../../../../packages/contracts/src/folder-files.js";
 
@@ -16,6 +21,14 @@ export type ReviewPackageRecord = {
   submittedVersionId?: string;
   submittedBy?: string;
   submittedAt?: string;
+  approvedVersionId?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalAuditEventId?: string;
+  changesRequestedBy?: string;
+  changesRequestedAt?: string;
+  changesRequestedNote?: string;
+  requestChangesAuditEventId?: string;
   updatedAt: string;
 };
 
@@ -44,6 +57,17 @@ export type ScopedReviewAuditEvent = ReviewAuditEvent & {
   reviewPackageId: string;
 };
 
+export type ApprovalArtifactRecord = {
+  id: string;
+  orgId: string;
+  reviewPackageId: string;
+  reviewId: string;
+  approvedVersionId: string;
+  artifactHash: string;
+  payload: SkillApprovalArtifact;
+  exportedAt: string;
+};
+
 export type ReviewAuditEventInput = ReviewAuditEvent & {
   orgId?: string;
   reviewPackageId?: string;
@@ -66,6 +90,14 @@ export type ReviewPackageUpdate = Partial<
     | "submittedVersionId"
     | "submittedBy"
     | "submittedAt"
+    | "approvedVersionId"
+    | "approvedBy"
+    | "approvedAt"
+    | "approvalAuditEventId"
+    | "changesRequestedBy"
+    | "changesRequestedAt"
+    | "changesRequestedNote"
+    | "requestChangesAuditEventId"
     | "updatedAt"
   >
 >;
@@ -79,4 +111,5 @@ export type StoreData = {
   versions: ReviewVersionRecord[];
   comments: ReviewCommentRecord[];
   auditEvents: ScopedReviewAuditEvent[];
+  approvalArtifacts: ApprovalArtifactRecord[];
 };

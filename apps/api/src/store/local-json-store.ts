@@ -7,6 +7,7 @@ import type { ReviewState } from "../../../../packages/contracts/src/workflow.js
 import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 import { buildSyntheticSkillFolderUpdate } from "../seed/synthetic-review-package.js";
 import type {
+  ApprovalArtifactRecord,
   ReviewAuditEventInput,
   ReviewAuditEventQuery,
   ReviewCommentRecord,
@@ -24,6 +25,10 @@ export type AppendCurrentReviewVersionResult =
 export type SubmitReviewIfCurrentResult =
   | { ok: true; review: ReviewPackageRecord }
   | { ok: false; reason: "NotFound" | "MissingCurrentVersion" | "Conflict" };
+
+export type ManagerTransitionResult =
+  | { ok: true; review: ReviewPackageRecord }
+  | { ok: false; reason: "NotFound" | "MissingCurrentVersion" | "WrongState" | "Conflict" };
 
 export type LocalJsonStore = {
   listUsers(): Promise<StoreData["users"]>;
@@ -60,6 +65,26 @@ export type LocalJsonStore = {
     submittedBy: string;
     submittedAt: string;
   }): Promise<SubmitReviewIfCurrentResult>;
+  approveReviewIfCurrent(input: {
+    orgId: string;
+    reviewId: string;
+    expectedSubmittedVersionId: string;
+    expectedContentHash: string;
+    approvedBy: string;
+    approvedAt: string;
+    approvalAuditEventId: string;
+  }): Promise<ManagerTransitionResult>;
+  requestChangesIfCurrent(input: {
+    orgId: string;
+    reviewId: string;
+    expectedSubmittedVersionId: string;
+    requestedBy: string;
+    requestedAt: string;
+    requestChangesAuditEventId: string;
+    note: string;
+  }): Promise<ManagerTransitionResult>;
+  upsertApprovalArtifact(artifact: ApprovalArtifactRecord): Promise<ApprovalArtifactRecord>;
+  listApprovalArtifacts(query: { reviewPackageId: string }): Promise<ApprovalArtifactRecord[]>;
   updateVersion(versionId: string, version: ReviewVersionRecord): Promise<void>;
   insertAuditEvent(event: ReviewAuditEventInput): Promise<void>;
   listAuditEvents(query?: ReviewAuditEventQuery): Promise<StoreData["auditEvents"]>;
@@ -113,7 +138,8 @@ function emptyStoreData(): StoreData {
     reviews: [],
     versions: [],
     comments: [],
-    auditEvents: []
+    auditEvents: [],
+    approvalArtifacts: []
   };
 }
 
@@ -157,6 +183,19 @@ function assertReviewPackageExists(data: StoreData, reviewPackageId: string): vo
   if (!data.reviews.some((review) => review.id === reviewPackageId)) {
     throw new Error("Review package not found");
   }
+}
+
+function assertApprovalArtifactReviewExists(data: StoreData, artifact: ApprovalArtifactRecord): ReviewPackageRecord {
+  const review = data.reviews.find(
+    (candidate) =>
+      candidate.id === artifact.reviewPackageId &&
+      candidate.orgId === artifact.orgId &&
+      candidate.reviewId === artifact.reviewId
+  );
+  if (review === undefined) {
+    throw new Error("Review package not found");
+  }
+  return review;
 }
 
 function assertNoDuplicateVersion(data: StoreData, version: ReviewVersionRecord): void {
@@ -534,6 +573,124 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       });
     },
 
+    async approveReviewIfCurrent(input: Parameters<LocalJsonStore["approveReviewIfCurrent"]>[0]) {
+      return mutate<ManagerTransitionResult>((data) => {
+        const index = data.reviews.findIndex(
+          (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
+        );
+        if (index === -1) {
+          return { data, result: { ok: false, reason: "NotFound" as const } };
+        }
+
+        const existingReview = data.reviews[index]!;
+        const currentVersion = data.versions.find(
+          (version) => version.id === existingReview.currentVersionId && version.reviewPackageId === existingReview.id
+        );
+        if (currentVersion === undefined) {
+          return { data, result: { ok: false, reason: "MissingCurrentVersion" as const } };
+        }
+        if (existingReview.state !== "submitted") {
+          return { data, result: { ok: false, reason: "WrongState" as const } };
+        }
+        if (
+          existingReview.submittedVersionId !== input.expectedSubmittedVersionId ||
+          existingReview.currentVersionId !== input.expectedSubmittedVersionId ||
+          currentVersion.contentHash !== input.expectedContentHash
+        ) {
+          return { data, result: { ok: false, reason: "Conflict" as const } };
+        }
+
+        const updatedReview: ReviewPackageRecord = {
+          ...existingReview,
+          state: "approved",
+          approvedVersionId: input.expectedSubmittedVersionId,
+          approvedBy: input.approvedBy,
+          approvedAt: input.approvedAt,
+          approvalAuditEventId: input.approvalAuditEventId,
+          changesRequestedBy: undefined,
+          changesRequestedAt: undefined,
+          changesRequestedNote: undefined,
+          requestChangesAuditEventId: undefined,
+          updatedAt: input.approvedAt
+        };
+        const reviews = [...data.reviews];
+        reviews[index] = clone(updatedReview);
+
+        return {
+          data: { ...data, reviews },
+          result: { ok: true as const, review: clone(updatedReview) }
+        };
+      });
+    },
+
+    async requestChangesIfCurrent(input: Parameters<LocalJsonStore["requestChangesIfCurrent"]>[0]) {
+      return mutate<ManagerTransitionResult>((data) => {
+        const index = data.reviews.findIndex(
+          (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
+        );
+        if (index === -1) {
+          return { data, result: { ok: false, reason: "NotFound" as const } };
+        }
+
+        const existingReview = data.reviews[index]!;
+        const currentVersion = data.versions.find(
+          (version) => version.id === existingReview.currentVersionId && version.reviewPackageId === existingReview.id
+        );
+        if (currentVersion === undefined) {
+          return { data, result: { ok: false, reason: "MissingCurrentVersion" as const } };
+        }
+        if (existingReview.state !== "submitted") {
+          return { data, result: { ok: false, reason: "WrongState" as const } };
+        }
+        if (
+          existingReview.submittedVersionId !== input.expectedSubmittedVersionId ||
+          existingReview.currentVersionId !== input.expectedSubmittedVersionId
+        ) {
+          return { data, result: { ok: false, reason: "Conflict" as const } };
+        }
+
+        const updatedReview: ReviewPackageRecord = {
+          ...existingReview,
+          state: "changes_requested",
+          changesRequestedBy: input.requestedBy,
+          changesRequestedAt: input.requestedAt,
+          changesRequestedNote: input.note,
+          requestChangesAuditEventId: input.requestChangesAuditEventId,
+          approvedVersionId: undefined,
+          approvedBy: undefined,
+          approvedAt: undefined,
+          approvalAuditEventId: undefined,
+          updatedAt: input.requestedAt
+        };
+        const reviews = [...data.reviews];
+        reviews[index] = clone(updatedReview);
+
+        return {
+          data: { ...data, reviews },
+          result: { ok: true as const, review: clone(updatedReview) }
+        };
+      });
+    },
+
+    async upsertApprovalArtifact(artifact: ApprovalArtifactRecord) {
+      return mutate((data) => {
+        assertApprovalArtifactReviewExists(data, artifact);
+        const existing = data.approvalArtifacts.find((candidate) => candidate.id === artifact.id);
+        if (existing !== undefined) {
+          return { data, result: clone(existing) };
+        }
+
+        return {
+          data: { ...data, approvalArtifacts: [...data.approvalArtifacts, clone(artifact)] },
+          result: clone(artifact)
+        };
+      });
+    },
+
+    async listApprovalArtifacts(query: { reviewPackageId: string }) {
+      return clone((await load()).approvalArtifacts.filter((artifact) => artifact.reviewPackageId === query.reviewPackageId));
+    },
+
     async updateVersion(_versionId: string, _version: ReviewVersionRecord) {
       throw new Error("Review versions are immutable");
     },
@@ -683,6 +840,7 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string
       }
     ],
     comments: [],
+    approvalArtifacts: [],
     auditEvents: [
       {
         id: "audit.import.budget.2026-05-11",

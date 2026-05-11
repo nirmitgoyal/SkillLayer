@@ -15,6 +15,27 @@ export type ReviewQueueItem = {
   downstreamSurfaces: DownstreamSurfaceSummary[];
 };
 
+export type ApprovalDecisionSummary =
+  | { state: "none" }
+  | {
+      state: "changes_requested";
+      decidedBy: string;
+      decidedAt: string;
+      submittedVersionId: string;
+      note: string;
+    }
+  | {
+      state: "approved";
+      decidedBy: string;
+      decidedAt: string;
+      submittedVersionId: string;
+      contentHash: string;
+    };
+
+export type ApprovalArtifactSummary =
+  | { available: false }
+  | { available: true; artifactHash?: string; exportedAt?: string };
+
 export type ReviewDetail = {
   reviewId: string;
   folderLabel: "Lead_Qualification_Skill";
@@ -29,5 +50,17 @@ export type ReviewDetail = {
   validation: { status: "passed" | "failed"; generatedAt: string; blockerCodes: SubmitBlockerCode[] };
   submitReadiness: { ready: boolean; blockers: SubmitBlocker[] };
   comments: Array<{ id: string; authorName: string; body: string; createdAt: string }>;
-  allowedActions: Array<"save_draft" | "submit" | "comment" | "manage_roles">;
+  submittedVersionId?: string;
+  contentHash: string;
+  approvalDecision: ApprovalDecisionSummary;
+  approvalArtifact: ApprovalArtifactSummary;
+  allowedActions: Array<
+    | "save_draft"
+    | "submit"
+    | "comment"
+    | "approve"
+    | "request_changes"
+    | "export_approval_artifact"
+    | "manage_roles"
+  >;
 };

@@ -1,7 +1,14 @@
 import type { SubmitBlockerCode } from "./blockers.js";
 import type { RoleName } from "./roles.js";
 
-export const reviewStates = ["updated", "dev_draft", "submitted", "stale_after_update"] as const;
+export const reviewStates = [
+  "updated",
+  "dev_draft",
+  "submitted",
+  "changes_requested",
+  "approved",
+  "stale_after_update"
+] as const;
 export type ReviewState = (typeof reviewStates)[number];
 
 export const commandFailureCodes = [
@@ -31,7 +38,16 @@ export type ReviewAuditEvent = {
   id: string;
   reviewId: string;
   actorUserId: string;
-  action: "import_update" | "save_draft" | "submit" | "comment" | "role_change" | "security_reject";
+  action:
+    | "import_update"
+    | "save_draft"
+    | "submit"
+    | "comment"
+    | "approve"
+    | "request_changes"
+    | "export_approval_artifact"
+    | "role_change"
+    | "security_reject";
   createdAt: string;
   summary: string;
 };

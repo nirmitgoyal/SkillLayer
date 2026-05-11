@@ -55,9 +55,35 @@ State matrix required:
 | --- | --- | --- | --- |
 | Dev | `changes_requested` | Request note, editable files, validation blockers, submit readiness. | Preserve last visible review on API error when possible. |
 | Manager | `submitted` | Approval Evidence first, then Approve / Request changes. | If submitted version or evidence is unavailable, disable actions with specific reason. |
+| Manager | `changes_requested` | Read-only returned review with Manager comment and no edit/approve controls. | Keeps the reviewer aware of returned work without granting Dev edit authority. |
 | Manager | `approved` | Approval Evidence plus export / already-exported state. | Re-export must keep the same artifact hash. |
 | Admin | `approved` | Read-only approval evidence plus export. | Admin cannot approve/request changes. |
 | Any role | loading/error/empty | Polite live-region status; empty queue copy remains `No reviews need your action`. | Do not echo unsafe request body or comment text. |
+
+## Accepted /autoplan Engineering Revision
+
+Milestone 2 must model the evidence packet as a server read model before approval, not just as an export payload after approval.
+
+Add `approvalEvidence` to `ReviewDetail`. React must render this server-owned DTO and must not derive approval evidence by parsing folder text in the browser. The DTO must support:
+
+- `available: true` with local-demo scope, submitted version, submitted content hash, affected rule IDs, affected scenario IDs, validation snapshot hash, mapping state, coverage state, locked-file proof, approval rationale, and already-exported artifact metadata when present.
+- `available: false` with typed reasons such as `NoSubmittedVersion`, `ValidationNotPassed`, `MappingNotReady`, `CoverageIncomplete`, `MissingScenarioEvidence`, or `ArtifactUnavailable`.
+
+Replace bare action strings for Manager approval/export with server capability rows. Each row must include `action`, `enabled`, `disabledReason`, and, when relevant, `expectedSubmittedVersionId` and `expectedContentHash`. The UI may keep `allowedActions` for backwards compatibility only if it also uses capabilities to enable/disable Manager actions.
+
+State transitions that create buyer-trust evidence must be atomic:
+
+- approve + approval audit event.
+- request changes + review metadata + required comment + audit event.
+- export artifact + first-export audit event.
+
+Repeated export returns the existing artifact unchanged. The artifact's `export_audit_event_id` is the first-export creation audit locked into the artifact. If future per-download access audit is needed, it must be recorded outside the artifact hash.
+
+Approval note semantics: if `approve` accepts a safe Manager note, persist it as the approval rationale used in `approvalEvidence` and `skill_approval_artifact.v0`. If no note is supplied, generate the deterministic default rationale from mapped rules, covered scenarios, and validation state. Do not accept a note and then drop it.
+
+Artifact upsert must detect conflicting payloads for the same artifact ID. If an existing artifact ID is found with a different artifact hash, approved version, or payload hash, return an integrity conflict instead of silently returning the existing record.
+
+Test-only routes must not be enabled by `NODE_ENV` alone. Register them through an explicit test-server option defaulting to false, and assert the route is absent in normal server tests.
 
 ## Scope Boundary
 
@@ -155,6 +181,37 @@ export type ReviewAuditEvent = {
 export type ReviewDetail = {
   submittedVersionId?: string;
   contentHash: string;
+  approvalEvidence:
+    | {
+        available: true;
+        scope: {
+          environment: "local_demo";
+          productionApproval: false;
+          retention: "resettable_local_store";
+        };
+        submittedVersionId: string;
+        submittedVersionNumber: number;
+        submittedContentHash: string;
+        affectedRuleIds: string[];
+        affectedScenarioIds: string[];
+        validationSnapshotHash: `sha256:${string}`;
+        mappingState: "mapped";
+        coverageState: "complete";
+        lockedFiles: Array<{ file: RequiredFolderFile; contentHash: `sha256:${string}` }>;
+        approvalRationale: string;
+        alreadyExported?: { artifactHash: `sha256:${string}`; exportedAt: string };
+      }
+    | {
+        available: false;
+        reasons: Array<
+          | "NoSubmittedVersion"
+          | "ValidationNotPassed"
+          | "MappingNotReady"
+          | "CoverageIncomplete"
+          | "MissingScenarioEvidence"
+          | "ArtifactUnavailable"
+        >;
+      };
   approvalDecision?: {
     state: "none" | "changes_requested" | "approved";
     decidedBy?: string;
@@ -176,6 +233,16 @@ export type ReviewDetail = {
     | "request_changes"
     | "export_approval_artifact"
     | "manage_roles"
+  >;
+  actionCapabilities: Array<
+    | { action: "save_draft" | "submit" | "comment" | "manage_roles"; enabled: boolean; disabledReason?: string }
+    | {
+        action: "approve" | "request_changes" | "export_approval_artifact";
+        enabled: boolean;
+        disabledReason?: string;
+        expectedSubmittedVersionId?: string;
+        expectedContentHash?: string;
+      }
   >;
 };
 ```
@@ -343,7 +410,13 @@ Extend the existing `ReviewDetail` sample:
 ```ts
 approvalDecision: { state: "none" },
 approvalArtifact: { available: false },
-allowedActions: ["save_draft", "submit", "comment"]
+approvalEvidence: { available: false, reasons: ["NoSubmittedVersion"] },
+allowedActions: ["save_draft", "submit", "comment"],
+actionCapabilities: [
+  { action: "save_draft", enabled: true },
+  { action: "submit", enabled: true },
+  { action: "comment", enabled: true }
+]
 ```
 
 Run:
@@ -527,11 +600,54 @@ export type ApprovalDecisionSummary =
 export type ApprovalArtifactSummary =
   | { available: false }
   | { available: true; artifactHash?: string; exportedAt?: string };
+
+export type ApprovalEvidenceSummary =
+  | {
+      available: true;
+      scope: {
+        environment: "local_demo";
+        productionApproval: false;
+        retention: "resettable_local_store";
+      };
+      submittedVersionId: string;
+      submittedVersionNumber: number;
+      submittedContentHash: `sha256:${string}`;
+      affectedRuleIds: string[];
+      affectedScenarioIds: string[];
+      validationSnapshotHash: `sha256:${string}`;
+      mappingState: "mapped";
+      coverageState: "complete";
+      lockedFiles: Array<{ file: RequiredFolderFile; contentHash: `sha256:${string}` }>;
+      approvalRationale: string;
+      alreadyExported?: { artifactHash: `sha256:${string}`; exportedAt: string };
+    }
+  | {
+      available: false;
+      reasons: Array<
+        | "NoSubmittedVersion"
+        | "ValidationNotPassed"
+        | "MappingNotReady"
+        | "CoverageIncomplete"
+        | "MissingScenarioEvidence"
+        | "ArtifactUnavailable"
+      >;
+    };
+
+export type ReviewActionCapability =
+  | { action: "save_draft" | "submit" | "comment" | "manage_roles"; enabled: boolean; disabledReason?: string }
+  | {
+      action: "approve" | "request_changes" | "export_approval_artifact";
+      enabled: boolean;
+      disabledReason?: string;
+      expectedSubmittedVersionId?: string;
+      expectedContentHash?: string;
+    };
 ```
 
 Add these fields to `ReviewDetail`:
 
 ```ts
+approvalEvidence: ApprovalEvidenceSummary;
 approvalDecision: ApprovalDecisionSummary;
 approvalArtifact: ApprovalArtifactSummary;
 allowedActions: Array<
@@ -543,6 +659,7 @@ allowedActions: Array<
   | "export_approval_artifact"
   | "manage_roles"
 >;
+actionCapabilities: ReviewActionCapability[];
 ```
 
 - [ ] **Step 4: Verify contract tests pass**
@@ -597,14 +714,22 @@ it("approves a submitted current version atomically", async () => {
     updatedAt: "2026-05-11T05:01:00.000Z"
   }));
 
-  const approved = await store.approveReviewIfCurrent({
+  const approved = await store.approveReviewWithAudit({
     orgId: "org.synthetic",
     reviewId: review.reviewId,
     expectedSubmittedVersionId: version.id,
     expectedContentHash: version.contentHash,
     approvedBy: "user.manager",
     approvedAt: "2026-05-11T05:02:00.000Z",
-    approvalAuditEventId: "audit.approve.review.budget.2026-05-11.2"
+    approvalRationale: "Approved after mapped rules, complete coverage, and passing validation.",
+    approvalAuditEvent: {
+      id: "audit.approve.review.budget.2026-05-11.2",
+      reviewId: review.reviewId,
+      actorUserId: "user.manager",
+      action: "approve",
+      createdAt: "2026-05-11T05:02:00.000Z",
+      summary: "Approved submitted review version for locked artifact export."
+    }
   });
 
   expect(approved).toMatchObject({ ok: true });
@@ -639,14 +764,27 @@ it("requests changes while preserving the submitted version for audit", async ()
     updatedAt: "2026-05-11T05:01:00.000Z"
   }));
 
-  const requested = await store.requestChangesIfCurrent({
+  const requested = await store.requestChangesWithCommentAndAudit({
     orgId: "org.synthetic",
     reviewId: review.reviewId,
     expectedSubmittedVersionId: version.id,
     requestedBy: "user.manager",
     requestedAt: "2026-05-11T05:02:00.000Z",
-    requestChangesAuditEventId: "audit.request_changes.review.budget.2026-05-11.2",
-    note: "Please add the missing counterexample before approval."
+    requestChangesAuditEvent: {
+      id: "audit.request_changes.review.budget.2026-05-11.2",
+      reviewId: review.reviewId,
+      actorUserId: "user.manager",
+      action: "request_changes",
+      createdAt: "2026-05-11T05:02:00.000Z",
+      summary: "Requested changes on submitted review version."
+    },
+    comment: {
+      id: "comment.review.budget.2026-05-11.request-change.2",
+      reviewPackageId: review.id,
+      authorUserId: "user.manager",
+      body: "Please add the missing counterexample before approval.",
+      createdAt: "2026-05-11T05:02:00.000Z"
+    }
   });
 
   expect(requested).toMatchObject({ ok: true });
@@ -691,11 +829,32 @@ it("upserts approval artifacts idempotently by artifact id", async () => {
     exportedAt: "2026-05-11T05:03:00.000Z"
   };
 
-  const first = await store.upsertApprovalArtifact(artifact);
-  const second = await store.upsertApprovalArtifact(artifact);
+  const first = await store.upsertApprovalArtifactWithAudit({
+    artifact,
+    firstExportAuditEvent: {
+      id: "audit.export_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
+      reviewId: review.reviewId,
+      actorUserId: "user.manager",
+      action: "export_approval_artifact",
+      createdAt: "2026-05-11T05:03:00.000Z",
+      summary: "Exported locked approval artifact."
+    }
+  });
+  const second = await store.upsertApprovalArtifactWithAudit({
+    artifact,
+    firstExportAuditEvent: {
+      id: "audit.export_approval_artifact.review.budget.2026-05-11.review-version.ready.2",
+      reviewId: review.reviewId,
+      actorUserId: "user.manager",
+      action: "export_approval_artifact",
+      createdAt: "2026-05-11T05:03:00.000Z",
+      summary: "Exported locked approval artifact."
+    }
+  });
 
-  expect(first.id).toBe(artifact.id);
-  expect(second).toEqual(first);
+  expect(first.artifact.id).toBe(artifact.id);
+  expect(second.artifact).toEqual(first.artifact);
+  expect(second.created).toBe(false);
   expect(await store.listApprovalArtifacts({ reviewPackageId: review.id })).toHaveLength(1);
 });
 ```
@@ -753,6 +912,8 @@ Add `approvalArtifacts: ApprovalArtifactRecord[]` to `StoreData`.
 
 Add `ApprovalArtifactRecord` update fields to `ReviewPackageUpdate`.
 
+Add `approvalRationale?: string` to `ReviewPackageRecord`. If `approve` receives a safe Manager note, persist it as the approval rationale used by `approvalEvidence` and the exported artifact. If no note is supplied, persist the server-generated default rationale.
+
 - [ ] **Step 3: Add store method signatures**
 
 Modify `LocalJsonStore` in `apps/api/src/store/local-json-store.ts`:
@@ -766,27 +927,36 @@ export type ManagerTransitionResult =
 Add methods:
 
 ```ts
-approveReviewIfCurrent(input: {
+listApprovalArtifacts(query: { reviewPackageId: string }): Promise<ApprovalArtifactRecord[]>;
+
+approveReviewWithAudit(input: {
   orgId: string;
   reviewId: string;
   expectedSubmittedVersionId: string;
   expectedContentHash: string;
   approvedBy: string;
   approvedAt: string;
-  approvalAuditEventId: string;
+  approvalRationale: string;
+  approvalAuditEvent: ReviewAuditEvent;
 }): Promise<ManagerTransitionResult>;
-requestChangesIfCurrent(input: {
+
+requestChangesWithCommentAndAudit(input: {
   orgId: string;
   reviewId: string;
   expectedSubmittedVersionId: string;
   requestedBy: string;
   requestedAt: string;
-  requestChangesAuditEventId: string;
-  note: string;
+  requestChangesAuditEvent: ReviewAuditEvent;
+  comment: ReviewCommentRecord;
 }): Promise<ManagerTransitionResult>;
-upsertApprovalArtifact(artifact: ApprovalArtifactRecord): Promise<ApprovalArtifactRecord>;
-listApprovalArtifacts(query: { reviewPackageId: string }): Promise<ApprovalArtifactRecord[]>;
+
+upsertApprovalArtifactWithAudit(input: {
+  artifact: ApprovalArtifactRecord;
+  firstExportAuditEvent: ReviewAuditEvent;
+}): Promise<{ artifact: ApprovalArtifactRecord; created: boolean }>;
 ```
+
+Workflow commands must use the composite methods. State, comments, artifacts, and audit evidence must not be split across separate store writes.
 
 - [ ] **Step 4: Implement atomic transitions**
 
@@ -813,10 +983,10 @@ Add to `emptyStoreData()`:
 approvalArtifacts: []
 ```
 
-Implement methods inside `Object.assign(store, { ... })`:
+Implement methods inside `Object.assign(store, { ... })`. The snippets below show the mutation shape; keep each method as one `mutate()` call:
 
 ```ts
-async approveReviewIfCurrent(input: Parameters<LocalJsonStore["approveReviewIfCurrent"]>[0]) {
+async approveReviewWithAudit(input: Parameters<LocalJsonStore["approveReviewWithAudit"]>[0]) {
   return mutate<ManagerTransitionResult>((data) => {
     const index = data.reviews.findIndex(
       (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
@@ -849,7 +1019,8 @@ async approveReviewIfCurrent(input: Parameters<LocalJsonStore["approveReviewIfCu
       approvedVersionId: input.expectedSubmittedVersionId,
       approvedBy: input.approvedBy,
       approvedAt: input.approvedAt,
-      approvalAuditEventId: input.approvalAuditEventId,
+      approvalRationale: input.approvalRationale,
+      approvalAuditEventId: input.approvalAuditEvent.id,
       changesRequestedBy: undefined,
       changesRequestedAt: undefined,
       changesRequestedNote: undefined,
@@ -858,11 +1029,14 @@ async approveReviewIfCurrent(input: Parameters<LocalJsonStore["approveReviewIfCu
     };
     const reviews = [...data.reviews];
     reviews[index] = clone(updatedReview);
-    return { data: { ...data, reviews }, result: { ok: true as const, review: clone(updatedReview) } };
+    return {
+      data: { ...data, reviews, auditEvents: [...data.auditEvents, clone(input.approvalAuditEvent)] },
+      result: { ok: true as const, review: clone(updatedReview) }
+    };
   });
 },
 
-async requestChangesIfCurrent(input: Parameters<LocalJsonStore["requestChangesIfCurrent"]>[0]) {
+async requestChangesWithCommentAndAudit(input: Parameters<LocalJsonStore["requestChangesWithCommentAndAudit"]>[0]) {
   return mutate<ManagerTransitionResult>((data) => {
     const index = data.reviews.findIndex(
       (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
@@ -893,8 +1067,8 @@ async requestChangesIfCurrent(input: Parameters<LocalJsonStore["requestChangesIf
       state: "changes_requested",
       changesRequestedBy: input.requestedBy,
       changesRequestedAt: input.requestedAt,
-      changesRequestedNote: input.note,
-      requestChangesAuditEventId: input.requestChangesAuditEventId,
+      changesRequestedNote: input.comment.body,
+      requestChangesAuditEventId: input.requestChangesAuditEvent.id,
       approvedVersionId: undefined,
       approvedBy: undefined,
       approvedAt: undefined,
@@ -903,20 +1077,40 @@ async requestChangesIfCurrent(input: Parameters<LocalJsonStore["requestChangesIf
     };
     const reviews = [...data.reviews];
     reviews[index] = clone(updatedReview);
-    return { data: { ...data, reviews }, result: { ok: true as const, review: clone(updatedReview) } };
+    return {
+      data: {
+        ...data,
+        reviews,
+        comments: [...data.comments, clone(input.comment)],
+        auditEvents: [...data.auditEvents, clone(input.requestChangesAuditEvent)]
+      },
+      result: { ok: true as const, review: clone(updatedReview) }
+    };
   });
 },
 
-async upsertApprovalArtifact(artifact: ApprovalArtifactRecord) {
+async upsertApprovalArtifactWithAudit(input: Parameters<LocalJsonStore["upsertApprovalArtifactWithAudit"]>[0]) {
   return mutate((data) => {
+    const { artifact, firstExportAuditEvent } = input;
     assertApprovalArtifactReviewExists(data, artifact);
     const existing = data.approvalArtifacts.find((candidate) => candidate.id === artifact.id);
     if (existing !== undefined) {
-      return { data, result: clone(existing) };
+      if (
+        existing.approvedVersionId !== artifact.approvedVersionId ||
+        existing.artifactHash !== artifact.artifactHash ||
+        hashCanonicalJson(existing.payload) !== hashCanonicalJson(artifact.payload)
+      ) {
+        throw new Error("Approval artifact conflict for existing artifact id");
+      }
+      return { data, result: { artifact: clone(existing), created: false } };
     }
     return {
-      data: { ...data, approvalArtifacts: [...data.approvalArtifacts, clone(artifact)] },
-      result: clone(artifact)
+      data: {
+        ...data,
+        approvalArtifacts: [...data.approvalArtifacts, clone(artifact)],
+        auditEvents: [...data.auditEvents, clone(firstExportAuditEvent)]
+      },
+      result: { artifact: clone(artifact), created: true }
     };
   });
 },
@@ -925,6 +1119,8 @@ async listApprovalArtifacts(query: { reviewPackageId: string }) {
   return clone((await load()).approvalArtifacts.filter((artifact) => artifact.reviewPackageId === query.reviewPackageId));
 }
 ```
+
+Artifact upsert idempotency must include integrity checks. If an existing artifact ID is found, compare `approvedVersionId`, `artifactHash`, and canonical payload hash. Return a conflict on mismatch instead of silently returning the existing record.
 
 - [ ] **Step 5: Allow Dev edits from changes requested**
 
@@ -1173,6 +1369,11 @@ describe("approval artifact builder", () => {
       submittedVersionId: "review-version.ready.2",
       submittedVersionNumber: 2,
       contentHash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      sourceUpdateHash: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      affectedRuleIds: ["rule.budget_range"],
+      affectedScenarioIds: ["scenario.budget.edge"],
+      validationSnapshotHash: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      approvalRationale: "Approved after mapped rules, complete coverage, and passing validation.",
       folderSnapshot: Object.fromEntries(requiredFolderFiles.map((file) => [file, `${file}\n`])) as Record<
         (typeof requiredFolderFiles)[number],
         string
@@ -1186,6 +1387,11 @@ describe("approval artifact builder", () => {
       submittedVersionId: "review-version.ready.2",
       submittedVersionNumber: 2,
       contentHash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      sourceUpdateHash: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      affectedRuleIds: ["rule.budget_range"],
+      affectedScenarioIds: ["scenario.budget.edge"],
+      validationSnapshotHash: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      approvalRationale: "Approved after mapped rules, complete coverage, and passing validation.",
       folderSnapshot: Object.fromEntries(requiredFolderFiles.map((file) => [file, `${file}\n`])) as Record<
         (typeof requiredFolderFiles)[number],
         string
@@ -1340,6 +1546,10 @@ function hasUnsafeManagerNote(note: string | undefined): boolean {
 }
 ```
 
+Engineering correction: the command snippets below must call the composite store methods from Task 2. Do not mutate workflow state and then insert audit/comment/artifact records in separate calls. Build the audit event, comment record, approval rationale, and artifact record first, then pass them to the composite method so failures cannot leave approved/requested/exported state without the evidence trail.
+
+Export must derive `sourceUpdateHash`, affected rule IDs, affected scenario IDs, validation snapshot hash, mapping state, coverage state, locked-file proof, and approval rationale on the server from the approved review/version. If any evidence field is missing, return `Conflict` with an artifact-unavailable reason and do not create an artifact.
+
 - [ ] **Step 4: Implement approve command**
 
 Add to `commands.ts`:
@@ -1388,14 +1598,18 @@ export async function approveReview(
     createdAt: approvedAt
   });
 
-  const transition = await store.approveReviewIfCurrent({
+  const approvalRationale =
+    input.note?.trim() || defaultApprovalRationale(current.review, current.version);
+
+  const transition = await store.approveReviewWithAudit({
     orgId: auth.orgId,
     reviewId: input.reviewId,
     expectedSubmittedVersionId: input.submittedVersionId,
     expectedContentHash: input.contentHash,
     approvedBy: auth.userId,
     approvedAt,
-    approvalAuditEventId: auditEvent.id
+    approvalRationale,
+    approvalAuditEvent: auditEvent
   });
   if (!transition.ok) {
     return commandFailure(
@@ -1403,8 +1617,6 @@ export async function approveReview(
       "Review changed before approval; refresh and try again."
     );
   }
-
-  await insertAuditEvent(store, transition.review, auditEvent);
   return {
     ok: true,
     value: { state: "approved", approvedVersionId: input.submittedVersionId, contentHash: input.contentHash },
@@ -1466,14 +1678,21 @@ export async function requestReviewChanges(
     createdAt: requestedAt
   });
 
-  const transition = await store.requestChangesIfCurrent({
+  const comment = buildSafeManagerComment({
+    review: current.review,
+    auth,
+    body: input.comment,
+    createdAt: requestedAt
+  });
+
+  const transition = await store.requestChangesWithCommentAndAudit({
     orgId: auth.orgId,
     reviewId: input.reviewId,
     expectedSubmittedVersionId: input.submittedVersionId,
     requestedBy: auth.userId,
     requestedAt,
-    requestChangesAuditEventId: auditEvent.id,
-    note: input.comment
+    requestChangesAuditEvent: auditEvent,
+    comment
   });
   if (!transition.ok) {
     return commandFailure(
@@ -1481,16 +1700,9 @@ export async function requestReviewChanges(
       "Review changed before request changes; refresh and try again."
     );
   }
-
-  const commentResult = await addArtifactComment(store, auth, { reviewId: input.reviewId, body: input.comment });
-  if (!commentResult.ok) {
-    return commentResult;
-  }
-
-  await insertAuditEvent(store, transition.review, auditEvent);
   return {
     ok: true,
-    value: { state: "changes_requested", submittedVersionId: input.submittedVersionId, commentId: commentResult.value.commentId },
+    value: { state: "changes_requested", submittedVersionId: input.submittedVersionId, commentId: comment.id },
     auditEvent
   };
 }
@@ -1540,61 +1752,65 @@ export async function exportApprovalArtifact(
     submittedVersionId: approvedVersion.id,
     submittedVersionNumber: approvedVersion.versionNumber,
     contentHash: approvedVersion.contentHash as `sha256:${string}`,
+    sourceUpdateHash: current.review.packageSnapshot.update_hash,
+    affectedRuleIds: affectedRuleIdsFor(current.review, approvedVersion),
+    affectedScenarioIds: affectedScenarioIdsFor(current.review, approvedVersion),
+    validationSnapshotHash: validationSnapshotHashFor(approvedVersion),
+    approvalRationale: current.review.approvalRationale ?? defaultApprovalRationale(current.review, approvedVersion),
     folderSnapshot: approvedVersion.folderSnapshot,
     approvedBy: current.review.approvedBy,
     approvedAt: current.review.approvedAt,
     approvalAuditEventId: current.review.approvalAuditEventId
   });
   const exportedAt = nowIso();
-  const artifactRecord = await store.upsertApprovalArtifact({
-    id: artifact.artifact_id,
-    orgId: current.review.orgId,
-    reviewPackageId: current.review.id,
-    reviewId: current.review.reviewId,
-    approvedVersionId: approvedVersion.id,
-    artifactHash: artifact.artifact_hash,
-    payload: artifact,
-    exportedAt
-  });
   const auditEvent = {
     id: artifact.export_audit_event_id,
     reviewId: current.review.reviewId,
     actorUserId: auth.userId,
     action: "export_approval_artifact" as const,
-    createdAt: artifactRecord.exportedAt,
+    createdAt: exportedAt,
     summary: "Exported locked approval artifact."
   };
-  await insertAuditEvent(store, current.review, auditEvent);
+  const artifactRecord = await store.upsertApprovalArtifactWithAudit({
+    artifact: {
+      id: artifact.artifact_id,
+      orgId: current.review.orgId,
+      reviewPackageId: current.review.id,
+      reviewId: current.review.reviewId,
+      approvedVersionId: approvedVersion.id,
+      artifactHash: artifact.artifact_hash,
+      payload: artifact,
+      exportedAt
+    },
+    firstExportAuditEvent: auditEvent
+  });
 
-  return { ok: true, value: { artifact: artifactRecord.payload }, auditEvent };
+  return { ok: true, value: { artifact: artifactRecord.artifact.payload }, auditEvent };
 }
 ```
 
-- [ ] **Step 7: Fix comment permission for request-changes**
+- [ ] **Step 7: Build the request-changes comment before the atomic transition**
 
-The `requestReviewChanges` command calls `addArtifactComment` while state is already `changes_requested`, which current Manager comment rules do not allow. Either insert the Manager comment before the transition or add a private helper that writes the comment directly after validation. Use the safer private helper:
+The `requestReviewChanges` command must not call `addArtifactComment` after the state is already `changes_requested`. Build the safe comment record before calling `requestChangesWithCommentAndAudit`, and let the composite store method persist the state change, comment, and audit event in the same mutation:
 
 ```ts
-async function insertSafeComment(
-  store: LocalJsonStore,
-  auth: AuthContext,
-  review: ReviewPackageRecord,
-  body: string,
-  createdAt: string
-): Promise<string> {
-  const commentId = `comment.${safeIdPart(review.reviewId)}.${randomUUID()}`;
-  await store.insertComment({
-    id: commentId,
-    reviewPackageId: review.id,
-    authorUserId: auth.userId,
-    body,
-    createdAt
-  });
-  return commentId;
+function buildSafeManagerComment(input: {
+  review: ReviewPackageRecord;
+  auth: AuthContext;
+  body: string;
+  createdAt: string;
+}): ReviewCommentRecord {
+  return {
+    id: `comment.${safeIdPart(input.review.reviewId)}.${randomUUID()}`,
+    reviewPackageId: input.review.id,
+    authorUserId: input.auth.userId,
+    body: input.body,
+    createdAt: input.createdAt
+  };
 }
 ```
 
-Use `insertSafeComment` inside `requestReviewChanges` instead of `addArtifactComment`.
+Use `buildSafeManagerComment` inside `requestReviewChanges`, then pass the resulting record to `requestChangesWithCommentAndAudit`.
 
 - [ ] **Step 8: Verify command tests pass**
 
@@ -1723,6 +1939,57 @@ it("rejects unsafe manager comments and stale artifact export bodies", async () 
   });
   expect(exportBeforeApproval.statusCode).toBe(409);
 });
+
+it("enforces approval route auth, strict schemas, and no unsafe echo", async () => {
+  const versionId = await makeReadyDraft();
+  await app.inject({
+    method: "POST",
+    url: `/api/reviews/${reviewId}/submit`,
+    headers: { authorization: "Bearer local-dev" }
+  });
+
+  const detail = await app.inject({
+    method: "GET",
+    url: `/api/reviews/${reviewId}`,
+    headers: { authorization: "Bearer local-manager" }
+  });
+  const contentHash = detail.json().review.contentHash;
+
+  const devApprove = await app.inject({
+    method: "POST",
+    url: `/api/reviews/${reviewId}/approve`,
+    headers: { authorization: "Bearer local-dev" },
+    payload: { submittedVersionId: versionId, contentHash }
+  });
+  expect(devApprove.statusCode).toBe(403);
+
+  const extraField = await app.inject({
+    method: "POST",
+    url: `/api/reviews/${reviewId}/approve`,
+    headers: { authorization: "Bearer local-manager" },
+    payload: { submittedVersionId: versionId, contentHash, unexpected: true }
+  });
+  expect(extraField.statusCode).toBe(400);
+
+  const unsafeApprovalNote = await app.inject({
+    method: "POST",
+    url: `/api/reviews/${reviewId}/approve`,
+    headers: { authorization: "Bearer local-manager" },
+    payload: { submittedVersionId: versionId, contentHash, note: "Please sync to n8n." }
+  });
+  expect(unsafeApprovalNote.statusCode).toBe(400);
+  expect(unsafeApprovalNote.body.toLowerCase()).not.toContain("sync to n8n");
+});
+
+it("does not register test-only helpers unless explicitly requested by the test server", async () => {
+  const normalApp = await createApp({ store });
+  const response = await normalApp.inject({
+    method: "POST",
+    url: "/api/test-only/ready-draft",
+    headers: { authorization: "Bearer local-dev" }
+  });
+  expect(response.statusCode).toBe(404);
+});
 ```
 
 Run:
@@ -1739,7 +2006,6 @@ Modify `apps/api/src/routes/reviews.ts` imports:
 
 ```ts
 import {
-  addArtifactComment,
   approveReview,
   exportApprovalArtifact,
   requestReviewChanges,
@@ -1842,6 +2108,8 @@ app.post("/api/reviews/:reviewId/approval-artifact", async (request: FastifyRequ
 });
 ```
 
+If E2E setup needs `/api/test-only/ready-draft`, register it through an explicit `createApp({ enableTestOnlyRoutes: true })` or equivalent test-server option that defaults to `false`. Do not gate this only on `NODE_ENV`; normal server route tests must prove the helper is absent unless the option is enabled.
+
 - [ ] **Step 4: Verify API tests pass**
 
 Run:
@@ -1882,21 +2150,42 @@ it("manager submitted detail exposes approve and request-changes actions with ve
     submittedVersionId: versionId,
     contentHash,
     approvalDecision: { state: "none" },
-    approvalArtifact: { available: false }
+    approvalArtifact: { available: false },
+    approvalEvidence: {
+      available: true,
+      submittedVersionId: versionId,
+      submittedContentHash: contentHash,
+      mappingState: "mapped",
+      coverageState: "complete"
+    }
   });
   expect(detail?.allowedActions).toEqual(["comment", "approve", "request_changes"]);
+  expect(detail?.actionCapabilities).toContainEqual({
+    action: "approve",
+    enabled: true,
+    expectedSubmittedVersionId: versionId,
+    expectedContentHash: contentHash
+  });
 });
 
 it("approved detail is read-only and exposes export availability", async () => {
   const { versionId, contentHash } = await makeSubmittedReadyReview();
-  const approved = await store.approveReviewIfCurrent({
+  const approved = await store.approveReviewWithAudit({
     orgId: managerAuth.orgId,
     reviewId,
     expectedSubmittedVersionId: versionId,
     expectedContentHash: contentHash,
     approvedBy: managerAuth.userId,
     approvedAt: "2026-05-11T05:02:00.000Z",
-    approvalAuditEventId: "audit.approve.review.budget.2026-05-11.2"
+    approvalRationale: "Approved after mapped rules, complete coverage, and passing validation.",
+    approvalAuditEvent: {
+      id: "audit.approve.review.budget.2026-05-11.2",
+      reviewId,
+      actorUserId: managerAuth.userId,
+      action: "approve",
+      createdAt: "2026-05-11T05:02:00.000Z",
+      summary: "Approved submitted review version for locked artifact export."
+    }
   });
   expect(approved.ok).toBe(true);
 
@@ -1910,21 +2199,46 @@ it("approved detail is read-only and exposes export availability", async () => {
       submittedVersionId: versionId,
       contentHash
     },
-    approvalArtifact: { available: true }
+    approvalArtifact: { available: true },
+    approvalEvidence: {
+      available: true,
+      submittedVersionId: versionId,
+      submittedContentHash: contentHash,
+      alreadyExported: expect.anything()
+    }
   });
   expect(detail?.allowedActions).toEqual(["comment", "export_approval_artifact"]);
+  expect(detail?.actionCapabilities).toContainEqual({
+    action: "export_approval_artifact",
+    enabled: true,
+    expectedSubmittedVersionId: versionId,
+    expectedContentHash: contentHash
+  });
 });
 
 it("changes-requested detail is visible to Dev and editable", async () => {
   const { versionId } = await makeSubmittedReadyReview();
-  const requested = await store.requestChangesIfCurrent({
+  const requested = await store.requestChangesWithCommentAndAudit({
     orgId: managerAuth.orgId,
     reviewId,
     expectedSubmittedVersionId: versionId,
     requestedBy: managerAuth.userId,
     requestedAt: "2026-05-11T05:02:00.000Z",
-    requestChangesAuditEventId: "audit.request_changes.review.budget.2026-05-11.2",
-    note: "Please add the budget edge case before approval."
+    requestChangesAuditEvent: {
+      id: "audit.request_changes.review.budget.2026-05-11.2",
+      reviewId,
+      actorUserId: managerAuth.userId,
+      action: "request_changes",
+      createdAt: "2026-05-11T05:02:00.000Z",
+      summary: "Requested changes on submitted review version."
+    },
+    comment: {
+      id: "comment.review.budget.2026-05-11.request-change.2",
+      reviewPackageId: reviewId,
+      authorUserId: managerAuth.userId,
+      body: "Please add the budget edge case before approval.",
+      createdAt: "2026-05-11T05:02:00.000Z"
+    }
   });
   expect(requested.ok).toBe(true);
 
@@ -1939,6 +2253,42 @@ it("changes-requested detail is visible to Dev and editable", async () => {
     }
   });
   expect(detail?.allowedActions).toContain("save_draft");
+});
+
+it("manager can inspect changes-requested reviews read-only", async () => {
+  const { versionId } = await makeSubmittedReadyReview();
+  const requested = await store.requestChangesWithCommentAndAudit({
+    orgId: managerAuth.orgId,
+    reviewId,
+    expectedSubmittedVersionId: versionId,
+    requestedBy: managerAuth.userId,
+    requestedAt: "2026-05-11T05:02:00.000Z",
+    requestChangesAuditEvent: {
+      id: "audit.request_changes.review.budget.2026-05-11.2",
+      reviewId,
+      actorUserId: managerAuth.userId,
+      action: "request_changes",
+      createdAt: "2026-05-11T05:02:00.000Z",
+      summary: "Requested changes on submitted review version."
+    },
+    comment: {
+      id: "comment.review.budget.2026-05-11.request-change.2",
+      reviewPackageId: reviewId,
+      authorUserId: managerAuth.userId,
+      body: "Please add the budget edge case before approval.",
+      createdAt: "2026-05-11T05:02:00.000Z"
+    }
+  });
+  expect(requested.ok).toBe(true);
+
+  const detail = await buildReviewDetail(store, managerAuth, reviewId);
+  expect(detail).toMatchObject({ state: "changes_requested" });
+  expect(detail?.allowedActions).toEqual(["comment"]);
+  expect(detail?.actionCapabilities).toContainEqual({
+    action: "approve",
+    enabled: false,
+    disabledReason: "Review is waiting on Dev changes."
+  });
 });
 ```
 
@@ -2015,6 +2365,75 @@ async function approvalArtifactFor(
 }
 ```
 
+Add approval evidence and capability helpers:
+
+```ts
+async function approvalEvidenceFor(
+  store: LocalJsonStore,
+  review: ReviewPackageRecord,
+  version: ReviewVersionRecord
+): Promise<ReviewDetail["approvalEvidence"]> {
+  const missingReasons = approvalEvidenceMissingReasons(review, version);
+  if (missingReasons.length > 0 || review.submittedVersionId === undefined) {
+    return { available: false, reasons: missingReasons.length > 0 ? missingReasons : ["NoSubmittedVersion"] };
+  }
+
+  const artifacts = await store.listApprovalArtifacts({ reviewPackageId: review.id });
+  const existing = artifacts.find((candidate) => candidate.approvedVersionId === review.approvedVersionId);
+  return {
+    available: true,
+    scope: { environment: "local_demo", productionApproval: false, retention: "resettable_local_store" },
+    submittedVersionId: review.submittedVersionId,
+    submittedVersionNumber: version.versionNumber,
+    submittedContentHash: version.contentHash,
+    affectedRuleIds: affectedRuleIdsFor(review, version),
+    affectedScenarioIds: affectedScenarioIdsFor(review, version),
+    validationSnapshotHash: validationSnapshotHashFor(version),
+    mappingState: "mapped",
+    coverageState: "complete",
+    lockedFiles: lockedFilesFor(version.folderSnapshot),
+    approvalRationale: review.approvalRationale ?? defaultApprovalRationale(review, version),
+    alreadyExported: existing
+      ? { artifactHash: existing.artifactHash, exportedAt: existing.exportedAt }
+      : undefined
+  };
+}
+
+function actionCapabilitiesFor(
+  auth: AuthContext,
+  review: ReviewPackageRecord,
+  version: ReviewVersionRecord,
+  approvalEvidence: ReviewDetail["approvalEvidence"]
+): ReviewDetail["actionCapabilities"] {
+  const capabilities = allowedActionsFor(auth, review.state).map((action) => ({ action, enabled: true }));
+  const expected =
+    approvalEvidence.available
+      ? { expectedSubmittedVersionId: approvalEvidence.submittedVersionId, expectedContentHash: approvalEvidence.submittedContentHash }
+      : {};
+
+  if (hasRole(auth, "manager")) {
+    capabilities.push(
+      review.state === "submitted" && approvalEvidence.available
+        ? { action: "approve", enabled: true, ...expected }
+        : { action: "approve", enabled: false, disabledReason: disabledApprovalReason(review, approvalEvidence) },
+      review.state === "submitted" && review.submittedVersionId !== undefined
+        ? { action: "request_changes", enabled: true, expectedSubmittedVersionId: review.submittedVersionId }
+        : { action: "request_changes", enabled: false, disabledReason: "Review is not submitted." }
+    );
+  }
+
+  if ((hasRole(auth, "manager") || hasRole(auth, "admin")) && review.state === "approved") {
+    capabilities.push(
+      approvalEvidence.available
+        ? { action: "export_approval_artifact", enabled: true, ...expected }
+        : { action: "export_approval_artifact", enabled: false, disabledReason: disabledApprovalReason(review, approvalEvidence) }
+    );
+  }
+
+  return dedupeCapabilities(capabilities);
+}
+```
+
 Update `allowedActionsFor`:
 
 ```ts
@@ -2035,8 +2454,10 @@ Add these fields in the returned detail:
 ```ts
 submittedVersionId: current.review.submittedVersionId,
 contentHash: current.version.contentHash,
+approvalEvidence,
 approvalDecision: approvalDecisionFor(current.review, current.version, users),
 approvalArtifact: await approvalArtifactFor(store, current.review),
+actionCapabilities: actionCapabilitiesFor(auth, current.review, current.version, approvalEvidence),
 ```
 
 - [ ] **Step 3: Update role visibility**
@@ -2052,7 +2473,7 @@ Update `canReadDetail`:
 ```ts
 return (
   (hasRole(auth, "dev") && developerDetailStates.has(state)) ||
-  (hasRole(auth, "manager") && (state === "submitted" || state === "approved")) ||
+  (hasRole(auth, "manager") && (state === "submitted" || state === "changes_requested" || state === "approved")) ||
   hasRole(auth, "admin")
 );
 ```
@@ -2061,10 +2482,10 @@ Modify `apps/api/src/read-models/review-queue.ts`:
 
 ```ts
 const developerQueueStates = new Set<ReviewState>(["updated", "dev_draft", "changes_requested", "stale_after_update", "approved"]);
-const managerQueueStates = new Set<ReviewState>(["submitted", "approved"]);
+const managerQueueStates = new Set<ReviewState>(["submitted", "changes_requested", "approved"]);
 ```
 
-Update `roleActionFor` so approved reviews return `"inspect_submitted"` for Manager and Dev, and Admin keeps `"manage_roles"`.
+Update `roleActionFor` so approved reviews return `"inspect_submitted"` for Manager and Dev, `changes_requested` returns `"inspect_submitted"` for Manager and `"revise_requested_changes"` for Dev, and Admin keeps `"manage_roles"`.
 
 - [ ] **Step 4: Verify read-model and API tests pass**
 
@@ -2151,7 +2572,7 @@ async function createReadySubmittedReview(request: APIRequestContext) {
 }
 ```
 
-If adding a test-only route is not acceptable, keep the current route-mocking style but mock the new approve/request-changes/export responses narrowly for UI behavior. Prefer a test-only API route only when it is gated behind `NODE_ENV === "test"`.
+If adding a test-only route is not acceptable, keep the current route-mocking style but mock the new approve/request-changes/export responses narrowly for UI behavior. Prefer a test-only API route only when it is gated behind an explicit `enableTestOnlyRoutes` server option that defaults to `false`, with a normal-server API test proving the route is absent.
 
 Run:
 
@@ -2211,7 +2632,7 @@ export async function exportApprovalArtifact(
 }
 ```
 
-- [ ] **Step 3: Render action controls from `allowedActions`**
+- [ ] **Step 3: Render action controls from server capabilities**
 
 Before rendering action controls, add a Manager-facing `ApprovalEvidencePanel` or equivalent section in the right rail. It must render before `ApprovalActions` and before Handoff for submitted and approved review states.
 
@@ -2237,16 +2658,36 @@ type ApprovalActionsProps = {
 };
 ```
 
-Render Manager controls only when server allows them:
+Render Manager controls from `detail.actionCapabilities`, not from local role inference or bare action strings. Keep `allowedActions` only as a backwards-compatible summary. Add a small lookup helper:
 
 ```tsx
-{detail.allowedActions.includes("approve") ? (
-  <button className="primary-button" type="button" disabled={isDeciding} onClick={() => void onApproveReview()}>
+const capabilityFor = (action: ReviewDetail["actionCapabilities"][number]["action"]) =>
+  detail.actionCapabilities.find((capability) => capability.action === action);
+
+const approveCapability = capabilityFor("approve");
+const requestChangesCapability = capabilityFor("request_changes");
+const exportCapability = capabilityFor("export_approval_artifact");
+```
+
+Render Manager controls only when the server capability exists, and use `enabled` plus `disabledReason` for button state and visible explanatory text:
+
+```tsx
+{approveCapability ? (
+  <button
+    className="primary-button"
+    type="button"
+    disabled={isDeciding || !approveCapability.enabled}
+    aria-describedby={!approveCapability.enabled ? "approve-disabled-reason" : undefined}
+    onClick={() => void onApproveReview()}
+  >
     {isDeciding ? "Approving..." : "Approve"}
   </button>
 ) : null}
+{approveCapability && !approveCapability.enabled ? (
+  <p id="approve-disabled-reason" className="inline-status">{approveCapability.disabledReason}</p>
+) : null}
 
-{detail.allowedActions.includes("request_changes") ? (
+{requestChangesCapability ? (
   <div className="request-changes-form">
     <label htmlFor="request-changes-comment">Request changes comment</label>
     <textarea
@@ -2257,7 +2698,7 @@ Render Manager controls only when server allows them:
     <button
       className="secondary-button"
       type="button"
-      disabled={isDeciding || requestChangesComment.trim().length === 0}
+      disabled={isDeciding || !requestChangesCapability.enabled || requestChangesComment.trim().length === 0}
       onClick={() => void onRequestChanges()}
     >
       Request changes
@@ -2265,9 +2706,14 @@ Render Manager controls only when server allows them:
   </div>
 ) : null}
 
-{detail.allowedActions.includes("export_approval_artifact") && detail.approvalDecision.state === "approved" ? (
+{exportCapability && detail.approvalDecision.state === "approved" ? (
   <div className="artifact-export">
-    <button className="primary-button" type="button" disabled={isExporting} onClick={() => void onExportArtifact()}>
+    <button
+      className="primary-button"
+      type="button"
+      disabled={isExporting || !exportCapability.enabled}
+      onClick={() => void onExportArtifact()}
+    >
       {isExporting ? "Exporting..." : "Export approved artifact"}
     </button>
     {exportedArtifactSummary ? <ApprovalArtifactSummary artifact={exportedArtifactSummary} /> : null}
@@ -2307,7 +2753,12 @@ Add handlers:
 
 ```ts
 async function handleApprove() {
-  if (detail.submittedVersionId === undefined || detail.contentHash === undefined) {
+  const approveCapability = detail.actionCapabilities.find((capability) => capability.action === "approve");
+  if (
+    approveCapability?.enabled !== true ||
+    approveCapability.expectedSubmittedVersionId === undefined ||
+    approveCapability.expectedContentHash === undefined
+  ) {
     setMessage("Approval requires a submitted version.");
     return;
   }
@@ -2315,8 +2766,8 @@ async function handleApprove() {
   setMessage("Approving review.");
   try {
     await approveReview(token, detail.reviewId, {
-      submittedVersionId: detail.submittedVersionId,
-      contentHash: detail.contentHash
+      submittedVersionId: approveCapability.expectedSubmittedVersionId,
+      contentHash: approveCapability.expectedContentHash
     });
     setDecisionState("idle");
     setMessage("Review approved.");
@@ -2328,7 +2779,8 @@ async function handleApprove() {
 }
 
 async function handleRequestChanges() {
-  if (detail.submittedVersionId === undefined) {
+  const requestChangesCapability = detail.actionCapabilities.find((capability) => capability.action === "request_changes");
+  if (requestChangesCapability?.enabled !== true || requestChangesCapability.expectedSubmittedVersionId === undefined) {
     setMessage("Request changes requires a submitted version.");
     return;
   }
@@ -2336,7 +2788,7 @@ async function handleRequestChanges() {
   setMessage("Requesting changes.");
   try {
     await requestChanges(token, detail.reviewId, {
-      submittedVersionId: detail.submittedVersionId,
+      submittedVersionId: requestChangesCapability.expectedSubmittedVersionId,
       comment: requestChangesComment
     });
     setRequestChangesComment("");
@@ -2350,7 +2802,12 @@ async function handleRequestChanges() {
 }
 
 async function handleExportArtifact() {
-  if (detail.approvalDecision.state !== "approved") {
+  const exportCapability = detail.actionCapabilities.find((capability) => capability.action === "export_approval_artifact");
+  if (
+    detail.approvalDecision.state !== "approved" ||
+    exportCapability?.enabled !== true ||
+    exportCapability.expectedSubmittedVersionId === undefined
+  ) {
     setMessage("Export requires an approved review.");
     return;
   }
@@ -2358,7 +2815,7 @@ async function handleExportArtifact() {
   setMessage("Exporting approved artifact.");
   try {
     const artifact = await exportApprovalArtifact(token, detail.reviewId, {
-      approvedVersionId: detail.approvalDecision.submittedVersionId
+      approvedVersionId: exportCapability.expectedSubmittedVersionId
     });
     setExportedArtifactSummary(artifact);
     setExportState("idle");
@@ -2420,7 +2877,7 @@ npm run build:web
 npm run test:e2e
 ```
 
-Expected: PASS. If the E2E helper needs a test-only ready-draft route, add it in `apps/api/src/routes/reviews.ts` only under a `process.env.NODE_ENV === "test"` guard and cover that guard in `tests/api/server.test.ts`.
+Expected: PASS. If the E2E helper needs a test-only ready-draft route, add it in `apps/api/src/routes/reviews.ts` only under an explicit test-server option, not `NODE_ENV` alone, and cover the default-off behavior in `tests/api/server.test.ts`.
 
 - [ ] **Step 7: Commit UI changes**
 
@@ -2436,6 +2893,8 @@ git commit -m "feat: add manager approval UI"
 - Modify: `docs/impact-review-app.md`
 - Modify: `docs/impact-review-qa.md`
 - Modify: `TODOS.md`
+- Modify: `package.json`
+- Modify: `tests/bootstrap/package-scripts.test.ts`
 - Modify: `tests/docs/impact-review-docs.test.ts`
 
 - [ ] **Step 1: Write failing docs test**
@@ -2514,20 +2973,31 @@ Modify `docs/impact-review-qa.md`:
 
 Modify `TODOS.md` hosted-graduation item so it says Milestone 2 completes local Manager approval/export only, and hosted auth/database/deploy still require a later gate.
 
-- [ ] **Step 5: Verify docs tests pass**
+- [ ] **Step 5: Add the forbidden-copy script gate**
+
+Modify `package.json`:
+
+```json
+"scan:forbidden-copy": "rg -n 'n8n|ElevenLabs|raw CRM|raw payload|sync to|write to workflow|assign owner|due date|verified live' apps/web/src apps/api/src packages/contracts/src docs/impact-review-app.md docs/impact-review-qa.md"
+```
+
+Update `tests/bootstrap/package-scripts.test.ts` so the required scripts include `scan:forbidden-copy`. This makes the final source scan a standard verification gate instead of an easy-to-skip manual command.
+
+- [ ] **Step 6: Verify docs tests pass**
 
 Run:
 
 ```bash
 npm run test:unit -- tests/docs/impact-review-docs.test.ts
+npm run test:unit -- tests/bootstrap/package-scripts.test.ts
 ```
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit docs**
+- [ ] **Step 7: Commit docs**
 
 ```bash
-git add docs/impact-review-app.md docs/impact-review-qa.md TODOS.md tests/docs/impact-review-docs.test.ts
+git add docs/impact-review-app.md docs/impact-review-qa.md TODOS.md package.json tests/bootstrap/package-scripts.test.ts tests/docs/impact-review-docs.test.ts
 git commit -m "docs: document local manager approval export"
 ```
 
@@ -2590,12 +3060,12 @@ Expected: PASS.
 - [ ] **Step 7: Run forbidden-copy scan**
 
 ```bash
-rg -n "n8n|ElevenLabs|raw CRM|raw payload|sync to|write to workflow|assign owner|due date|verified live" apps/web/src apps/api/src packages/contracts/src docs/impact-review-app.md docs/impact-review-qa.md
+npm run scan:forbidden-copy
 ```
 
 Expected: exit code `1`, no matches.
 
-If defensive client-side validation needs these phrases, split the string literals the same way the contract layer does so the exact scanner above still passes. Do not weaken the scan by removing `apps/web/src`; this gate protects rendered UI copy and accidental source-visible product copy.
+If defensive client-side validation needs these phrases, split the string literals the same way the contract layer does so the exact scanner still passes. Do not weaken the scan by removing `apps/web/src`; this gate protects rendered UI copy and accidental source-visible product copy.
 
 - [ ] **Step 8: Inspect diff for scope drift**
 
@@ -2636,7 +3106,7 @@ Expected: clean working tree.
 - Spec coverage: The plan covers Manager approve, Manager request changes, Dev revision after request changes, approved read-only state, deterministic export, route/API coverage, role errors, stale-version conflicts, unsafe comment rejection, audit events, idempotent export, forbidden UI copy, and final validation commands from the eng-review plan.
 - Scope check: Hosted auth, hosted database, database migrations, production deployment, and downstream writes are explicitly excluded in the boundary, docs task, and final diff review.
 - Type consistency: State names are `changes_requested` and `approved`; action name is `export_approval_artifact`; artifact schema version is `skill_approval_artifact.v0`; route names match the eng-review plan.
-- Risk callout: The E2E setup needs a reliable ready-submitted review. Prefer a test-only route guarded by `NODE_ENV === "test"` if direct API setup remains awkward; do not seed the JSON store behind the running API process.
+- Risk callout: The E2E setup needs a reliable ready-submitted review. Prefer a test-only route guarded by explicit `enableTestOnlyRoutes` app construction if direct API setup remains awkward; do not seed the JSON store behind the running API process.
 
 ---
 
@@ -2735,7 +3205,13 @@ User decision: accepted Option B on 2026-05-12. Continue `/autoplan` with the ev
 | 12 | Phase 2 | Replace primary artifact `<pre>` summary with structured labeled rows. | Mechanical | P5 Explicit over clever | The buyer-trust packet needs readable scope, affected IDs, validation proof, rationale, and locked-file proof. | Making raw preformatted text the primary artifact UI. |
 | 13 | Phase 2 | Add role/state matrix for Dev, Manager, Admin, submitted, changes_requested, approved, loading, error, and empty states. | Mechanical | P1 Choose completeness | Missing states would produce inconsistent approval, export, and conflict recovery behavior. | Letting implementation infer state behavior. |
 | 14 | Phase 2 | Keep Approval Evidence visible or directly reachable before Handoff on mobile/tablet. | Mechanical | P1 Choose completeness | Prior app work had context-rail visibility risk; the trust proof cannot disappear at smaller widths. | Only testing desktop happy path. |
-| 15 | Phase 2 | Keep Admin export-only and Manager approval/request-changes authority derived from server `allowedActions`. | Mechanical | P5 Explicit over clever | Server DTOs are the capability source of truth and prevent local role-copy drift. | Client-side role inference. |
+| 15 | Phase 2 | Keep Admin export-only and Manager approval/request-changes authority derived from server action DTOs. | Mechanical | P5 Explicit over clever | Server DTOs are the capability source of truth and prevent local role-copy drift. | Client-side role inference. |
+| 16 | Phase 3 | Add `approvalEvidence` and `actionCapabilities` to `ReviewDetail`. | Mechanical | P5 Explicit over clever | Both engineering voices found the UI otherwise has to infer evidence client-side or enable actions without reasons. | Deriving approval readiness in React from folder text. |
+| 17 | Phase 3 | Require store-level composite mutations for approve, request changes, and export. | Mechanical | P1 Choose completeness | Buyer-trust state without the matching audit/comment/artifact evidence is worse than a failed command. | Separate writes in workflow commands. |
+| 18 | Phase 3 | Treat export idempotency as stable artifact creation audit, with per-export access audit explicitly deferred. | Mechanical | P3 Pragmatic | The v0 artifact hash must stay stable across re-export; access analytics can be added later outside the artifact payload. | Mutating the locked artifact on every export. |
+| 19 | Phase 3 | Persist safe approval notes as approval rationale, or generate a deterministic default rationale. | Mechanical | P5 Explicit over clever | Accepting a note and dropping it would mislead callers and weaken auditability. | Keeping an unused `note` API field. |
+| 20 | Phase 3 | Register test-only setup routes through an explicit test-server option, not `NODE_ENV` alone. | Mechanical | P3 Pragmatic | Route registration must be visible in app construction and testable as default-off. | Hidden production route shape based only on process environment. |
+| 21 | Phase 3 | Promote the forbidden-copy source scan into `npm run scan:forbidden-copy`. | Mechanical | P1 Choose completeness | A standard script is less likely to be skipped and can be asserted in package script tests. | Leaving the exact scan as a manual final-review command only. |
 
 ## /autoplan Phase 1 - CEO Completion
 
@@ -2946,7 +3422,7 @@ Resolved:
 - Approval happens after reading evidence.
 - Export shows structured evidence, not a primary `<pre>`.
 - Admin can export approved artifacts but cannot approve/request changes.
-- Server DTOs and `allowedActions` remain source of truth.
+- Server `approvalEvidence` and `actionCapabilities` remain source of truth.
 - Mobile keeps approval evidence before Handoff, either pinned or via an `Approval` tab.
 
 Deferred:
@@ -2971,3 +3447,136 @@ Deferred:
 | Phase 2 verdict | DONE_WITH_CONCERNS: continue with Approval Evidence panel and state matrix as required plan changes. |
 
 **Phase 2 complete.** Codex: 5 concerns. Claude subagent: 5 findings. Consensus: 7/7 confirmed, 0 taste disagreements. Passing to Phase 3.
+
+## /autoplan Phase 3 - Engineering Review
+
+### Scope Challenge
+
+Reviewed the plan against the actual local app shape: `packages/contracts`, `apps/api/src/store`, `apps/api/src/workflow`, `apps/api/src/read-models`, `apps/api/src/routes`, `apps/web/src/features/reviews`, `tests/api`, `tests/workflow`, `tests/read-models`, `tests/e2e`, `docs`, and `package.json`.
+
+The plan is no longer just an approval button. With the accepted premise and design revision, Milestone 2 must make approval evidence a first-class API read model, use server capabilities for action enablement, and keep transition evidence atomic. Those are in the current blast radius and are required before implementation.
+
+### NOT In Scope
+
+| Item | Engineering Reason |
+| --- | --- |
+| Hosted auth, hosted database, migrations, deploy config, production audit retention. | These require a real access model and customer-data decisions. |
+| Real customer folders, raw CRM records, or downstream write integrations. | Synthetic fixtures and no-write boundaries remain core project constraints. |
+| Per-download export analytics. | The v0 artifact should lock first-export creation only; future access events must live outside the artifact hash. |
+| Production approver taxonomy. | `Manager` is a local demo persona for this milestone. |
+
+### What Already Exists
+
+| Sub-problem | Existing Surface | Reuse / Change |
+| --- | --- | --- |
+| Shared contract types | `packages/contracts/src/*` | Extend `ReviewDetail` with `approvalEvidence` and `actionCapabilities`. |
+| Local persistence | `apps/api/src/store/local-json-store.ts` | Add composite mutations for approve/request/export evidence writes. |
+| Workflow commands | `apps/api/src/workflow/commands.ts` | Keep role checks and safe rejection pattern, but call composite methods. |
+| Artifact builder | `apps/api/src/workflow/approval-artifact.ts` | Derive all evidence server-side and reject missing evidence. |
+| Read models | `apps/api/src/read-models/review-detail.ts`, `review-queue.ts` | Expose evidence and disabled reasons; Manager sees returned reviews read-only. |
+| Web workspace | `ApprovalActions.tsx`, `ReviewWorkspace.tsx` | Render capabilities and evidence DTOs, not inferred client state. |
+
+### Architecture Graph
+
+```text
+ReviewVersion + ReviewPackage
+  | local-json-store composite mutation
+  v
+Approved / Changes Requested state + audit/comment/artifact evidence
+  | read-model builders
+  v
+ReviewDetail
+  |-- approvalEvidence
+  |-- actionCapabilities
+  |-- approvalDecision / approvalArtifact
+  v
+React ReviewWorkspace
+  |-- ApprovalEvidencePanel
+  |-- ApprovalActions
+  `-- structured ArtifactSummary
+```
+
+### Eng Dual Voices - Consensus Table
+
+| Dimension | Claude Subagent | Codex | Consensus |
+| --- | --- | --- | --- |
+| Architecture sound? | Partial: evidence UI lacks DTO. | Partial: evidence required but not exposed. | CONFIRMED gap. |
+| Test coverage sufficient? | Partial: route/security tests too command-heavy. | Partial: forbidden scan and test route not gated. | CONFIRMED gap. |
+| Performance risks addressed? | Local JSON acceptable. | Local JSON acceptable. | CONFIRMED no new perf blocker. |
+| Security threats covered? | Partial: atomic writes and no-echo tests needed. | Partial: strict schemas, no-echo, test route boundary needed. | CONFIRMED gap. |
+| Error paths handled? | Partial: export/idempotency conflicts ambiguous. | Partial: capabilities need disabled reasons. | CONFIRMED gap. |
+| Deployment risk manageable? | Yes if local-only stays explicit. | Yes if test-only route is explicit default-off. | CONFIRMED. |
+
+### CODEX SAYS (Eng - Architecture Challenge)
+
+Codex found two critical architecture issues: the Manager evidence panel had no API-owned DTO, and approve/request/export were modeled as split writes that could leave buyer-trust state without evidence. It also flagged coarse `allowedActions`, ambiguous export audit semantics, an unused approval note, artifact upsert conflicts, and `NODE_ENV`-only test-route registration.
+
+### CLAUDE SUBAGENT (Eng - Independent Review)
+
+The subagent independently reached the same core findings: add server-owned `approvalEvidence`, make request-changes and approval atomic with their comment/audit records, derive export evidence server-side, define first-export audit semantics, clarify role visibility for `changes_requested`, and make the forbidden-copy gate an automated script/test.
+
+### Section 1 - Architecture
+
+Decision: keep the current layered architecture, but strengthen the contracts between layers:
+
+- Contracts define evidence, capabilities, artifact schema, and state/action names.
+- Store owns atomic mutations that combine state, audit, comments, and artifact records.
+- Workflow commands validate roles, safety, expected version/hash, and readiness before calling one composite mutation.
+- Read models expose all evidence and disabled reasons needed by the UI.
+- React renders evidence and capabilities; it does not parse folder content to decide approval readiness.
+
+No new persistence backend or hosted infrastructure is needed.
+
+### Section 2 - Code Quality
+
+| Finding | Severity | Decision |
+| --- | --- | --- |
+| Bare `allowedActions` cannot represent disabled reasons or expected version/hash. | High | Add `actionCapabilities`; keep `allowedActions` only as compatibility summary. |
+| Approval `note` is accepted but previously not locked. | Medium | Persist safe note as `approvalRationale`, otherwise generate deterministic default. |
+| Artifact builder examples omitted required evidence fields. | High | Update builder tests and command plan to provide server-derived fields. |
+| Test route controlled by process env alone is hidden coupling. | Medium | Use explicit app option defaulting false. |
+
+### Section 3 - Test Review
+
+Test plan artifact: `/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/nirmit-main-autoplan-eng-review-test-plan-20260512-002215.md`.
+
+| Flow / Codepath | Required Coverage | Owner |
+| --- | --- | --- |
+| `approvalEvidence` DTO for submitted/approved/unavailable states | Contract + read-model unit tests | Task 1, Task 5 |
+| `actionCapabilities` enabled/disabled reasons and expected version/hash | Contract + read-model + UI tests | Task 1, Task 5, Task 6 |
+| Manager approve atomic state + audit + rationale | Store + workflow + API tests | Task 2, Task 3, Task 4 |
+| Request changes atomic state + comment + audit | Store + workflow + API + E2E tests | Task 2, Task 3, Task 4, Task 6 |
+| Export artifact idempotency and integrity conflict | Store + workflow + API tests | Task 2, Task 3, Task 4 |
+| No unsafe text echo | Workflow + API + E2E assertions | Task 3, Task 4, Task 6 |
+| Test-only ready-draft route absent by default | API route test | Task 4 |
+| Forbidden-copy source scan | `package.json` script + package script test + final verification | Task 7, Task 8 |
+| Mobile/tablet evidence before Handoff | Playwright responsive assertions | Task 6 |
+
+### Section 4 - Performance
+
+Local JSON persistence remains acceptable for resettable local proof. The evidence DTO adds small derived arrays and hash strings; no N+1 or network cost is introduced. Re-export returns the existing artifact when hashes match, avoiding repeated artifact churn. Hosted performance is intentionally deferred.
+
+### Engineering Failure Modes
+
+| Failure Mode | Severity | Mitigation |
+| --- | --- | --- |
+| Manager approves without seeing evidence. | Critical | `approvalEvidence` DTO and UI evidence panel before actions. |
+| State changes without audit/comment/artifact evidence. | Critical | Composite store mutations. |
+| Re-export mutates artifact hash or audit identity. | High | Stable first-export artifact record and conflict detection. |
+| Unsafe text rejected but echoed in error. | High | No-echo tests for approve, request changes, export. |
+| Test-only setup route leaks into normal server. | Medium | Explicit default-off option plus absent-route test. |
+| Source scanner false-fails on defensive literals. | Medium | Split literals and add `scan:forbidden-copy` script. |
+
+### Engineering Completion Summary
+
+| Area | Result |
+| --- | --- |
+| Step 0 Scope Challenge | Actual contracts/API/web/test surfaces mapped. |
+| Dual voices | 6/6 consensus dimensions, no taste disagreement. |
+| Architecture | Layered shape accepted with stronger DTO and atomic store contract. |
+| Code quality | 4 concrete plan corrections applied. |
+| Test review | Test diagram produced and artifact written. |
+| Performance | No new local-proof blocker. |
+| Phase 3 verdict | DONE_WITH_CONCERNS: continue with evidence DTO, capabilities, atomic mutations, and scriptable safety gate. |
+
+**Phase 3 complete.** Codex: 8 concerns. Claude subagent: 7 issues. Consensus: 6/6 confirmed, 0 disagreements. Passing to Phase 3.5.

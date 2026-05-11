@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createLocalJsonStore, resetLocalJsonStore } from "../../../apps/api/src/store/local-json-store.js";
+import type { ApprovalArtifactRecord } from "../../../apps/api/src/store/types.js";
 
 describe("local JSON review store", () => {
   let root: string;
@@ -352,7 +353,7 @@ describe("local JSON review store", () => {
         downstream_surfaces: []
       },
       exportedAt: "2026-05-11T05:03:00.000Z"
-    };
+    } satisfies ApprovalArtifactRecord;
 
     const first = await store.upsertApprovalArtifact(artifact);
     const second = await store.upsertApprovalArtifact(artifact);

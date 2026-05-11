@@ -66,8 +66,8 @@ Use this checklist against both Impact Review surfaces:
 
 ## Data Safety
 
-- No raw CRM records appear.
-- No raw CRM payload appears.
+- No upstream records appear.
+- No upstream request bodies appear.
 - No lead names, emails, phone numbers, CRM record IDs, transcripts, or raw before/after values appear.
-- n8n and ElevenLabs rows do not imply write access or live verification.
-- The app UI contains no forbidden copy: `n8n`, `ElevenLabs`, `raw CRM`, `raw payload`, `sync to`, `write to workflow`, `assign owner`, `due date`, or `verified live`.
+- Downstream-surface rows do not imply mutation access or runtime confirmation.
+- The app UI contains no forbidden copy from the Milestone 2 scanner.

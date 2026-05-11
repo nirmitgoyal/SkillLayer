@@ -600,17 +600,20 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
           return { data, result: { ok: false, reason: "Conflict" as const } };
         }
 
+        const {
+          changesRequestedBy: _changesRequestedBy,
+          changesRequestedAt: _changesRequestedAt,
+          changesRequestedNote: _changesRequestedNote,
+          requestChangesAuditEventId: _requestChangesAuditEventId,
+          ...reviewWithoutChangeRequest
+        } = existingReview;
         const updatedReview: ReviewPackageRecord = {
-          ...existingReview,
+          ...reviewWithoutChangeRequest,
           state: "approved",
           approvedVersionId: input.expectedSubmittedVersionId,
           approvedBy: input.approvedBy,
           approvedAt: input.approvedAt,
           approvalAuditEventId: input.approvalAuditEventId,
-          changesRequestedBy: undefined,
-          changesRequestedAt: undefined,
-          changesRequestedNote: undefined,
-          requestChangesAuditEventId: undefined,
           updatedAt: input.approvedAt
         };
         const reviews = [...data.reviews];
@@ -649,17 +652,20 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
           return { data, result: { ok: false, reason: "Conflict" as const } };
         }
 
+        const {
+          approvedVersionId: _approvedVersionId,
+          approvedBy: _approvedBy,
+          approvedAt: _approvedAt,
+          approvalAuditEventId: _approvalAuditEventId,
+          ...reviewWithoutApproval
+        } = existingReview;
         const updatedReview: ReviewPackageRecord = {
-          ...existingReview,
+          ...reviewWithoutApproval,
           state: "changes_requested",
           changesRequestedBy: input.requestedBy,
           changesRequestedAt: input.requestedAt,
           changesRequestedNote: input.note,
           requestChangesAuditEventId: input.requestChangesAuditEventId,
-          approvedVersionId: undefined,
-          approvedBy: undefined,
-          approvedAt: undefined,
-          approvalAuditEventId: undefined,
           updatedAt: input.requestedAt
         };
         const reviews = [...data.reviews];

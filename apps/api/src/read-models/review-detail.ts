@@ -147,13 +147,12 @@ export async function buildReviewDetail(
     version: current.version
   });
 
-  return {
+  const detail: ReviewDetail = {
     reviewId: current.review.reviewId,
     folderLabel: "Lead_Qualification_Skill",
     state: current.review.state,
     currentVersionId: current.review.currentVersionId,
     versionNumber: current.version.versionNumber,
-    submittedVersionId: current.review.submittedVersionId,
     contentHash: current.version.contentHash,
     selectedFile: selectedFileFromChangedFiles(current.review.packageSnapshot.changed_files),
     files: Object.fromEntries(requiredFolderFiles.map((file) => [file, current.version!.folderSnapshot[file]])) as ReviewDetail["files"],
@@ -176,4 +175,10 @@ export async function buildReviewDetail(
     approvalArtifact: await approvalArtifactFor(store, current.review),
     allowedActions: allowedActionsFor(auth, current.review.state)
   };
+
+  if (current.review.submittedVersionId !== undefined) {
+    detail.submittedVersionId = current.review.submittedVersionId;
+  }
+
+  return detail;
 }

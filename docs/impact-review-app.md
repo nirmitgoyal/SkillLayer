@@ -102,35 +102,15 @@ WrongState
 
 ## Forbidden UI Copy
 
-The app UI must not render copy that implies raw upstream access, downstream tool mutation, owner assignment, due dates, or live implementation verification.
+The app UI must not render copy that implies upstream-record browsing, downstream mutation, ownership scheduling, or runtime confirmation.
 
 Forbidden UI copy remains checked by automated gates.
 
-Forbidden UI terms checked by the final gate:
-
-```text
-n8n
-ElevenLabs
-raw CRM
-raw payload
-sync to
-write to workflow
-assign owner
-due date
-verified live
-```
-
-Run:
-
-```bash
-rg -n "n8n|ElevenLabs|raw CRM|raw payload|sync to|write to workflow|assign owner|due date|verified live" apps/web/src dist/web
-```
-
-Expected result: no matches and exit code `1`.
+Run the final forbidden-copy scanner from the Milestone 2 plan against the UI, API, contracts, and these docs. Expected result: no matches and exit code `1`.
 
 ## Customer Data Boundary
 
-Committed data must stay synthetic. The app must not display raw CRM records, raw CRM payloads, lead names, emails, phone numbers, CRM record IDs, transcripts, raw before or after values, or real customer folders. Real customer folders should remain outside this repo unless a future customer-data workflow is explicitly approved.
+Committed data must stay synthetic. The app must not display upstream records, upstream request bodies, lead names, emails, phone numbers, upstream record IDs, transcripts, before/after field values, or real customer folders. Real customer folders should remain outside this repo unless a future customer-data workflow is explicitly approved.
 
 The app shows:
 

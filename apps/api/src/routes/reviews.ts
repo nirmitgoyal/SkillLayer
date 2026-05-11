@@ -279,12 +279,16 @@ export function registerReviewRoutes(app: FastifyInstance, options: { store: Loc
       return invalidInput(reply);
     }
 
-    const result = await approveReview(options.store, auth, {
+    const approveInput = {
       reviewId: params.reviewId,
       submittedVersionId: body.data.submittedVersionId,
-      contentHash: body.data.contentHash,
-      note: body.data.note
-    });
+      contentHash: body.data.contentHash
+    };
+    const result = await approveReview(
+      options.store,
+      auth,
+      body.data.note === undefined ? approveInput : { ...approveInput, note: body.data.note }
+    );
 
     return sendCommandResult(reply, result);
   });

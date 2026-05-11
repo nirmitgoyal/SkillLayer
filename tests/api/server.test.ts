@@ -189,7 +189,7 @@ describe("impact review API server", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
-      reviews: [
+      items: [
         {
           folderLabel: "Lead_Qualification_Skill"
         }

@@ -2,6 +2,7 @@ export const contractsPackageName = "@skilllayer/contracts" as const;
 
 export type ContractsPackageName = typeof contractsPackageName;
 
+export * from "./approval-artifact.js";
 export * from "./blockers.js";
 export * from "./downstream-surfaces.js";
 export * from "./folder-files.js";

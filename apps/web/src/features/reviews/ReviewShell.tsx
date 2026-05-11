@@ -28,13 +28,37 @@ function stateTone(state: ReviewDetail["state"] | undefined) {
   return "amber" as const;
 }
 
+function getBlockerSummary(detail: ReviewDetail | undefined): string {
+  if (detail === undefined) {
+    return "Select a review";
+  }
+  if (detail.state === "approved") {
+    return "Approved artifact ready";
+  }
+  if (detail.state === "submitted") {
+    return "Ready for Manager decision";
+  }
+  if (detail.state === "changes_requested") {
+    return "Changes requested";
+  }
+  if (detail.submitReadiness.blockers.length === 0) {
+    return "No server blockers returned";
+  }
+  return detail.submitReadiness.blockers.map((blocker) => blocker.message).join("; ");
+}
+
+function formatStateLabel(state: ReviewDetail["state"] | undefined): string {
+  if (state === undefined) {
+    return "Queue";
+  }
+  return state
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 export function ReviewShell({ detail, activeMobileTab, onMobileTabChange, children, rightRail }: ReviewShellProps) {
-  const blockerSummary =
-    detail === undefined
-      ? "Select a review"
-      : detail.submitReadiness.blockers.length === 0
-        ? "No server blockers returned"
-        : detail.submitReadiness.blockers.map((blocker) => blocker.message).join("; ");
+  const blockerSummary = getBlockerSummary(detail);
 
   return (
     <div className="review-shell">
@@ -51,7 +75,7 @@ export function ReviewShell({ detail, activeMobileTab, onMobileTabChange, childr
       <div className="review-shell__body">
         <header className="state-strip" aria-label="Review state">
           <span>{detail?.reviewId ?? "No review selected"}</span>
-          <StatusPill label={detail?.state.replaceAll("_", " ") ?? "Queue"} tone={stateTone(detail?.state)} />
+          <StatusPill label={formatStateLabel(detail?.state)} tone={stateTone(detail?.state)} />
           <span>{detail === undefined ? "Version -" : `Version ${detail.versionNumber}`}</span>
           <span className="state-strip__blockers">{blockerSummary}</span>
         </header>

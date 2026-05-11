@@ -63,6 +63,66 @@ describe("impact review read models", () => {
     });
   }
 
+  async function makeSubmittedReadyReview(): Promise<{ versionId: string; contentHash: string }> {
+    const appendResult = await store.appendCurrentReviewVersion({
+      orgId: devAuth.orgId,
+      reviewId,
+      allowedStates: ["updated", "dev_draft", "changes_requested", "stale_after_update"],
+      buildVersion: ({ review, currentVersion, nextVersionNumber }) => ({
+        ...currentVersion,
+        id: `review-version.ready.${nextVersionNumber}`,
+        reviewPackageId: review.id,
+        versionNumber: nextVersionNumber,
+        createdBy: devAuth.userId,
+        validationSnapshot: {
+          status: "passed",
+          generatedAt: "2026-05-11T05:00:00.000Z",
+          blockerCodes: []
+        },
+        diffSnapshot: [],
+        createdAt: "2026-05-11T05:00:00.000Z"
+      }),
+      updateReview: (review, version) => ({
+        ...review,
+        state: "dev_draft",
+        currentVersionId: version.id,
+        packageSnapshot: {
+          ...review.packageSnapshot,
+          update_hash: review.packageHash,
+          mapping: {
+            ...review.packageSnapshot.mapping,
+            state: "mapped",
+            warnings: []
+          },
+          coverage: {
+            chat_surface: "complete",
+            voice_surface: "complete"
+          }
+        },
+        updatedAt: "2026-05-11T05:00:00.000Z"
+      })
+    });
+
+    if (!appendResult.ok) {
+      throw new Error(`Failed to create ready draft: ${appendResult.reason}`);
+    }
+
+    const submitResult = await store.submitReviewIfCurrent({
+      orgId: devAuth.orgId,
+      reviewId,
+      expectedState: "dev_draft",
+      expectedCurrentVersionId: appendResult.version.id,
+      submittedBy: devAuth.userId,
+      submittedAt: "2026-05-11T05:01:00.000Z"
+    });
+
+    if (!submitResult.ok) {
+      throw new Error(`Failed to submit ready draft: ${submitResult.reason}`);
+    }
+
+    return { versionId: appendResult.version.id, contentHash: appendResult.version.contentHash };
+  }
+
   it("filters review queues by role and state", async () => {
     await cloneSeedReview("dev_draft");
     await cloneSeedReview("submitted");
@@ -72,10 +132,10 @@ describe("impact review read models", () => {
       expect.arrayContaining([
         expect.objectContaining({ reviewId, state: "updated" }),
         expect.objectContaining({ reviewId: "review.dev_draft", state: "dev_draft" }),
+        expect.objectContaining({ reviewId: "review.submitted", state: "submitted" }),
         expect.objectContaining({ reviewId: "review.stale_after_update", state: "stale_after_update" })
       ])
     );
-    expect((await buildReviewQueue(store, devAuth)).map((item) => item.state)).not.toContain("submitted");
 
     expect(await buildReviewQueue(store, managerAuth)).toEqual([
       expect.objectContaining({ reviewId: "review.submitted", state: "submitted" })
@@ -133,5 +193,80 @@ describe("impact review read models", () => {
     expect(serialized).not.toContain("n8n");
     expect(serialized).not.toContain("elevenlabs");
     expect(serialized).not.toContain("raw payload");
+  });
+
+  it("manager submitted detail exposes approve and request-changes actions with version hash", async () => {
+    const { versionId, contentHash } = await makeSubmittedReadyReview();
+    const detail = await buildReviewDetail(store, managerAuth, reviewId);
+    const devDetail = await buildReviewDetail(store, devAuth, reviewId);
+
+    expect(detail).toMatchObject({
+      state: "submitted",
+      submittedVersionId: versionId,
+      contentHash,
+      approvalDecision: { state: "none" },
+      approvalArtifact: { available: false }
+    });
+    expect(detail?.allowedActions).toEqual(["comment", "approve", "request_changes"]);
+    expect(devDetail).toMatchObject({
+      state: "submitted",
+      submittedVersionId: versionId,
+      contentHash
+    });
+    expect(devDetail?.allowedActions).toEqual([]);
+  });
+
+  it("approved detail is read-only and exposes export availability", async () => {
+    const { versionId, contentHash } = await makeSubmittedReadyReview();
+    const approved = await store.approveReviewIfCurrent({
+      orgId: managerAuth.orgId,
+      reviewId,
+      expectedSubmittedVersionId: versionId,
+      expectedContentHash: contentHash,
+      approvedBy: managerAuth.userId,
+      approvedAt: "2026-05-11T05:02:00.000Z",
+      approvalAuditEventId: "audit.approve.review.budget.2026-05-11.2"
+    });
+    expect(approved.ok).toBe(true);
+
+    const detail = await buildReviewDetail(store, managerAuth, reviewId);
+    expect(detail).toMatchObject({
+      state: "approved",
+      approvalDecision: {
+        state: "approved",
+        decidedBy: "Manager Reviewer",
+        decidedAt: "2026-05-11T05:02:00.000Z",
+        submittedVersionId: versionId,
+        contentHash
+      },
+      approvalArtifact: { available: true }
+    });
+    expect(detail?.allowedActions).toEqual(["comment", "export_approval_artifact"]);
+  });
+
+  it("changes-requested detail is visible to Dev and editable", async () => {
+    const { versionId } = await makeSubmittedReadyReview();
+    const requested = await store.requestChangesIfCurrent({
+      orgId: managerAuth.orgId,
+      reviewId,
+      expectedSubmittedVersionId: versionId,
+      requestedBy: managerAuth.userId,
+      requestedAt: "2026-05-11T05:02:00.000Z",
+      requestChangesAuditEventId: "audit.request_changes.review.budget.2026-05-11.2",
+      note: "Please add the budget edge case before approval."
+    });
+    expect(requested.ok).toBe(true);
+
+    const detail = await buildReviewDetail(store, devAuth, reviewId);
+    expect(detail).toMatchObject({
+      state: "changes_requested",
+      approvalDecision: {
+        state: "changes_requested",
+        decidedBy: "Manager Reviewer",
+        submittedVersionId: versionId,
+        note: "Please add the budget edge case before approval."
+      }
+    });
+    expect(detail?.allowedActions).toContain("save_draft");
   });
 });

@@ -40,11 +40,11 @@
 
 ### Impact Review Hosted Approval Product Graduation Criteria
 
-**What:** Define when the Milestone 1 role-gated Impact Review app graduates into hosted auth/database, Manager approve/reject, locked approval artifact export, and customer-demo deployment.
+**What:** Define when the local role-gated Impact Review app graduates into hosted auth/database, artifact retention, customer access, and customer-demo deployment.
 
-**Why:** The accepted Phase 3 split now builds a real local app slice first, but hosted persistence and Manager approval/export still add security, migration, deployment, and ownership concerns that should wait for proof that the Dev review workflow is useful.
+**Why:** Milestone 2 completes local Manager approval/export only. Hosted persistence, production access, deployment, and long-term artifact retention still add security, migration, and ownership concerns that should wait for proof that the Dev and Manager review workflow is useful.
 
-**Context:** Reopen this after a Dev can use the Milestone 1 app to open an automatically updated skill folder, inspect diffs, edit supported files, rerun validation, and submit a versioned draft for Manager review. The next gate should choose hosted auth/database, row-access policy, deployment target, Manager approval authority, approval artifact format, and customer-demo owner.
+**Context:** Reopen this after a Dev and Manager can use the local app to open an automatically updated skill folder, inspect diffs, edit supported files, request changes, approve a versioned draft, and export the local locked artifact. The next gate should choose hosted auth/database, row-access policy, deployment target, production approval authority, artifact retention, and customer-demo owner.
 
 **Effort:** M
 **Priority:** P2

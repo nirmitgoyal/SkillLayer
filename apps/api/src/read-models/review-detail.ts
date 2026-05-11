@@ -11,10 +11,10 @@ import {
   type SubmitBlockerCode
 } from "../../../../packages/contracts/src/index.js";
 import type { LocalJsonStore } from "../store/local-json-store.js";
-import type { ReviewCommentRecord, SeededUser } from "../store/types.js";
+import type { ReviewCommentRecord, ReviewPackageRecord, ReviewVersionRecord, SeededUser } from "../store/types.js";
 import { evaluateSubmitReadiness } from "../workflow/evaluate-submit-readiness.js";
 
-const editableReviewStates = new Set<ReviewState>(["updated", "dev_draft", "stale_after_update"]);
+const editableReviewStates = new Set<ReviewState>(["updated", "dev_draft", "changes_requested", "stale_after_update"]);
 const editableFolderFileSet = new Set<RequiredFolderFile>(editableFolderFiles);
 const submitBlockerCodeSet = new Set<string>(submitBlockerCodes);
 const readOnlyReason = "Approval file is generated from validated review state.";
@@ -42,7 +42,15 @@ function safeBlockerCodes(codes: string[]): SubmitBlockerCode[] {
 function allowedActionsFor(auth: AuthContext, state: ReviewState): ReviewDetail["allowedActions"] {
   type AllowedAction = ReviewDetail["allowedActions"][number];
   const actions = new Set<AllowedAction>();
-  const orderedActions: AllowedAction[] = ["save_draft", "submit", "comment", "manage_roles"];
+  const orderedActions: AllowedAction[] = [
+    "save_draft",
+    "submit",
+    "comment",
+    "approve",
+    "request_changes",
+    "export_approval_artifact",
+    "manage_roles"
+  ];
 
   if (hasRole(auth, "dev") && editableReviewStates.has(state)) {
     actions.add("save_draft");
@@ -54,6 +62,13 @@ function allowedActionsFor(auth: AuthContext, state: ReviewState): ReviewDetail[
 
   if (hasRole(auth, "manager") && state === "submitted") {
     actions.add("comment");
+    actions.add("approve");
+    actions.add("request_changes");
+  }
+
+  if ((hasRole(auth, "manager") || hasRole(auth, "admin")) && state === "approved") {
+    actions.add("comment");
+    actions.add("export_approval_artifact");
   }
 
   if (hasRole(auth, "admin")) {
@@ -62,6 +77,57 @@ function allowedActionsFor(auth: AuthContext, state: ReviewState): ReviewDetail[
   }
 
   return orderedActions.filter((action) => actions.has(action));
+}
+
+async function approvalDecisionFor(
+  store: LocalJsonStore,
+  review: ReviewPackageRecord,
+  version: ReviewVersionRecord,
+  users: SeededUser[]
+): Promise<ReviewDetail["approvalDecision"]> {
+  if (review.state === "approved" && review.approvedBy && review.approvedAt && review.approvedVersionId) {
+    const approvedVersion = await store.getVersion(review.approvedVersionId);
+    return {
+      state: "approved",
+      decidedBy: displayNameFor(users, review.approvedBy),
+      decidedAt: review.approvedAt,
+      submittedVersionId: review.approvedVersionId,
+      contentHash: approvedVersion?.contentHash ?? version.contentHash
+    };
+  }
+
+  if (
+    review.state === "changes_requested" &&
+    review.changesRequestedBy &&
+    review.changesRequestedAt &&
+    review.submittedVersionId &&
+    review.changesRequestedNote
+  ) {
+    return {
+      state: "changes_requested",
+      decidedBy: displayNameFor(users, review.changesRequestedBy),
+      decidedAt: review.changesRequestedAt,
+      submittedVersionId: review.submittedVersionId,
+      note: review.changesRequestedNote
+    };
+  }
+
+  return { state: "none" };
+}
+
+async function approvalArtifactFor(
+  store: LocalJsonStore,
+  review: ReviewPackageRecord
+): Promise<ReviewDetail["approvalArtifact"]> {
+  if (review.state !== "approved" || review.approvedVersionId === undefined) {
+    return { available: false };
+  }
+
+  const artifacts = await store.listApprovalArtifacts({ reviewPackageId: review.id });
+  const artifact = artifacts.find((candidate) => candidate.approvedVersionId === review.approvedVersionId);
+  return artifact === undefined
+    ? { available: true }
+    : { available: true, artifactHash: artifact.artifactHash, exportedAt: artifact.exportedAt };
 }
 
 export async function buildReviewDetail(
@@ -83,12 +149,13 @@ export async function buildReviewDetail(
     version: current.version
   });
 
-  return {
+  const detail: ReviewDetail = {
     reviewId: current.review.reviewId,
     folderLabel: "Lead_Qualification_Skill",
     state: current.review.state,
     currentVersionId: current.review.currentVersionId,
     versionNumber: current.version.versionNumber,
+    contentHash: current.version.contentHash,
     selectedFile: selectedFileFromChangedFiles(current.review.packageSnapshot.changed_files),
     files: Object.fromEntries(requiredFolderFiles.map((file) => [file, current.version!.folderSnapshot[file]])) as ReviewDetail["files"],
     editableFiles: [...editableFolderFiles] as EditableFolderFile[],
@@ -106,6 +173,14 @@ export async function buildReviewDetail(
       body: comment.body,
       createdAt: comment.createdAt
     })),
+    approvalDecision: await approvalDecisionFor(store, current.review, current.version, users),
+    approvalArtifact: await approvalArtifactFor(store, current.review),
     allowedActions: allowedActionsFor(auth, current.review.state)
   };
+
+  if (current.review.submittedVersionId !== undefined) {
+    detail.submittedVersionId = current.review.submittedVersionId;
+  }
+
+  return detail;
 }

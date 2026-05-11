@@ -9,8 +9,15 @@ import {
 import type { LocalJsonStore } from "../store/local-json-store.js";
 import type { ReviewPackageRecord, ReviewVersionRecord } from "../store/types.js";
 
-const developerQueueStates = new Set<ReviewState>(["updated", "dev_draft", "stale_after_update"]);
-const managerQueueStates = new Set<ReviewState>(["submitted"]);
+const developerQueueStates = new Set<ReviewState>([
+  "updated",
+  "dev_draft",
+  "changes_requested",
+  "stale_after_update",
+  "submitted",
+  "approved"
+]);
+const managerQueueStates = new Set<ReviewState>(["submitted", "changes_requested", "approved"]);
 
 const blockerLabels = {
   MissingSavedDraft: "Missing saved developer draft",
@@ -40,6 +47,10 @@ function canSeeReview(auth: AuthContext, state: ReviewState): boolean {
 function roleActionFor(auth: AuthContext, state: ReviewState): ReviewQueueItem["roleAction"] {
   if (hasRole(auth, "admin")) {
     return "manage_roles";
+  }
+
+  if (state === "approved") {
+    return "inspect_submitted";
   }
 
   if (hasRole(auth, "dev") && developerQueueStates.has(state)) {
@@ -79,6 +90,12 @@ function knownBlockerCodes(version: ReviewVersionRecord | undefined): SubmitBloc
 function blockerSummaryFor(review: ReviewPackageRecord, version: ReviewVersionRecord | undefined): string {
   if (review.state === "submitted") {
     return "Ready for manager review";
+  }
+  if (review.state === "changes_requested") {
+    return "Changes requested";
+  }
+  if (review.state === "approved") {
+    return "Approved for local artifact export";
   }
 
   const blockers = new Set<SubmitBlockerCode>(knownBlockerCodes(version));

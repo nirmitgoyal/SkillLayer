@@ -10,3 +10,4 @@ test-results/
 playwright-report/
 # Local-only synthetic/anonymized customer artifacts. Never commit real customer data.
 artifacts/customers/
+.gstack/

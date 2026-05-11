@@ -58,7 +58,14 @@ describe("impact review read model contracts", () => {
   });
 
   it("keeps workflow and blocker registries deterministic", () => {
-    expect(reviewStates).toEqual(["updated", "dev_draft", "submitted", "stale_after_update"]);
+    expect(reviewStates).toEqual([
+      "updated",
+      "dev_draft",
+      "submitted",
+      "changes_requested",
+      "approved",
+      "stale_after_update"
+    ]);
     expect(submitBlockerCodes).toEqual([
       "MissingSavedDraft",
       "ValidationFailed",
@@ -98,6 +105,7 @@ describe("impact review read model contracts", () => {
       state: "dev_draft",
       currentVersionId: "version.1",
       versionNumber: 1,
+      contentHash: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       selectedFile: "skill_contract.json",
       files,
       editableFiles: ["README.md", "current_flow_audit.md", "skill_contract.json", "scenarios.json"],
@@ -120,6 +128,8 @@ describe("impact review read model contracts", () => {
           createdAt: "2026-05-11T04:02:00.000Z"
         }
       ],
+      approvalDecision: { state: "none" },
+      approvalArtifact: { available: false },
       allowedActions: ["save_draft", "submit", "comment"]
     } satisfies ReviewDetail;
 

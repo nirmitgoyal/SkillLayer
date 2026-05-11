@@ -199,7 +199,7 @@ describe("impact review API server", () => {
     expect(response.body.toLowerCase()).not.toContain("elevenlabs");
   });
 
-  it("lets managers read submitted review details", async () => {
+  it("lets managers and developers read submitted review details with role-scoped actions", async () => {
     await makeSubmittedReview();
 
     const detailResponse = await app.inject({
@@ -207,13 +207,26 @@ describe("impact review API server", () => {
       url: `/api/reviews/${reviewId}`,
       headers: { authorization: "Bearer local-manager" }
     });
+    const devDetailResponse = await app.inject({
+      method: "GET",
+      url: `/api/reviews/${reviewId}`,
+      headers: { authorization: "Bearer local-dev" }
+    });
 
     expect(detailResponse.statusCode).toBe(200);
     expect(detailResponse.json()).toMatchObject({
       review: {
         reviewId,
         state: "submitted",
-        allowedActions: ["comment"]
+        allowedActions: ["comment", "approve", "request_changes"]
+      }
+    });
+    expect(devDetailResponse.statusCode).toBe(200);
+    expect(devDetailResponse.json()).toMatchObject({
+      review: {
+        reviewId,
+        state: "submitted",
+        allowedActions: []
       }
     });
   });
@@ -325,6 +338,131 @@ describe("impact review API server", () => {
         submittedVersionId: versionId
       }
     });
+  });
+
+  it("exposes ready-draft setup only for local test runs", async () => {
+    const forbidden = await app.inject({
+      method: "POST",
+      url: "/api/test-only/ready-draft",
+      headers: { authorization: "Bearer local-manager" }
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/api/test-only/ready-draft",
+      headers: { authorization: "Bearer local-dev" },
+      payload: { raw_payload: "sync to n8n" }
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.body.toLowerCase()).not.toContain("sync to n8n");
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/test-only/ready-draft",
+      headers: { authorization: "Bearer local-dev" }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ ok: true, versionId: expect.stringMatching(/^review-version\.ready\./) });
+  });
+
+  it("manager approves a submitted review and exports a locked artifact", async () => {
+    const versionId = await makeReadyDraft();
+    const submitted = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/submit`,
+      headers: { authorization: "Bearer local-dev" }
+    });
+    expect(submitted.statusCode).toBe(200);
+
+    const detailBeforeApproval = await app.inject({
+      method: "GET",
+      url: `/api/reviews/${reviewId}`,
+      headers: { authorization: "Bearer local-manager" }
+    });
+    const contentHash = detailBeforeApproval.json().review.contentHash;
+
+    const approval = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/approve`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { submittedVersionId: versionId, contentHash }
+    });
+    expect(approval.statusCode).toBe(200);
+    expect(approval.json()).toMatchObject({ result: { state: "approved", approvedVersionId: versionId } });
+
+    const exportResponse = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/approval-artifact`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { approvedVersionId: versionId }
+    });
+    expect(exportResponse.statusCode).toBe(200);
+    expect(exportResponse.json()).toMatchObject({
+      result: {
+        artifact: {
+          schema_version: "skill_approval_artifact.v0",
+          review_id: reviewId,
+          submitted_version_id: versionId
+        }
+      }
+    });
+    expect(exportResponse.body.toLowerCase()).not.toContain("n8n");
+    expect(exportResponse.body.toLowerCase()).not.toContain("elevenlabs");
+  });
+
+  it("manager request changes reopens the review for developer edits", async () => {
+    const versionId = await makeReadyDraft();
+    await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/submit`,
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/request-changes`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { submittedVersionId: versionId, comment: "Please add the budget edge case before approval." }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ result: { state: "changes_requested", submittedVersionId: versionId } });
+
+    const devDetail = await app.inject({
+      method: "GET",
+      url: `/api/reviews/${reviewId}`,
+      headers: { authorization: "Bearer local-dev" }
+    });
+    expect(devDetail.statusCode).toBe(200);
+    expect(devDetail.json().review.allowedActions).toContain("save_draft");
+  });
+
+  it("rejects unsafe manager comments and stale artifact export bodies", async () => {
+    const versionId = await makeReadyDraft();
+    await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/submit`,
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    const unsafe = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/request-changes`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { submittedVersionId: versionId, comment: "Call student@example.com and sync to n8n." }
+    });
+    expect(unsafe.statusCode).toBe(400);
+    expect(unsafe.json()).toMatchObject({ code: "UnsafeInput" });
+    expect(unsafe.body.toLowerCase()).not.toContain("student@example.com");
+    expect(unsafe.body.toLowerCase()).not.toContain("sync to n8n");
+
+    const exportBeforeApproval = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/approval-artifact`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { approvedVersionId: versionId }
+    });
+    expect(exportBeforeApproval.statusCode).toBe(409);
   });
 
   it("rejects manager draft saves", async () => {

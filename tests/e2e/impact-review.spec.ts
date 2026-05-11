@@ -13,112 +13,16 @@ async function resetSyntheticReviewPackage(request: APIRequestContext) {
 
 async function openDevReview(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Dev" }).click();
+  await page.getByRole("button", { name: "Dev", exact: true }).click();
   await page.getByRole("button", { name: reviewPackageName }).click();
 }
 
-async function mockSubmittedManagerContext(page: Page) {
-  const headers = {
-    "access-control-allow-origin": "http://127.0.0.1:5173",
-    "content-type": "application/json"
-  };
-  const files = {
-    "README.md": "# Lead Qualification\n\nSubmitted manager review context.\n",
-    "current_flow_audit.md": "# Current Flow Audit\n\nSynthetic submitted review evidence.\n",
-    "skill_contract.json": "{\n  \"schema_version\": \"lead_qualification_skill_contract.v0.1\"\n}\n",
-    "scenarios.json": "[\n  { \"id\": \"scenario.budget.accepted\", \"status\": \"accepted\" }\n]\n",
-    "approval.md": "# Approval\n\nApproval state: submitted\n"
-  };
-
-  await page.route(`${apiBaseUrl}/api/**`, async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const auth = request.headers().authorization;
-
-    if (auth !== "Bearer local-manager") {
-      await route.continue();
-      return;
-    }
-
-    if (url.pathname === "/api/me") {
-      await route.fulfill({
-        headers,
-        json: {
-          user: {
-            id: "user.manager",
-            orgId: "org.synthetic",
-            roles: ["manager"],
-            displayName: "Manager Reviewer",
-            email: "manager@skilllayer.local"
-          }
-        }
-      });
-      return;
-    }
-
-    if (url.pathname === "/api/reviews") {
-      await route.fulfill({
-        headers,
-        json: {
-          items: [
-            {
-              reviewId,
-              folderLabel: "Lead_Qualification_Skill",
-              state: "submitted",
-              blockerSummary: "Ready for manager review",
-              updatedAt: "2026-05-11T05:01:00.000Z",
-              roleAction: "inspect_submitted",
-              downstreamSurfaces: [
-                { id: "chat_surface", label: "Chat surface", coverage: "complete" },
-                { id: "voice_surface", label: "Voice surface", coverage: "complete" }
-              ]
-            }
-          ]
-        }
-      });
-      return;
-    }
-
-    if (url.pathname === `/api/reviews/${reviewId}`) {
-      await route.fulfill({
-        headers,
-        json: {
-          review: {
-            reviewId,
-            folderLabel: "Lead_Qualification_Skill",
-            state: "submitted",
-            currentVersionId: "review-version.submitted.2",
-            versionNumber: 2,
-            selectedFile: "README.md",
-            files,
-            editableFiles: ["README.md", "current_flow_audit.md", "skill_contract.json", "scenarios.json"],
-            readOnlyFiles: [{ file: "approval.md", reason: "Approval file is generated from validated review state." }],
-            diff: [
-              { file: "README.md", added: 1, removed: 0, changed: true },
-              { file: "current_flow_audit.md", added: 0, removed: 0, changed: false },
-              { file: "skill_contract.json", added: 0, removed: 0, changed: false },
-              { file: "scenarios.json", added: 0, removed: 0, changed: false },
-              { file: "approval.md", added: 0, removed: 0, changed: false }
-            ],
-            validation: {
-              status: "passed",
-              generatedAt: "2026-05-11T05:00:00.000Z",
-              blockerCodes: []
-            },
-            submitReadiness: {
-              ready: false,
-              blockers: [{ code: "WrongRole", message: "Only developers can submit this review." }]
-            },
-            comments: [],
-            allowedActions: ["comment"]
-          }
-        }
-      });
-      return;
-    }
-
-    await route.continue();
-  });
+async function createReadySubmittedReview(request: APIRequestContext) {
+  await resetSyntheticReviewPackage(request);
+  const readyResponse = await request.post(`${apiBaseUrl}/api/test-only/ready-draft`, { headers: localDevAuth });
+  expect(readyResponse.ok()).toBe(true);
+  const submitResponse = await request.post(`${apiBaseUrl}/api/reviews/${reviewId}/submit`, { headers: localDevAuth });
+  expect(submitResponse.ok()).toBe(true);
 }
 
 test.beforeEach(async ({ request }) => {
@@ -148,23 +52,46 @@ test("Dev can inspect, edit, save, and see submit blockers", async ({ page }, te
   }
 });
 
-test("Manager can inspect submitted context without approve or reject controls", async ({ page }, testInfo) => {
-  await mockSubmittedManagerContext(page);
+test("Manager can approve a submitted review and export the locked artifact", async ({ page }) => {
+  await createReadySubmittedReview(page.request);
+
   await page.goto("/");
-  await page.getByRole("button", { name: "Manager" }).click();
+  await page.getByRole("button", { name: "Manager", exact: true }).click();
   await page.getByRole("button", { name: reviewPackageName }).click();
 
-  await expect(page.locator(".state-strip")).toContainText("submitted");
-  await expect(page.locator(".state-strip")).toContainText("Version 2");
-  if (testInfo.project.name === "mobile") {
-    await expect(page.locator(".approval-summary-mobile")).toContainText("Approval readiness");
-    await expect(page.locator(".approval-summary-mobile")).toContainText("Only developers can submit this review.");
-  } else {
-    await expect(page.locator(".context-rail")).toContainText("Approval readiness");
-    await expect(page.locator(".context-rail")).toContainText("Only developers can submit this review.");
-  }
-  await expect(page.getByRole("button", { name: /Approve/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Reject/ })).toHaveCount(0);
+  await expect(page.locator(".state-strip")).toContainText(/Submitted/);
+  await page.getByRole("button", { name: "Approve" }).click();
+
+  await expect(page.locator(".state-strip")).toContainText(/Approved/);
+  await expect(page.getByRole("button", { name: "Export approved artifact" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Export approved artifact" }).click();
+  await expect(page.getByText("skill_approval_artifact.v0")).toBeVisible();
+  await expect(page.getByText(/sha256:[a-f0-9]{64}/)).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(forbiddenUiCopy);
+  await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
+});
+
+test("Manager requests changes and Dev can revise the returned review", async ({ page }) => {
+  await createReadySubmittedReview(page.request);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Manager", exact: true }).click();
+  await page.getByRole("button", { name: reviewPackageName }).click();
+  await page.getByLabel("Request changes comment").fill("Please add the budget edge case before approval.");
+  await page.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.locator(".state-strip")).toContainText(/Changes Requested/);
+
+  await page.getByRole("button", { name: "Dev", exact: true }).click();
+  await page.getByRole("button", { name: reviewPackageName }).click();
+  await expect(page.locator(".state-strip")).toContainText(/Changes Requested/);
+  await page.getByRole("button", { name: "README.md" }).click();
+  await page.getByLabel("File content").fill("# Lead Qualification\n\nRevision after Manager request.\n");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.locator(".state-strip")).toContainText("Version 3");
+  await expect(page.getByRole("button", { name: "Submit" })).toBeEnabled();
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.locator(".state-strip")).toContainText(/Submitted/);
 });
 
 test("UI does not render forbidden raw or downstream-tool copy", async ({ page }) => {

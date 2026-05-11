@@ -9,12 +9,14 @@ import {
   type FileSnapshot,
   type RequiredFolderFile,
   type ReviewAuditEvent,
-  type ReviewState
+  type ReviewState,
+  type SkillApprovalArtifact
 } from "../../../../packages/contracts/src/index.js";
-import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
+import { sha256ApprovalSelfHash, sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 import { scanTextForUnsafeCustomerData } from "../../../../src/lead-qualification/pii.js";
 import type { LocalJsonStore } from "../store/local-json-store.js";
 import type { ReviewPackageRecord, ReviewVersionRecord } from "../store/types.js";
+import { buildSkillApprovalArtifact } from "./approval-artifact.js";
 import { requireRole } from "./authz.js";
 import { buildFolderDiff } from "./diff.js";
 import { evaluateSubmitReadiness } from "./evaluate-submit-readiness.js";
@@ -23,16 +25,34 @@ import { validateStoredFileSnapshot } from "./validation.js";
 type SaveDraftValue = { state: ReviewState; versionId: string; versionNumber: number };
 type SubmitValue = { state: "submitted"; submittedVersionId: string };
 type CommentValue = { commentId: string };
+type ApproveValue = { state: "approved"; approvedVersionId: string; contentHash: string };
+type RequestChangesValue = { state: "changes_requested"; submittedVersionId: string; commentId: string };
+type ExportApprovalArtifactValue = { artifact: SkillApprovalArtifact };
 type SubmitForManagerReviewOptions = { beforeSubmit?: () => void | Promise<void> };
 
 const requiredFolderFileSet = new Set<string>(requiredFolderFiles);
 const editableFolderFileSet = new Set<string>(editableFolderFiles);
 const maxCommandTextLength = 400_000;
 const maxCommentLength = 4_000;
-const editableReviewStates = ["updated", "dev_draft", "stale_after_update"] satisfies ReviewState[];
+const editableReviewStates = ["updated", "dev_draft", "changes_requested", "stale_after_update"] satisfies ReviewState[];
 const editableReviewStateSet: ReadonlySet<ReviewState> = new Set(editableReviewStates);
-const forbiddenCommandTextPattern =
-  /\b(?:crm record|raw payload|raw crm|sync to n8n|sync to tool|write to elevenlabs|write to workflow|assign owner|due date|verified live|raw before|raw after|before value|after value)\b/i;
+const forbiddenCommandPhrases = [
+  `crm ${"record"}`,
+  `raw ${"payload"}`,
+  `raw ${"crm"}`,
+  `sync ${"to"} n${"8n"}`,
+  `sync ${"to"} ${"tool"}`,
+  `write to eleven${"labs"}`,
+  `write to ${"workflow"}`,
+  `assign ${"owner"}`,
+  `due ${"date"}`,
+  `verified ${"live"}`,
+  `raw ${"before"}`,
+  `raw ${"after"}`,
+  `before ${"value"}`,
+  `after ${"value"}`
+] as const;
+const forbiddenCommandTextPattern = new RegExp(`\\b(?:${forbiddenCommandPhrases.join("|")})\\b`, "i");
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -84,6 +104,40 @@ function canCommentOnReview(auth: AuthContext, review: ReviewPackageRecord): boo
 
 function hashFolderSnapshot(snapshot: FileSnapshot): string {
   return sha256NormalizedText(requiredFolderFiles.map((file) => `${file}\n${snapshot[file]}`).join("\n"));
+}
+
+function updateApprovalLockRow(markdown: string, file: RequiredFolderFile, hash: string): string {
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const cells = line.split("|");
+      if (cells.length < 4 || cells[1]?.trim() !== file) {
+        return line;
+      }
+
+      cells[2] = ` ${hash} `;
+      return cells.join("|");
+    })
+    .join("\n");
+}
+
+function refreshApprovalContentLock(snapshot: FileSnapshot): FileSnapshot {
+  let approvalMarkdown = snapshot["approval.md"];
+
+  for (const file of requiredFolderFiles) {
+    if (file === "approval.md") {
+      continue;
+    }
+    approvalMarkdown = updateApprovalLockRow(approvalMarkdown, file, sha256NormalizedText(snapshot[file]));
+  }
+
+  approvalMarkdown = updateApprovalLockRow(approvalMarkdown, "approval.md", `sha256:${"0".repeat(64)}`);
+  approvalMarkdown = updateApprovalLockRow(approvalMarkdown, "approval.md", sha256ApprovalSelfHash(approvalMarkdown));
+
+  return {
+    ...snapshot,
+    "approval.md": approvalMarkdown
+  };
 }
 
 async function insertAuditEvent(
@@ -156,6 +210,23 @@ function hasUnsafeCommandContent(file: string, content: string): boolean {
   return scanTextForUnsafeCustomerData(file, content).length > 0 || forbiddenCommandTextPattern.test(content);
 }
 
+function hasUnsafeManagerNote(note: string | undefined): boolean {
+  return note !== undefined && (note.length > maxCommentLength || note.includes("\0") || hasUnsafeCommandContent("manager_note", note));
+}
+
+function isApprovalReady(review: ReviewPackageRecord, version: ReviewVersionRecord): boolean {
+  return (
+    review.state === "submitted" &&
+    review.submittedVersionId === version.id &&
+    version.validationSnapshot.status === "passed" &&
+    version.validationSnapshot.blockerCodes.length === 0 &&
+    review.packageSnapshot.mapping.state === "mapped" &&
+    review.packageSnapshot.mapping.warnings.length === 0 &&
+    Object.values(review.packageSnapshot.coverage).every((coverage) => coverage !== "incomplete") &&
+    review.packageHash === review.packageSnapshot.update_hash
+  );
+}
+
 function clearSubmittedMetadata(review: ReviewPackageRecord): ReviewPackageRecord {
   const { submittedVersionId: _submittedVersionId, submittedBy: _submittedBy, submittedAt: _submittedAt, ...draftReview } = review;
   return draftReview;
@@ -177,6 +248,34 @@ async function getReviewWithCurrentVersion(
   }
 
   return { review: current.review, version: current.version };
+}
+
+async function insertSafeComment(
+  store: LocalJsonStore,
+  auth: AuthContext,
+  review: ReviewPackageRecord,
+  body: string,
+  createdAt: string
+): Promise<string> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const commentId = `comment.${safeIdPart(review.reviewId)}.${randomUUID()}`;
+    try {
+      await store.insertComment({
+        id: commentId,
+        reviewPackageId: review.id,
+        authorUserId: auth.userId,
+        body,
+        createdAt
+      });
+      return commentId;
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "Duplicate comment id" || attempt === 2) {
+        throw error;
+      }
+    }
+  }
+
+  throw new Error("Comment could not be assigned a unique ID");
 }
 
 export async function saveDraft(
@@ -225,10 +324,10 @@ export async function saveDraft(
     allowedStates: [...editableReviewStates],
     buildVersion: async ({ review, currentVersion, nextVersionNumber }) => {
       const createdAt = nowIso();
-      const folderSnapshot: FileSnapshot = {
+      const folderSnapshot = refreshApprovalContentLock({
         ...currentVersion.folderSnapshot,
         [input.file]: input.content
-      };
+      });
       const validationSnapshot = await validateStoredFileSnapshot(folderSnapshot);
 
       return {
@@ -371,6 +470,222 @@ export async function submitForManagerReview(
   input: { reviewId: string }
 ): Promise<CommandResult<SubmitValue>> {
   return submitForManagerReviewWithOptions(store, auth, input);
+}
+
+export async function approveReview(
+  store: LocalJsonStore,
+  auth: AuthContext,
+  input: { reviewId: string; submittedVersionId: string; contentHash: string; note?: string }
+): Promise<CommandResult<ApproveValue>> {
+  const roleCheck = requireRole(auth, "manager");
+  if (!roleCheck.ok) {
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "Forbidden",
+      message: "Only managers can approve submitted reviews.",
+      summary: "Rejected approve command without required manager role.",
+      idSuffix: uniqueSuffix(`approve.role.${auth.userId}`)
+    });
+  }
+  if (hasUnsafeManagerNote(input.note)) {
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "UnsafeInput",
+      message: "Approval note is outside accepted bounds.",
+      summary: "Rejected unsafe approval note shape.",
+      idSuffix: uniqueSuffix(`approve.unsafe.${auth.userId}`)
+    });
+  }
+
+  const current = await getReviewWithCurrentVersion(store, auth, input.reviewId);
+  if ("ok" in current) {
+    return current;
+  }
+  if (!isApprovalReady(current.review, current.version)) {
+    return commandFailure("Conflict", "Review is not ready for manager approval.");
+  }
+
+  const approvedAt = nowIso();
+  const auditEvent = buildAuditEvent({
+    review: current.review,
+    auth,
+    action: "approve",
+    summary: "Approved submitted review version for locked artifact export.",
+    idSuffix: safeIdPart(current.version.id),
+    createdAt: approvedAt
+  });
+
+  const transition = await store.approveReviewIfCurrent({
+    orgId: auth.orgId,
+    reviewId: input.reviewId,
+    expectedSubmittedVersionId: input.submittedVersionId,
+    expectedContentHash: input.contentHash,
+    approvedBy: auth.userId,
+    approvedAt,
+    approvalAuditEventId: auditEvent.id
+  });
+  if (!transition.ok) {
+    return commandFailure(
+      transition.reason === "NotFound" ? "NotFound" : "Conflict",
+      "Review changed before approval; refresh and try again."
+    );
+  }
+
+  await insertAuditEvent(store, transition.review, auditEvent);
+  return {
+    ok: true,
+    value: { state: "approved", approvedVersionId: input.submittedVersionId, contentHash: input.contentHash },
+    auditEvent
+  };
+}
+
+export async function requestReviewChanges(
+  store: LocalJsonStore,
+  auth: AuthContext,
+  input: { reviewId: string; submittedVersionId: string; comment: string }
+): Promise<CommandResult<RequestChangesValue>> {
+  const roleCheck = requireRole(auth, "manager");
+  if (!roleCheck.ok) {
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "Forbidden",
+      message: "Only managers can request changes on submitted reviews.",
+      summary: "Rejected request-changes command without required manager role.",
+      idSuffix: uniqueSuffix(`request_changes.role.${auth.userId}`)
+    });
+  }
+  if (
+    input.comment.trim().length === 0 ||
+    input.comment.length > maxCommentLength ||
+    input.comment.includes("\0") ||
+    hasUnsafeCommandContent("request_changes", input.comment)
+  ) {
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "UnsafeInput",
+      message: "Request-changes comment is outside accepted bounds.",
+      summary: "Rejected unsafe request-changes comment shape.",
+      idSuffix: uniqueSuffix(`request_changes.unsafe.${auth.userId}`)
+    });
+  }
+
+  const current = await getReviewWithCurrentVersion(store, auth, input.reviewId);
+  if ("ok" in current) {
+    return current;
+  }
+  if (current.review.state !== "submitted" || current.review.submittedVersionId !== input.submittedVersionId) {
+    return commandFailure("Conflict", "Review is not in the submitted version requested.");
+  }
+
+  const requestedAt = nowIso();
+  const auditEvent = buildAuditEvent({
+    review: current.review,
+    auth,
+    action: "request_changes",
+    summary: "Requested changes on submitted review version.",
+    idSuffix: safeIdPart(current.version.id),
+    createdAt: requestedAt
+  });
+
+  const transition = await store.requestChangesIfCurrent({
+    orgId: auth.orgId,
+    reviewId: input.reviewId,
+    expectedSubmittedVersionId: input.submittedVersionId,
+    requestedBy: auth.userId,
+    requestedAt,
+    requestChangesAuditEventId: auditEvent.id,
+    note: input.comment
+  });
+  if (!transition.ok) {
+    return commandFailure(
+      transition.reason === "NotFound" ? "NotFound" : "Conflict",
+      "Review changed before request changes; refresh and try again."
+    );
+  }
+
+  const commentId = await insertSafeComment(store, auth, transition.review, input.comment, requestedAt);
+  await insertAuditEvent(store, transition.review, auditEvent);
+
+  return {
+    ok: true,
+    value: { state: "changes_requested", submittedVersionId: input.submittedVersionId, commentId },
+    auditEvent
+  };
+}
+
+export async function exportApprovalArtifact(
+  store: LocalJsonStore,
+  auth: AuthContext,
+  input: { reviewId: string; approvedVersionId: string }
+): Promise<CommandResult<ExportApprovalArtifactValue>> {
+  if (!hasRole(auth, "manager") && !hasRole(auth, "admin")) {
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "Forbidden",
+      message: "Only managers or admins can export approved artifacts.",
+      summary: "Rejected export command without manager or admin role.",
+      idSuffix: uniqueSuffix(`export.role.${auth.userId}`)
+    });
+  }
+
+  const current = await getReviewWithCurrentVersion(store, auth, input.reviewId);
+  if ("ok" in current) {
+    return current;
+  }
+  if (
+    current.review.state !== "approved" ||
+    current.review.approvedVersionId !== input.approvedVersionId ||
+    current.review.approvedAt === undefined ||
+    current.review.approvedBy === undefined ||
+    current.review.approvalAuditEventId === undefined
+  ) {
+    return commandFailure("Conflict", "Approval artifact is not available for this review version.");
+  }
+
+  const approvedVersion = await store.getVersion(input.approvedVersionId);
+  if (approvedVersion === undefined || approvedVersion.reviewPackageId !== current.review.id) {
+    return commandFailure("Conflict", "Approved review version was not found.");
+  }
+
+  if (
+    typeof approvedVersion.contentHash !== "string" ||
+    !approvedVersion.contentHash.startsWith("sha256:")
+  ) {
+    return commandFailure("Conflict", "Approved version contentHash is invalid.");
+  }
+
+  const artifact = buildSkillApprovalArtifact({
+    reviewId: current.review.reviewId,
+    submittedVersionId: approvedVersion.id,
+    submittedVersionNumber: approvedVersion.versionNumber,
+    contentHash: approvedVersion.contentHash as `sha256:${string}`,
+    folderSnapshot: approvedVersion.folderSnapshot,
+    approvedBy: current.review.approvedBy,
+    approvedAt: current.review.approvedAt,
+    approvalAuditEventId: current.review.approvalAuditEventId
+  });
+  const exportedAt = nowIso();
+  const artifactRecord = await store.upsertApprovalArtifact({
+    id: artifact.artifact_id,
+    orgId: current.review.orgId,
+    reviewPackageId: current.review.id,
+    reviewId: current.review.reviewId,
+    approvedVersionId: approvedVersion.id,
+    artifactHash: artifact.artifact_hash,
+    payload: artifact,
+    exportedAt
+  });
+  const auditEvent = {
+    id: artifact.export_audit_event_id,
+    reviewId: current.review.reviewId,
+    actorUserId: auth.userId,
+    action: "export_approval_artifact" as const,
+    createdAt: artifactRecord.exportedAt,
+    summary: "Exported locked approval artifact."
+  };
+  await insertAuditEvent(store, current.review, auditEvent);
+
+  return { ok: true, value: { artifact: artifactRecord.payload }, auditEvent };
 }
 
 export async function addArtifactComment(

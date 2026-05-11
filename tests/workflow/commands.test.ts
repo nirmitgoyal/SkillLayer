@@ -11,6 +11,7 @@ import {
   submitForManagerReview,
   submitForManagerReviewWithOptions
 } from "../../apps/api/src/workflow/commands.js";
+import { sha256NormalizedText } from "../../src/lead-qualification/hash.js";
 
 const devAuth = { userId: "user.dev", orgId: "org.synthetic", roles: ["dev" as const] };
 const managerAuth = { userId: "user.manager", orgId: "org.synthetic", roles: ["manager" as const] };
@@ -108,7 +109,10 @@ describe("workflow commands", () => {
     expect(updated?.review.currentVersionId).toBe(result.value.versionId);
     expect(updated?.version?.versionNumber).toBe(2);
     expect(updated?.version?.folderSnapshot["README.md"]).toContain("Draft note");
-    expect(updated?.version?.folderSnapshot["approval.md"]).toBe(current?.version?.folderSnapshot["approval.md"]);
+    expect(updated?.version?.folderSnapshot["approval.md"]).not.toBe(current?.version?.folderSnapshot["approval.md"]);
+    expect(updated?.version?.folderSnapshot["approval.md"]).toContain(
+      `README.md | ${sha256NormalizedText(updated!.version!.folderSnapshot["README.md"])}`
+    );
 
     await expect(store.updateVersion(result.value.versionId, { ...updated!.version!, versionNumber: 99 })).rejects.toThrow(
       "Review versions are immutable"

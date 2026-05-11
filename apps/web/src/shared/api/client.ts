@@ -1,4 +1,4 @@
-import type { ReviewDetail, ReviewQueueItem, RoleName } from "@skilllayer/contracts";
+import type { ReviewDetail, ReviewQueueItem, RoleName, SkillApprovalArtifact } from "@skilllayer/contracts";
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
 
@@ -20,13 +20,15 @@ export type AdminUser = {
 };
 
 async function request<T>(token: SessionToken, path: string, init: RequestInit = {}): Promise<T> {
+  const headers = {
+    ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+    authorization: `Bearer ${token}`,
+    ...(init.headers ?? {})
+  };
+
   const response = await fetch(`${apiBase}${path}`, {
     ...init,
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      ...(init.headers ?? {})
-    }
+    headers
   });
 
   if (!response.ok) {
@@ -75,6 +77,44 @@ export function submitReview(token: SessionToken, reviewId: string) {
   return request(token, `/api/reviews/${encodeURIComponent(reviewId)}/submit`, {
     method: "POST"
   });
+}
+
+export function approveReview(
+  token: SessionToken,
+  reviewId: string,
+  input: { submittedVersionId: string; contentHash: string; note?: string }
+) {
+  return request(token, `/api/reviews/${encodeURIComponent(reviewId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export function requestChanges(
+  token: SessionToken,
+  reviewId: string,
+  input: { submittedVersionId: string; comment: string }
+) {
+  return request(token, `/api/reviews/${encodeURIComponent(reviewId)}/request-changes`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export async function exportApprovalArtifact(
+  token: SessionToken,
+  reviewId: string,
+  input: { approvedVersionId: string }
+): Promise<SkillApprovalArtifact> {
+  const response = await request<{ result: { artifact: SkillApprovalArtifact } }>(
+    token,
+    `/api/reviews/${encodeURIComponent(reviewId)}/approval-artifact`,
+    {
+      method: "POST",
+      body: JSON.stringify(input)
+    }
+  );
+  return response.result.artifact;
 }
 
 export function getMe(token: SessionToken): Promise<{ user: LocalUser }> {

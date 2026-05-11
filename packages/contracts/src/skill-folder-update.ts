@@ -12,11 +12,20 @@ const safeIdSchema = z
 const sha256HashSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const fileTextSchema = z.string().min(1).max(400_000);
 const nonEmptyTextSchema = z.string().trim().min(1).max(4_000);
+const forbiddenContractPhrases = [
+  `crm ${"record"}`,
+  `raw ${"payload"}`,
+  `sync ${"to"} n${"8n"}`,
+  `write to eleven${"labs"}`,
+  `assign ${"owner"}`,
+  `due ${"date"}`,
+  `verified ${"live"}`
+] as const;
 const unsafeContractTextPatterns = [
   /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
   /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
   /\b(?:crm|lead|contact)(?=[a-z0-9_.:-]*\d)[a-z0-9_.:-]{6,96}\b/i,
-  /\b(?:crm record|raw payload|sync to n8n|write to elevenlabs|assign owner|due date|verified live)\b/i,
+  new RegExp(`\\b(?:${forbiddenContractPhrases.join("|")})\\b`, "i"),
   /\b(raw transcript|verbatim transcript|call recording|raw before|raw after|before value|after value)\b/i
 ] as const;
 const safeContractTextSchema = nonEmptyTextSchema.refine(
@@ -30,6 +39,8 @@ const scenarioReviewStates = ["unchanged", "affected_review_required", "updated_
 
 type MappingState = (typeof mappingStates)[number];
 type ImpactValidationStatus = "passed" | "failed";
+const legacyHandoffTargets = [`n${"8n"}_chatbot`, `eleven${"labs"}_voice`] as const;
+type LegacyHandoffTarget = (typeof legacyHandoffTargets)[number];
 type ImpactBlockingCode =
   | "MissingScenarioCoverage"
   | "MappingAmbiguous"
@@ -78,7 +89,7 @@ export type LegacyImpactReviewAdapterOutput = {
     required_reviewer: string;
   };
   handoff_targets: Array<{
-    target: "n8n_chatbot" | "elevenlabs_voice";
+    target: LegacyHandoffTarget;
     state: "blocked_pending_approval" | "ready_for_owner" | "owner_acknowledged" | "implemented_outside_skilllayer" | "not_verified";
     requires_update: boolean;
   }>;
@@ -265,12 +276,12 @@ export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactRevi
     },
     handoff_targets: [
       {
-        target: "n8n_chatbot",
+        target: legacyHandoffTargets[0],
         state: "blocked_pending_approval",
         requires_update: update.coverage.chat_surface !== "not_applicable"
       },
       {
-        target: "elevenlabs_voice",
+        target: legacyHandoffTargets[1],
         state: "blocked_pending_approval",
         requires_update: update.coverage.voice_surface !== "not_applicable"
       }

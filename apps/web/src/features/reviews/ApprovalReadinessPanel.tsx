@@ -9,6 +9,42 @@ type ApprovalReadinessPanelProps = {
 export function ApprovalReadinessPanel({ detail }: ApprovalReadinessPanelProps) {
   const blockers = detail.submitReadiness.blockers;
 
+  if (detail.state === "approved") {
+    return (
+      <section className="readiness-panel" aria-labelledby="readiness-heading">
+        <div className="section-heading">
+          <h2 id="readiness-heading">Approval status</h2>
+          <StatusPill label="Approved" tone="green" />
+        </div>
+        <p className="muted-text">Approved version is locked for local artifact export.</p>
+      </section>
+    );
+  }
+
+  if (detail.state === "submitted") {
+    return (
+      <section className="readiness-panel" aria-labelledby="readiness-heading">
+        <div className="section-heading">
+          <h2 id="readiness-heading">Approval status</h2>
+          <StatusPill label="Ready" tone="green" />
+        </div>
+        <p className="muted-text">Submitted version is ready for Manager decision.</p>
+      </section>
+    );
+  }
+
+  if (detail.state === "changes_requested") {
+    return (
+      <section className="readiness-panel" aria-labelledby="readiness-heading">
+        <div className="section-heading">
+          <h2 id="readiness-heading">Approval status</h2>
+          <StatusPill label="Changes requested" tone="amber" />
+        </div>
+        <p className="muted-text">Dev can revise the returned review.</p>
+      </section>
+    );
+  }
+
   return (
     <section className="readiness-panel" aria-labelledby="readiness-heading">
       <div className="section-heading">

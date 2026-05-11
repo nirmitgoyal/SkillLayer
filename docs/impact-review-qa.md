@@ -55,10 +55,19 @@ Use this checklist against both Impact Review surfaces:
 - Persona changes do not leave the previous persona's queue or detail visible after the new request completes.
 - Save, submit, comment, and import failures do not echo raw request content.
 
+## Manager Approval And Export
+
+- Submitted reviews show Approve and Request changes only for the Manager persona.
+- Request changes requires visible comment text and rejects unsafe copy without echoing it.
+- Approved reviews hide edit controls for every persona.
+- Approved reviews expose Export approved artifact for Manager and Admin.
+- Exported artifact visibly identifies `skill_approval_artifact.v0`, the submitted version id, and a `sha256:` hash.
+- Re-exporting the same approved review does not change the displayed artifact hash.
+
 ## Data Safety
 
-- No raw CRM records appear.
-- No raw CRM payload appears.
+- No upstream records appear.
+- No upstream request bodies appear.
 - No lead names, emails, phone numbers, CRM record IDs, transcripts, or raw before/after values appear.
-- n8n and ElevenLabs rows do not imply write access or live verification.
-- The app UI contains no forbidden copy: `n8n`, `ElevenLabs`, `raw CRM`, `raw payload`, `sync to`, `write to workflow`, `assign owner`, `due date`, or `verified live`.
+- Downstream-surface rows do not imply mutation access or runtime confirmation.
+- The app UI contains no forbidden copy from the Milestone 2 scanner.

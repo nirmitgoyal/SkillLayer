@@ -74,10 +74,10 @@ type StoreRuntime = {
   mutationQueue: Promise<void>;
 };
 
-const storeRuntimes = new Map<string, StoreRuntime>();
+const storeRuntimes = new WeakMap<LocalJsonStore, StoreRuntime>();
 
-function getStoreRuntime(storePath: string): StoreRuntime {
-  const existingRuntime = storeRuntimes.get(storePath);
+function getStoreRuntime(store: LocalJsonStore): StoreRuntime {
+  const existingRuntime = storeRuntimes.get(store);
 
   if (existingRuntime !== undefined) {
     return existingRuntime;
@@ -87,7 +87,7 @@ function getStoreRuntime(storePath: string): StoreRuntime {
     cachedData: undefined,
     mutationQueue: Promise.resolve()
   };
-  storeRuntimes.set(storePath, runtime);
+  storeRuntimes.set(store, runtime);
   return runtime;
 }
 
@@ -232,7 +232,9 @@ function resolveAuditReview(data: StoreData, event: ReviewAuditEventInput): Revi
 export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore {
   const storePath = resolve(root, "store.json");
   const storeRoot = dirname(storePath);
-  const runtime = getStoreRuntime(storePath);
+
+  const store: LocalJsonStore = {} as LocalJsonStore;
+  const runtime = getStoreRuntime(store);
 
   async function load(): Promise<StoreData> {
     runtime.cachedData ??= await readStoreFile(storePath);
@@ -265,7 +267,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
     await mutate(() => ({ data: clone(data), result: undefined }));
   }
 
-  const store: LocalJsonStore = {
+  Object.assign(store, {
     async listUsers() {
       return clone((await load()).users);
     },
@@ -402,7 +404,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       });
     },
 
-    async appendCurrentReviewVersion(input) {
+    async appendCurrentReviewVersion(input: Parameters<LocalJsonStore["appendCurrentReviewVersion"]>[0]) {
       return mutate<AppendCurrentReviewVersionResult>(async (data) => {
         const index = data.reviews.findIndex(
           (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
@@ -466,7 +468,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       });
     },
 
-    async submitReviewIfCurrent(input) {
+    async submitReviewIfCurrent(input: Parameters<LocalJsonStore["submitReviewIfCurrent"]>[0]) {
       return mutate<SubmitReviewIfCurrentResult>((data) => {
         const index = data.reviews.findIndex(
           (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
@@ -576,7 +578,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
     async listComments(reviewPackageId: string) {
       return clone((await load()).comments.filter((comment) => comment.reviewPackageId === reviewPackageId));
     }
-  };
+  });
 
   resetStoreData.set(store, replaceData);
 

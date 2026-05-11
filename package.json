@@ -25,12 +25,10 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",
-    "@vitejs/plugin-react": "^6.0.1",
     "canonicalize": "3.0.0",
     "fastify": "^5.8.5",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "vite": "^8.0.12",
     "zod": "4.4.3"
   },
   "devDependencies": {
@@ -38,9 +36,11 @@
     "@types/node": "24.12.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
     "jsdom": "^29.1.1",
     "tsx": "4.21.0",
     "typescript": "6.0.3",
+    "vite": "^8.0.12",
     "vitest": "4.1.5"
   }
 }

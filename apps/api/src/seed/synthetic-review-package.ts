@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { parseSkillFolderUpdate, type SkillFolderUpdate } from "../../../../packages/contracts/src/index.js";
 import { requiredFolderFiles } from "../../../../packages/contracts/src/folder-files.js";
 import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
 function readSyntheticFixture(fileName: (typeof requiredFolderFiles)[number]): string {
-  return readFileSync(resolve(process.cwd(), "fixtures", "lead-qualification", "valid", fileName), "utf8");
+  return readFileSync(resolve(__dirname, "../../../../fixtures", "lead-qualification", "valid", fileName), "utf8");
 }
 
 export function buildSyntheticSkillFolderUpdate(): SkillFolderUpdate {

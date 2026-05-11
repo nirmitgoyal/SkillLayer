@@ -171,18 +171,7 @@ Cards are allowed only for repeated entities such as files, blockers, changed sc
 
 ### Design System Alignment
 
-There is no root `DESIGN.md` yet. Until one exists, implement from this plan plus `docs/impact-review-design.md`, with these overrides for the full app:
-
-- Keep the dark operator workspace and approved C.B shell.
-- Replace tool-specific handoff target labels with display-facing downstream-surface language.
-- Use restrained amber only for blockers and review-required states.
-- Use green only for verified pass, ready, and approved states.
-- Use red only for destructive failure or rejection, not routine warnings.
-- Use visible labels beside status color for every state.
-- Use stable component dimensions for left rail, file list, editor, status strip, and action bar to avoid layout shift.
-- Treat `approval.md` as read-only in the UI with a visible lock reason.
-
-Root design contract follow-up: promote these app-level rules into `DESIGN.md` before implementation reaches visual QA.
+**This section is now obsolete.** A root `DESIGN.md` now exists at the repository root. Implementers should refer to `DESIGN.md` and the Milestone 1 guidance for current design rules. The specific display rules previously listed here (dark operator workspace, status color rules, visible labels, stable component dimensions) have been consolidated into or superseded by the canonical design document.
 
 ### Responsive And Accessibility
 

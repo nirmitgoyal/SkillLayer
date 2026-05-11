@@ -90,7 +90,7 @@ describe("impact review read models", () => {
   });
 
   it("builds detail with server-computed actions, comments, and UI-safe downstream labels", async () => {
-    const commentResult = await addArtifactComment(store, managerAuth, {
+    const commentResult = await addArtifactComment(store, devAuth, {
       reviewId,
       body: "Please confirm scenario coverage before customer approval."
     });
@@ -116,7 +116,7 @@ describe("impact review read models", () => {
       ],
       comments: [
         {
-          authorName: "Manager Reviewer",
+          authorName: "Dev Reviewer",
           body: "Please confirm scenario coverage before customer approval."
         }
       ],

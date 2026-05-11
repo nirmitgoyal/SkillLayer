@@ -247,7 +247,7 @@ describe("impact review API server", () => {
     const commentResponse = await app.inject({
       method: "POST",
       url: `/api/reviews/${reviewId}/comments`,
-      headers: { authorization: "Bearer local-manager" },
+      headers: { authorization: "Bearer local-dev" },
       payload: { body: "Please confirm scenario coverage before customer approval." }
     });
 
@@ -269,12 +269,36 @@ describe("impact review API server", () => {
       review: {
         comments: [
           {
-            authorName: "Manager Reviewer",
+            authorName: "Dev Reviewer",
             body: "Please confirm scenario coverage before customer approval."
           }
         ]
       }
     });
+  });
+
+  it("rejects comments outside role-visible review states", async () => {
+    const managerOnUpdated = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/comments`,
+      headers: { authorization: "Bearer local-manager" },
+      payload: { body: "Safe manager comment before submit." }
+    });
+    expect(managerOnUpdated.statusCode).toBe(403);
+    expect(managerOnUpdated.json()).toMatchObject({ code: "Forbidden" });
+    expect(managerOnUpdated.body).not.toContain("Safe manager comment");
+
+    await makeSubmittedReview();
+
+    const devOnSubmitted = await app.inject({
+      method: "POST",
+      url: `/api/reviews/${reviewId}/comments`,
+      headers: { authorization: "Bearer local-dev" },
+      payload: { body: "Safe developer comment after submit." }
+    });
+    expect(devOnSubmitted.statusCode).toBe(403);
+    expect(devOnSubmitted.json()).toMatchObject({ code: "Forbidden" });
+    expect(devOnSubmitted.body).not.toContain("Safe developer comment");
   });
 
   it("submit route blocks unready drafts and submits ready drafts", async () => {

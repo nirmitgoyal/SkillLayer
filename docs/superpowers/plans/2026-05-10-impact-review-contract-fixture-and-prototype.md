@@ -44,9 +44,9 @@ Milestone 1 does not include:
 - `src/impact-review/prototype.ts`: static HTML renderer that can remain useful for fixture previews, but is not the Phase 3 app.
 - `tests/impact-review/*`: strong fixture/prototype coverage to preserve while adding the app layer.
 - `.github/workflows/ci.yml`: existing Node 24 CI baseline for typecheck, tests, customer-artifact guard, scan, and validator fixture validation.
-- `docs/impact-review-design.md`: useful fixture-prototype design contract, but it is not sufficient for the new role-gated app because it still references tool-specific handoff names.
-- `/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/lead-qualification-approval-workspace-20260509/variant-C-editor-connectors.png`: approved C.B shell for the SkillLayer operator workspace.
-- `/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/impact-review-handoff-workspace-20260510/variant-C.png`: approved impact-review content direction to embed inside the C.B shell, not replace it.
+- `docs/impact-review-design.md`: historical fixture-prototype design contract that has been superseded by the canonical `DESIGN.md` at the repository root; it remains useful for understanding the evolution of the fixture approach, but implementers should consult `DESIGN.md` as the authoritative source for current design rules and product language.
+- Approved C.B shell design for the SkillLayer operator workspace (variant-C-editor-connectors.png) [image not available in repo; see original design review or PR for approved mockups].
+- Approved impact-review content direction (variant-C.png) to embed inside the C.B shell, not replace it [image not available in repo; see original design review or PR for approved mockups].
 
 ## Approved Design Direction
 
@@ -71,10 +71,10 @@ The first screen for a logged-in reviewer must be useful without explanation. If
 
 Approved visual references:
 
-| Screen/Section | Mockup Path | Direction | Constraints |
+| Screen/Section | Mockup Reference | Direction | Constraints |
 | --- | --- | --- | --- |
-| Operator shell | `/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/lead-qualification-approval-workspace-20260509/variant-C-editor-connectors.png` | Dark SkillLayer workspace with left product rail, active Skills area, file rows, and inline editor. | Fix placeholder-like copy, avoid nested cards, and keep approval blockers more prominent than handoff context. |
-| Impact review content | `/Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/designs/impact-review-handoff-workspace-20260510/variant-C.png` | Impact/blocker content direction for affected rules, affected scenarios, validation state, and approval state. | Embed this content inside the C.B shell and replace tool names with product language. |
+| Operator shell | variant-C-editor-connectors.png [image not available in repo] | Dark SkillLayer workspace with left product rail, active Skills area, file rows, and inline editor. | Fix placeholder-like copy, avoid nested cards, and keep approval blockers more prominent than handoff context. |
+| Impact review content | variant-C.png [image not available in repo] | Impact/blocker content direction for affected rules, affected scenarios, validation state, and approval state. | Embed this content inside the C.B shell and replace tool names with product language. |
 
 ## Design Review Decisions
 
@@ -171,7 +171,7 @@ Cards are allowed only for repeated entities such as files, blockers, changed sc
 
 ### Design System Alignment
 
-**This section is now obsolete.** A root `DESIGN.md` now exists at the repository root. Implementers should refer to `DESIGN.md` and the Milestone 1 guidance for current design rules. The specific display rules previously listed here (dark operator workspace, status color rules, visible labels, stable component dimensions) have been consolidated into or superseded by the canonical design document.
+**This section is now resolved.** A root `DESIGN.md` now exists at the repository root. Implementers should refer to `DESIGN.md` and the Milestone 1 guidance for current design rules. The specific display rules previously listed here (dark operator workspace, status color rules, visible labels, stable component dimensions) have been consolidated into or superseded by the canonical design document.
 
 ### Responsive And Accessibility
 
@@ -198,7 +198,7 @@ Accessibility requirements:
 
 | Decision needed | Default in this plan | If deferred, what happens |
 | --- | --- | --- |
-| Root design-system location | Add root `DESIGN.md` before visual QA. | Implementers rely on scattered plan prose and old fixture docs. |
+| Root design-system location | Root `DESIGN.md` now exists and provides canonical design rules. | N/A - decision resolved. |
 | Mobile review navigation | Use tabs for Files, Diff, Blockers, Comments, and Handoff with pinned readiness summary. | The desktop sidebar may collapse into an unusable hidden menu. |
 | Manager editor access | Managers can inspect files and diffs but cannot edit in Phase 3. | Approval authority and draft ownership become confusing. |
 | Empty queue behavior | Role-specific "No reviews need your action" state with one next step. | Users see a dead dashboard or generic empty table. |

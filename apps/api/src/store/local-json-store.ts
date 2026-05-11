@@ -72,23 +72,38 @@ const resetStoreData = new WeakMap<LocalJsonStore, (data: StoreData) => Promise<
 type StoreRuntime = {
   cachedData: StoreData | undefined;
   mutationQueue: Promise<void>;
+  refCount: number;
 };
 
-const storeRuntimes = new WeakMap<LocalJsonStore, StoreRuntime>();
+const storeRuntimes = new Map<string, StoreRuntime>();
 
-function getStoreRuntime(store: LocalJsonStore): StoreRuntime {
-  const existingRuntime = storeRuntimes.get(store);
+function getStoreRuntime(storePath: string): StoreRuntime {
+  const existingRuntime = storeRuntimes.get(storePath);
 
   if (existingRuntime !== undefined) {
+    existingRuntime.refCount += 1;
     return existingRuntime;
   }
 
-  const runtime = {
+  const runtime: StoreRuntime = {
     cachedData: undefined,
-    mutationQueue: Promise.resolve()
+    mutationQueue: Promise.resolve(),
+    refCount: 1
   };
-  storeRuntimes.set(store, runtime);
+  storeRuntimes.set(storePath, runtime);
   return runtime;
+}
+
+function disposeStoreRuntime(storePath: string): void {
+  const runtime = storeRuntimes.get(storePath);
+  if (runtime === undefined) {
+    return;
+  }
+
+  runtime.refCount -= 1;
+  if (runtime.refCount <= 0) {
+    storeRuntimes.delete(storePath);
+  }
 }
 
 function emptyStoreData(): StoreData {
@@ -234,7 +249,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
   const storeRoot = dirname(storePath);
 
   const store: LocalJsonStore = {} as LocalJsonStore;
-  const runtime = getStoreRuntime(store);
+  const runtime = getStoreRuntime(storePath);
 
   async function load(): Promise<StoreData> {
     runtime.cachedData ??= await readStoreFile(storePath);
@@ -522,6 +537,12 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       await mutate((data) => {
         const review = resolveAuditReview(data, event);
 
+        // Make idempotent: skip if audit event with same ID already exists
+        const existingEvent = data.auditEvents.find((existing) => existing.id === event.id);
+        if (existingEvent !== undefined) {
+          return { data, result: undefined };
+        }
+
         return {
           data: {
             ...data,
@@ -586,10 +607,18 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
 }
 
 function countLines(value: string): number {
-  return value.length === 0 ? 0 : value.split(/\r\n|\r|\n/).length;
+  if (value.length === 0) {
+    return 0;
+  }
+  const parts = value.split(/\r\n|\r|\n/);
+  // If the last element is empty (due to trailing newline), don't count it
+  if (parts.length > 0 && parts[parts.length - 1] === "") {
+    return parts.length - 1;
+  }
+  return parts.length;
 }
 
-export async function resetLocalJsonStore(store: LocalJsonStore): Promise<void> {
+export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string> {
   const replaceData = resetStoreData.get(store);
 
   if (replaceData === undefined) {
@@ -662,4 +691,6 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<void> 
       }
     ]
   });
+
+  return packageSnapshot.review_id;
 }

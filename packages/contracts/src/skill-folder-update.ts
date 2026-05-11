@@ -225,7 +225,7 @@ export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactRevi
           {
             scenario_id: "scenario.placeholder.no_evidence",
             title: "No scenario evidence provided",
-            state: "not_affected" as const,
+            state: "unchanged" as const,
             reason: "Update has no scenario evidence"
           }
         ];

@@ -122,7 +122,7 @@ describe("skill_folder_update.v0", () => {
       {
         scenario_id: "scenario.placeholder.no_evidence",
         title: "No scenario evidence provided",
-        state: "not_affected",
+        state: "unchanged",
         reason: "Update has no scenario evidence"
       }
     ]);

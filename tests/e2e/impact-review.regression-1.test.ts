@@ -37,11 +37,10 @@ test("unsafe Manager request-changes text is cleared and replaced with a safe vi
   await createReadySubmittedReview(page.request);
   await openManagerReview(page);
 
-  const requestChangesResponses: number[] = [];
-  page.on("response", (response) => {
-    if (response.url().includes(`/api/reviews/${reviewId}/request-changes`)) {
-      requestChangesResponses.push(response.status());
-    }
+  let requestChangesCallCount = 0;
+  await page.route(`**/api/reviews/${reviewId}/request-changes`, (route) => {
+    requestChangesCallCount++;
+    route.abort();
   });
 
   const unsafeComment = "raw CRM payload: lead email test@example.com";
@@ -52,7 +51,7 @@ test("unsafe Manager request-changes text is cleared and replaced with a safe vi
   await expect(page.getByLabel("Request changes comment")).toHaveValue("");
   await expect(page.locator("body")).not.toContainText(unsafeComment);
   await expect(page.locator(".state-strip")).toContainText(/Submitted/);
-  expect(requestChangesResponses).toEqual([]);
+  expect(requestChangesCallCount).toBe(0);
 });
 
 test("mobile review tabs fit all labels without clipping", async ({ page }, testInfo) => {

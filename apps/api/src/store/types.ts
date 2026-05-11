@@ -39,6 +39,27 @@ export type ReviewCommentRecord = {
   createdAt: string;
 };
 
+export type ReviewWithCurrentVersion = {
+  review: ReviewPackageRecord;
+  version: ReviewVersionRecord | undefined;
+};
+
+export type ReviewPackageUpdate = Partial<
+  Pick<
+    ReviewPackageRecord,
+    | "state"
+    | "packageHash"
+    | "packageSnapshot"
+    | "currentVersionId"
+    | "submittedVersionId"
+    | "submittedBy"
+    | "submittedAt"
+    | "updatedAt"
+  >
+>;
+
+export type ReviewPackageUpdater = ReviewPackageUpdate | ((review: ReviewPackageRecord) => ReviewPackageRecord);
+
 export type StoreData = {
   users: SeededUser[];
   roles: RoleMembership[];

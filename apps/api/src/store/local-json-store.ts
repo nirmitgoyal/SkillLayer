@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import type { ReviewAuditEvent } from "../../../../packages/contracts/src/index.js";
 import { requiredFolderFiles } from "../../../../packages/contracts/src/folder-files.js";
 import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 import { buildSyntheticSkillFolderUpdate } from "../seed/synthetic-review-package.js";
 import type {
+  ReviewAuditEventInput,
+  ReviewAuditEventQuery,
   ReviewCommentRecord,
   ReviewPackageRecord,
   ReviewPackageUpdater,
@@ -32,8 +33,8 @@ export type LocalJsonStore = {
     reviewPatchOrReviewUpdater: ReviewPackageUpdater
   ): Promise<ReviewPackageRecord>;
   updateVersion(versionId: string, version: ReviewVersionRecord): Promise<void>;
-  insertAuditEvent(event: ReviewAuditEvent): Promise<void>;
-  listAuditEvents(reviewId?: string): Promise<ReviewAuditEvent[]>;
+  insertAuditEvent(event: ReviewAuditEventInput): Promise<void>;
+  listAuditEvents(query?: ReviewAuditEventQuery): Promise<StoreData["auditEvents"]>;
   insertComment(comment: ReviewCommentRecord): Promise<void>;
   listComments(reviewPackageId: string): Promise<ReviewCommentRecord[]>;
 };
@@ -115,12 +116,6 @@ function assertReviewPackageExists(data: StoreData, reviewPackageId: string): vo
   }
 }
 
-function assertReviewIdExists(data: StoreData, reviewId: string): void {
-  if (!data.reviews.some((review) => review.reviewId === reviewId)) {
-    throw new Error("Review package not found");
-  }
-}
-
 function assertNoDuplicateVersion(data: StoreData, version: ReviewVersionRecord): void {
   if (data.versions.some((existing) => existing.id === version.id)) {
     throw new Error("Duplicate version_id");
@@ -154,6 +149,50 @@ function applyReviewUpdater(review: ReviewPackageRecord, updater: ReviewPackageU
   }
 
   return clone({ ...review, ...updater });
+}
+
+function resolveUniqueReviewByReviewId(data: StoreData, reviewId: string): ReviewPackageRecord {
+  const matches = data.reviews.filter((review) => review.reviewId === reviewId);
+
+  if (matches.length === 0) {
+    throw new Error("Review package not found");
+  }
+
+  if (matches.length > 1) {
+    throw new Error("Ambiguous review_id");
+  }
+
+  return matches[0]!;
+}
+
+function resolveAuditReview(data: StoreData, event: ReviewAuditEventInput): ReviewPackageRecord {
+  if (event.reviewPackageId !== undefined) {
+    const review = data.reviews.find((candidate) => candidate.id === event.reviewPackageId);
+
+    if (
+      review === undefined ||
+      review.reviewId !== event.reviewId ||
+      (event.orgId !== undefined && review.orgId !== event.orgId)
+    ) {
+      throw new Error("Review package not found");
+    }
+
+    return review;
+  }
+
+  if (event.orgId !== undefined) {
+    const review = data.reviews.find(
+      (candidate) => candidate.orgId === event.orgId && candidate.reviewId === event.reviewId
+    );
+
+    if (review === undefined) {
+      throw new Error("Review package not found");
+    }
+
+    return review;
+  }
+
+  return resolveUniqueReviewByReviewId(data, event.reviewId);
 }
 
 export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore {
@@ -333,23 +372,46 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       throw new Error("Review versions are immutable");
     },
 
-    async insertAuditEvent(event: ReviewAuditEvent) {
+    async insertAuditEvent(event: ReviewAuditEventInput) {
       await mutate((data) => {
-        assertReviewIdExists(data, event.reviewId);
+        const review = resolveAuditReview(data, event);
 
         return {
           data: {
             ...data,
-            auditEvents: [...data.auditEvents, clone(event)]
+            auditEvents: [
+              ...data.auditEvents,
+              {
+                ...clone(event),
+                orgId: review.orgId,
+                reviewPackageId: review.id
+              }
+            ]
           },
           result: undefined
         };
       });
     },
 
-    async listAuditEvents(reviewId?: string) {
-      const events = (await load()).auditEvents;
-      return clone(reviewId === undefined ? events : events.filter((event) => event.reviewId === reviewId));
+    async listAuditEvents(query?: ReviewAuditEventQuery) {
+      const data = await load();
+
+      if (query === undefined) {
+        return clone(data.auditEvents);
+      }
+
+      if (typeof query === "string") {
+        const review = resolveUniqueReviewByReviewId(data, query);
+        return clone(data.auditEvents.filter((event) => event.reviewPackageId === review.id));
+      }
+
+      if ("reviewPackageId" in query) {
+        return clone(data.auditEvents.filter((event) => event.reviewPackageId === query.reviewPackageId));
+      }
+
+      return clone(
+        data.auditEvents.filter((event) => event.orgId === query.orgId && event.reviewId === query.reviewId)
+      );
     },
 
     async insertComment(comment: ReviewCommentRecord) {
@@ -443,6 +505,8 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<void> 
     auditEvents: [
       {
         id: "audit.import.budget.2026-05-11",
+        orgId: packageSnapshot.org_id,
+        reviewPackageId,
         reviewId: packageSnapshot.review_id,
         actorUserId: "system.seed",
         action: "import_update",

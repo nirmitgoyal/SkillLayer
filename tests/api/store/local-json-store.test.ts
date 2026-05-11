@@ -124,6 +124,53 @@ describe("local JSON review store", () => {
     );
   });
 
+  it("keeps audit events scoped when two orgs use the same review ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+    const review = (await store.listReviews("org.synthetic"))[0]!;
+    const otherReview = {
+      ...review,
+      id: "review-package.other.same-review-id",
+      orgId: "org.other",
+      packageSnapshot: {
+        ...review.packageSnapshot,
+        org_id: "org.other"
+      },
+      updatedAt: "2026-05-11T04:03:00.000Z"
+    };
+
+    await store.insertReviewPackage(otherReview);
+    await store.insertAuditEvent({
+      id: "audit.synthetic.same-review-id",
+      orgId: review.orgId,
+      reviewId: review.reviewId,
+      actorUserId: "user.dev",
+      action: "comment",
+      createdAt: "2026-05-11T04:03:00.000Z",
+      summary: "Synthetic org audit event"
+    });
+    await store.insertAuditEvent({
+      id: "audit.other.same-review-id",
+      orgId: otherReview.orgId,
+      reviewId: otherReview.reviewId,
+      actorUserId: "user.dev",
+      action: "comment",
+      createdAt: "2026-05-11T04:04:00.000Z",
+      summary: "Other org audit event"
+    });
+
+    expect(
+      (await store.listAuditEvents({ orgId: review.orgId, reviewId: review.reviewId }))
+        .map((event) => event.id)
+        .sort()
+    ).toEqual(["audit.import.budget.2026-05-11", "audit.synthetic.same-review-id"]);
+    expect((await store.listAuditEvents({ reviewPackageId: otherReview.id })).map((event) => event.id)).toEqual([
+      "audit.other.same-review-id"
+    ]);
+    await expect(store.listAuditEvents(review.reviewId)).rejects.toThrow("Ambiguous review_id");
+  });
+
   it("rejects duplicate version IDs and duplicate version numbers in one review package", async () => {
     const store = createLocalJsonStore({ root });
 

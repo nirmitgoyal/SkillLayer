@@ -57,7 +57,7 @@ describe("stored snapshot validation materialization", () => {
     expect(result).toEqual({
       status: "failed",
       generatedAt: expect.any(String),
-      blockerCodes: ["ValidationFailed"]
+      blockerCodes: ["ValidationFailed", "StaleContentHash"]
     });
     expect(materializedFolder).toBeDefined();
     await expect(lstat(materializedFolder!)).rejects.toMatchObject({ code: "ENOENT" });

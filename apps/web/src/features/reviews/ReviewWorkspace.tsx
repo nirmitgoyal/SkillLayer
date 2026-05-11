@@ -145,7 +145,7 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
       <div className="workspace-grid">
         <section className="file-browser" data-mobile-visible={activeMobileTab === "Files"} aria-labelledby="files-heading">
           <div className="section-heading">
-            <h2 id="files-heading">Skills</h2>
+            <h2 id="files-heading">{detail.folderLabel}</h2>
             <button className="secondary-button" type="button" onClick={handleImport}>
               Import synthetic update
             </button>

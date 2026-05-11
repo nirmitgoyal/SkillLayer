@@ -2663,6 +2663,8 @@ This is a User Challenge because both outside voices recommend changing the stat
 
 Recommendation: choose Option B. It keeps the local Manager approve/request-changes loop but changes the artifact and acceptance criteria into buyer-trust evidence, which is the differentiated SkillLayer wedge.
 
+User decision: accepted Option B on 2026-05-12. Continue `/autoplan` with the evidence-packet premise as the plan baseline.
+
 <!-- AUTONOMOUS DECISION LOG -->
 ## Decision Audit Trail
 
@@ -2672,3 +2674,139 @@ Recommendation: choose Option B. It keeps the local Manager approve/request-chan
 | 2 | Phase 0 | Treat UI scope as in-scope. | Mechanical | P1 Choose completeness | Plan changes review actions, workspace behavior, frontend client calls, and E2E UI flows. | Skipping design review. |
 | 3 | Phase 0 | Treat DX scope as in-scope. | Mechanical | P1 Choose completeness | Plan changes contracts, API routes, commands, docs, tests, and local developer verification. | Skipping DX review. |
 | 4 | Phase 1 | Use SELECTIVE EXPANSION review mode. | Mechanical | P2 Boil lakes | Current plan is close but needs targeted scope additions inside the same milestone blast radius. | Full product expansion or scope reduction. |
+| 5 | Phase 1 | Accept Option B premise revision: `skill_approval_artifact.v0` is an evidence-rich buyer-trust packet, not a hash receipt. | User Challenge | User confirmed | The accepted direction preserves the local Manager workflow while fixing the differentiated trust proof. | Continuing with the original hash-receipt premise unchanged. |
+| 6 | Phase 1 | Keep hosted auth, hosted database, deployment, production retention, real customer folders, and downstream writes out of Milestone 2. | Mechanical | P3 Pragmatic | Local proof is the right blast-radius boundary for buyer-trust evidence before production access decisions. | Expanding this milestone into hosted production approval. |
+| 7 | Phase 1 | Treat `Manager` as a local demo persona, not the final customer approval-role taxonomy. | Mechanical | P5 Explicit over clever | The current local auth model already has Dev, Manager, and Admin; production approver naming belongs to hosted graduation. | Renaming roles inside this local milestone. |
+| 8 | Phase 1 | Add a plan guard for the forbidden-copy scanner mismatch in `apps/web/src/features/reviews/ReviewWorkspace.tsx`. | Mechanical | P1 Choose completeness | The final verification command would currently match forbidden phrases inside a client-side regex literal. | Leaving Task 8 with a scanner command that can false-fail. |
+| 9 | Phase 1 | Require idempotent export to keep the first exported artifact and audit ID stable for the same approved version. | Mechanical | P1 Choose completeness | The evidence packet is only trustable if repeated export does not mutate the locked proof. | Allowing each export to create a different artifact hash. |
+| 10 | Phase 1 | Defer customer-facing buyer packet sharing and hosted read-only review URL to `TODOS.md` graduation criteria. | Mechanical | P2 Boil lakes | It is outside the local milestone and needs customer access, retention, and privacy decisions. | Building hosted buyer sharing now. |
+
+## /autoplan Phase 1 - CEO Completion
+
+### Mode Selection
+
+Mode: SELECTIVE EXPANSION. The accepted expansion is not a new product surface; it is a trust-proof correction inside the existing approval/export blast radius. The plan keeps the local Manager approve/request-changes workflow while treating the exported artifact as a buyer-readable evidence packet.
+
+### System Audit
+
+Examined:
+
+- `AGENTS.md`, `TODOS.md`, `README.md`, `DESIGN.md`.
+- Plan files under `docs/superpowers/plans/`, especially the Milestone 1 and Milestone 2 plans.
+- App and API surfaces under `apps/api`, `apps/web`, `packages/contracts`, `src/lead-qualification`, and `src/impact-review`.
+- Tests under `tests/workflow`, `tests/contracts`, `tests/api`, `tests/read-models`, `tests/e2e`, and `tests/docs`.
+
+The repo is no longer only a validator slice. It now has a local Impact Review app, shared contracts, local JSON persistence, workflow commands, read models, React UI, and E2E tests. That makes Milestone 2 strategically coherent, but it also means verification commands must match the real code shape, not just the intended plan shape.
+
+### NOT In Scope
+
+| Deferred Item | Rationale | Where Captured |
+| --- | --- | --- |
+| Hosted auth, hosted database, migrations, row access, deployment, and production audit retention. | These require customer-data, security, and owner decisions beyond the local proof. | `TODOS.md` hosted graduation item. |
+| Real University Living folders or raw CRM data in the repo. | The project boundary requires committed fixtures to stay synthetic. | `AGENTS.md`, `docs/impact-review-app.md`, `tests/security/scan-customer-artifacts.test.ts`. |
+| Runtime writes to chat, voice, CRM, workflow, or automation tools. | Milestone 2 proves approval evidence, not downstream implementation execution. | Scope boundary and forbidden-copy gates. |
+| PDF export, shareable hosted buyer URL, invitations, billing, and production access control. | Valuable later, but outside the local Manager approval artifact milestone. | Hosted graduation TODO. |
+| Final customer approver role taxonomy. | `Manager` is the current local persona; real approver labels need customer access decisions. | Deferred to hosted/product graduation. |
+
+### What Already Exists
+
+| Sub-problem | Existing Surface | CEO Read |
+| --- | --- | --- |
+| Validating the five-file skill folder | `src/lead-qualification/*`, `fixtures/lead-qualification/valid`, validator tests | Strong enough to reuse as approval proof input. |
+| Local review app and role gates | `apps/api`, `apps/web`, `packages/contracts`, `tests/e2e/impact-review.spec.ts` | Coherent local proof, not production auth. |
+| Evidence-packet contract | `packages/contracts/src/approval-artifact.ts` | Correctly locks local-demo semantics, validation proof, affected IDs, and safe rationale. |
+| Deterministic artifact builder | `apps/api/src/workflow/approval-artifact.ts` | Uses canonical JSON hashing and schema parse. |
+| Manager transitions | `apps/api/src/workflow/commands.ts`, `apps/api/src/store/local-json-store.ts` | Covers approve, request changes, export, stale conflicts, and idempotent artifact storage. |
+| Buyer-safe language | `DESIGN.md`, `docs/impact-review-app.md`, E2E forbidden-copy assertions | Mostly strong; one verification mismatch remains for source regex literals. |
+
+### Temporal Interrogation
+
+```text
+HOUR 1
+  Manager approves a submitted synthetic review.
+  Export shows schema version, hash, affected rules/scenarios, validation snapshot, and rationale.
+
+HOUR 6
+  Dev revises after requested changes and resubmits.
+  Manager can approve the new submitted version only when validation, mapping, coverage, and hashes are ready.
+
+DAY 2
+  Demo narrative works: SkillLayer updated the skill folder, Manager reviewed the changed folder, and the exported packet explains why handoff is safe.
+
+MONTH 1
+  Buyer asks whether this can be used by a real team.
+  Correct answer remains: Milestone 2 is local proof; hosted access, retention, customer data, and production approval authority are a separate gate.
+
+MONTH 6
+  Regret risk is a generic approval UI. The mitigation is the accepted evidence-packet premise: the export must explain the interpreted change chain, not just lock hashes.
+```
+
+### Error & Rescue Registry
+
+| Method / Surface | Trigger | Current Rescue | User Sees | Gap |
+| --- | --- | --- | --- | --- |
+| `approveReview` | Non-manager attempts approval. | `securityReject` audit event and `Forbidden`. | "Only managers can approve submitted reviews." | None. |
+| `approveReview` | Review is not submitted, content hash stale, validation failed, mapping incomplete, coverage incomplete, or no approvable scenario evidence. | `Conflict`. | Generic not-ready message. | Acceptable for local proof; future hosted product should expose specific readiness reason. |
+| `requestReviewChanges` | Empty, unsafe, too long, or raw-data comment. | `UnsafeInput` without echoing unsafe text. | Safe rejection message. | None. |
+| `exportApprovalArtifact` | Non-manager/admin attempts export. | `securityReject` audit event and `Forbidden`. | "Only managers or admins can export approved artifacts." | None. |
+| `exportApprovalArtifact` | Review not approved or approved version missing. | `Conflict`. | Artifact unavailable message. | None for local proof. |
+| `buildSkillApprovalArtifact` | Artifact text or payload violates schema/safe-copy contract. | Zod parse failure. | API command returns failure only if uncaught upstream. | Implementation should keep builder inputs deterministic and covered by workflow tests. |
+| Final forbidden-copy scan | Source code contains literal forbidden phrase inside rejection regex. | Current exact `rg` command fails. | Ship gate blocks even though UI does not render the phrase. | Must fix plan/code scanner mismatch before `/ship`. |
+
+### Failure Modes Registry
+
+| Failure Mode | Severity | Mitigation In Plan / Code | Residual Risk |
+| --- | --- | --- | --- |
+| Export becomes a hash receipt instead of buyer evidence. | Critical | Accepted premise requires interpreted trace, validation proof, local-demo scope, and rationale. | Low if artifact schema stays as currently implemented. |
+| Local proof is mistaken for production approval. | High | `artifact_scope.environment = local_demo`, `production_approval = false`, docs graduation gates. | Medium in sales demos; presenter must say this is local proof. |
+| Manager role hardens into wrong production role. | Medium | Treat Manager as local persona only. | Medium until hosted access model is designed. |
+| Unsafe raw CRM/downstream copy leaks in UI or artifact. | Critical | Safe text schema, command rejection, forbidden-copy tests, no real fixtures. | Medium while source scanner command has literal-pattern false positive. |
+| Re-export mutates locked evidence. | High | `upsertApprovalArtifact` returns existing artifact for same approved version. | Low. |
+| Dev edits after changes requested without refreshed content locks. | High | `refreshApprovalContentLock` regenerates approval hashes on save. | Low based on command tests. |
+| Hosted graduation work sneaks into local milestone. | Medium | Explicit exclusions and TODO gate. | Low if plan stays scoped. |
+
+### Review Sections
+
+| Section | Analysis |
+| --- | --- |
+| Architecture | The current plan is directionally sound: API owns state transitions and read models, React renders DTOs, and contracts define durable shapes. No production infra should be added. |
+| Errors | Error paths are named and mostly covered. The main gap is verification tooling: the forbidden-copy scanner is currently too naive for source code that must reject those phrases. |
+| Security | Local auth is intentionally fake and documented as demo selectors. The important security boundary is no raw customer data, no real folders, and no downstream writes. |
+| Data / UX edge cases | Request-changes and approval transitions cover wrong role, wrong state, stale version, unsafe text, and idempotent export. |
+| Code Quality | The evidence-packet contract is explicit and readable. Avoid adding clever abstraction around approval roles until production access exists. |
+| Tests | Existing tests cover contracts, command transitions, read models, API, E2E, and forbidden rendered copy. Add or preserve a verification step that makes the exact final forbidden-copy command pass. |
+| Performance | Local JSON store is acceptable for resettable proof. Hosted store performance is out of scope. |
+| Observability | Audit events exist for approve, request changes, export, and security rejects. Local proof does not need production telemetry. |
+| Deployment | No deployment in scope. The README and docs should continue to present local run commands only. |
+| Long-Term Trajectory | Reversibility: 4/5. The local workflow can graduate to hosted auth/storage later without changing the evidence-packet semantics. |
+| Design | UI scope remains in Design phase. CEO read: approval readiness and evidence must stay more prominent than handoff context. |
+
+### Scope Decisions
+
+Accepted:
+
+- Evidence-rich `skill_approval_artifact.v0` packet as the trust proof.
+- Local-demo semantics in artifact and docs.
+- Scenario evidence required before approval/export.
+- Verification guard for source-code forbidden-copy false positives.
+
+Deferred:
+
+- Hosted production approval.
+- Shareable buyer URL.
+- Final customer approver taxonomy.
+- PDF export and production audit retention.
+
+### CEO Completion Summary
+
+| Area | Result |
+| --- | --- |
+| Step 0 | SELECTIVE EXPANSION, accepted evidence-packet premise. |
+| Dual voices | 5/6 consensus concerns; both voices challenged original hash-receipt premise. |
+| Scope proposals | 1 accepted, 4 deferred. |
+| Error/rescue registry | 7 surfaces mapped, 1 verification gap. |
+| Failure modes | 7 total, 2 critical, no unresolved premise blocker after user confirmation. |
+| Required diagrams | Dream-state and temporal flow produced. |
+| Phase 1 verdict | DONE_WITH_CONCERNS: continue, but fix the forbidden-copy scanner mismatch before ship. |
+
+**Phase 1 complete.** Codex: 1 strategic concern from prior voice. Claude subagent: 1 strategic concern from prior voice. Consensus: 5/6 confirmed, 1 original-premise disagreement resolved by user. Passing to Phase 2.

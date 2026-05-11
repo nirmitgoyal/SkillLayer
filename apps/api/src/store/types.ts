@@ -39,6 +39,18 @@ export type ReviewCommentRecord = {
   createdAt: string;
 };
 
+export type ScopedReviewAuditEvent = ReviewAuditEvent & {
+  orgId: string;
+  reviewPackageId: string;
+};
+
+export type ReviewAuditEventInput = ReviewAuditEvent & {
+  orgId?: string;
+  reviewPackageId?: string;
+};
+
+export type ReviewAuditEventQuery = string | { orgId: string; reviewId: string } | { reviewPackageId: string };
+
 export type ReviewWithCurrentVersion = {
   review: ReviewPackageRecord;
   version: ReviewVersionRecord | undefined;
@@ -66,5 +78,5 @@ export type StoreData = {
   reviews: ReviewPackageRecord[];
   versions: ReviewVersionRecord[];
   comments: ReviewCommentRecord[];
-  auditEvents: ReviewAuditEvent[];
+  auditEvents: ScopedReviewAuditEvent[];
 };

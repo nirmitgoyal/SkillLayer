@@ -138,6 +138,36 @@ describe("impact review API server", () => {
     expect(disallowed.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
+  it("sets CORS headers for configured worktree web origins", async () => {
+    const customRoot = await mkdtemp(join(tmpdir(), "skilllayer-api-"));
+    const customApp = await buildServer({
+      storeRoot: customRoot,
+      resetOnStart: true,
+      allowedOrigins: ["http://127.0.0.1:5273"]
+    });
+
+    try {
+      const allowed = await customApp.inject({
+        method: "GET",
+        url: "/healthz",
+        headers: { origin: "http://127.0.0.1:5273" }
+      });
+      const disallowed = await customApp.inject({
+        method: "GET",
+        url: "/healthz",
+        headers: { origin: "http://127.0.0.1:5173" }
+      });
+
+      expect(allowed.statusCode).toBe(200);
+      expect(allowed.headers["access-control-allow-origin"]).toBe("http://127.0.0.1:5273");
+      expect(disallowed.statusCode).toBe(200);
+      expect(disallowed.headers["access-control-allow-origin"]).toBeUndefined();
+    } finally {
+      await customApp.close();
+      await rm(customRoot, { recursive: true, force: true });
+    }
+  });
+
   it("GET /api/reviews requires auth", async () => {
     const response = await app.inject({ method: "GET", url: "/api/reviews" });
 

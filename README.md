@@ -94,6 +94,17 @@ Local personas:
 - Manager: can inspect submitted context, without approve or reject actions in Milestone 1.
 - Admin: can inspect seeded users and roles.
 
+For parallel worktrees, create a local `.env` from `.env.example` and choose unused ports:
+
+```bash
+SKILLLAYER_API_PORT=4273
+SKILLLAYER_WEB_PORT=5273
+VITE_API_BASE_URL=http://127.0.0.1:4273
+SKILLLAYER_ALLOWED_ORIGINS=http://127.0.0.1:5273,http://localhost:5273
+```
+
+The API, Vite dev server, and Playwright config read the repo-root `.env`. Keep `.env` local to each worktree.
+
 ## Documentation
 
 - `AGENTS.md`: Codex project instructions, skill routing, and scope boundaries.

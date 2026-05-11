@@ -294,7 +294,9 @@ h2 {
 
 .file-browser {
   position: sticky;
-  top: 80px;
+  top: 144px;
+  max-height: calc(100vh - 144px);
+  overflow: auto;
 }
 
 .file-list__item {

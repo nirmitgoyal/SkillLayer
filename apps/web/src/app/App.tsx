@@ -23,25 +23,36 @@ export function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const requestGeneration = useRef(0);
+  const currentToken = useRef<SessionToken>(defaultToken);
+  currentToken.current = token;
 
   function beginRequest(): number {
     requestGeneration.current += 1;
     return requestGeneration.current;
   }
 
-  function isCurrentRequest(generation: number): boolean {
-    return generation === requestGeneration.current;
+  function isCurrentRequest(generation: number, requestToken: SessionToken): boolean {
+    return generation === requestGeneration.current && requestToken === currentToken.current;
+  }
+
+  function isCurrentToken(requestToken: SessionToken): boolean {
+    return requestToken === currentToken.current;
   }
 
   const refresh = useCallback(
     async (preferredReviewId: string | null | undefined = undefined) => {
+      const requestToken = token;
+      if (!isCurrentToken(requestToken)) {
+        return;
+      }
+
       const generation = beginRequest();
       setIsLoading(true);
       setError("");
 
       try {
-        const [meResponse, queueResponse] = await Promise.all([getMe(token), listReviews(token)]);
-        if (!isCurrentRequest(generation)) {
+        const [meResponse, queueResponse] = await Promise.all([getMe(requestToken), listReviews(requestToken)]);
+        if (!isCurrentRequest(generation, requestToken)) {
           return;
         }
 
@@ -56,21 +67,21 @@ export function App() {
         }
 
         setSelectedReviewId(nextReviewId);
-        const nextDetail = await getReview(token, nextReviewId);
-        if (!isCurrentRequest(generation)) {
+        const nextDetail = await getReview(requestToken, nextReviewId);
+        if (!isCurrentRequest(generation, requestToken)) {
           return;
         }
 
         setDetail(nextDetail);
       } catch (loadError) {
-        if (!isCurrentRequest(generation)) {
+        if (!isCurrentRequest(generation, requestToken)) {
           return;
         }
 
         setError(loadError instanceof Error ? loadError.message : "Unable to load review data.");
         setDetail(undefined);
       } finally {
-        if (isCurrentRequest(generation)) {
+        if (isCurrentRequest(generation, requestToken)) {
           setIsLoading(false);
         }
       }
@@ -86,46 +97,56 @@ export function App() {
   }, [token]);
 
   async function handleSelectReview(reviewId: string) {
+    const requestToken = token;
+    if (!isCurrentToken(requestToken)) {
+      return;
+    }
+
     const generation = beginRequest();
     setSelectedReviewId(reviewId);
     setIsLoading(true);
     setError("");
 
     try {
-      const nextDetail = await getReview(token, reviewId);
-      if (!isCurrentRequest(generation)) {
+      const nextDetail = await getReview(requestToken, reviewId);
+      if (!isCurrentRequest(generation, requestToken)) {
         return;
       }
 
       setDetail(nextDetail);
     } catch (loadError) {
-      if (!isCurrentRequest(generation)) {
+      if (!isCurrentRequest(generation, requestToken)) {
         return;
       }
 
       setError(loadError instanceof Error ? loadError.message : "Unable to open review.");
       setDetail(undefined);
     } finally {
-      if (isCurrentRequest(generation)) {
+      if (isCurrentRequest(generation, requestToken)) {
         setIsLoading(false);
       }
     }
   }
 
   async function handleImportReview() {
+    const requestToken = token;
+    if (!isCurrentToken(requestToken)) {
+      return;
+    }
+
     const generation = beginRequest();
     setNotice("Importing synthetic update.");
 
     try {
-      const response = await importReview(token);
-      if (!isCurrentRequest(generation)) {
+      const response = await importReview(requestToken);
+      if (!isCurrentRequest(generation, requestToken)) {
         return;
       }
 
       setNotice("Synthetic update imported.");
       await refresh(response.reviewId);
     } catch (importError) {
-      if (!isCurrentRequest(generation)) {
+      if (!isCurrentRequest(generation, requestToken)) {
         return;
       }
 

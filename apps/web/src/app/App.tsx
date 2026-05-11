@@ -92,6 +92,8 @@ export function App() {
   useEffect(() => {
     setSelectedReviewId(undefined);
     setDetail(undefined);
+    setUser(undefined);
+    setQueue([]);
     setNotice("Persona changed.");
     void refresh(null);
   }, [token]);

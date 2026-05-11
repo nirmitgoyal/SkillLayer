@@ -18,6 +18,7 @@ export function AdminUsers({ token }: AdminUsersProps) {
     async function loadUsers() {
       setStatus("loading");
       setError("");
+      setUsers([]);
 
       try {
         const response = await listAdminUsers(token);
@@ -27,6 +28,7 @@ export function AdminUsers({ token }: AdminUsersProps) {
         }
       } catch (adminError) {
         if (!cancelled) {
+          setUsers([]);
           setError(adminError instanceof Error ? adminError.message : "Unable to load users.");
           setStatus("error");
         }

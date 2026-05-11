@@ -26,7 +26,7 @@ const safeContractTextSchema = nonEmptyTextSchema.refine(
 
 const mappingStates = ["mapped", "mapped_with_warnings", "ambiguous", "unmapped"] as const;
 const mappingWarningCodes = ["missing_edge_case", "content_hash_stale", "scenario_review_required"] as const;
-const scenarioReviewStates = ["unchanged", "affected_review_required", "updated_expected_outcome", "missing_edge_case", "accepted"] as const;
+const scenarioReviewStates = ["unchanged", "affected_review_required", "updated_expected_outcome", "missing_edge_case", "accepted", "not_affected"] as const;
 
 type MappingState = (typeof mappingStates)[number];
 type ImpactValidationStatus = "passed" | "failed";
@@ -218,6 +218,18 @@ export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactRevi
   const hasMappingBlocker = blockingCodes.some((code) => code === "MappingAmbiguous" || code === "MappingUnmapped");
   const hasValidationBlocker = blockingCodes.length > 0;
 
+  const affectedScenarios =
+    update.scenario_evidence && update.scenario_evidence.length > 0
+      ? update.scenario_evidence
+      : [
+          {
+            scenario_id: "scenario.placeholder.no_evidence",
+            title: "No scenario evidence provided",
+            state: "not_affected" as const,
+            reason: "Update has no scenario evidence"
+          }
+        ];
+
   return {
     schema_version: "skilllayer_impact_review.v0.1",
     source_summary: update.source_summary,
@@ -231,7 +243,7 @@ export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactRevi
       label: ruleId,
       state: update.mapping.state
     })),
-    affected_scenarios: update.scenario_evidence ?? [],
+    affected_scenarios: affectedScenarios,
     folder: {
       path_label: update.folder_label,
       files: [...requiredFolderFiles],

@@ -114,25 +114,27 @@ describe("skill_folder_update.v0", () => {
     ]);
   });
 
-  it("starts with no affected scenarios when the update has no scenario evidence", () => {
+  it("provides a placeholder scenario when the update has no scenario evidence", () => {
     const parsed = parseSkillFolderUpdate(validUpdate);
     const impactInput = toImpactReviewInput(parsed);
 
-    expect(impactInput.affected_scenarios).toEqual([]);
+    expect(impactInput.affected_scenarios).toEqual([
+      {
+        scenario_id: "scenario.placeholder.no_evidence",
+        title: "No scenario evidence provided",
+        state: "not_affected",
+        reason: "Update has no scenario evidence"
+      }
+    ]);
   });
 
-  it("documents that no-evidence adapter output is not legacy-parser-valid yet", () => {
+  it("produces legacy-parser-valid output even when no scenario evidence is present", () => {
     const parsed = parseSkillFolderUpdate(validUpdate);
     const impactInput = toImpactReviewInput(parsed);
 
-    expect(impactInput.affected_scenarios).toEqual([]);
-    try {
-      parseImpactReview(impactInput);
-      throw new Error("Expected legacy impact parser to reject empty affected_scenarios.");
-    } catch (error) {
-      expect(error).toBeInstanceOf(ZodError);
-      expect((error as ZodError).issues.map((issue) => issue.path.join("."))).toContain("affected_scenarios");
-    }
+    const legacyParsed = parseImpactReview(impactInput);
+    expect(legacyParsed.affected_scenarios).toHaveLength(1);
+    expect(legacyParsed.affected_scenarios[0]!.scenario_id).toBe("scenario.placeholder.no_evidence");
   });
 
   it("adapts scenario evidence into legacy-parser-valid affected scenarios", () => {

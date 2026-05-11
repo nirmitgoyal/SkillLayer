@@ -6,6 +6,10 @@ declare module "fastify" {
   }
 }
 
+if (process.env.NODE_ENV !== "development" && !process.env.LOCAL_DEV) {
+  throw new Error("Local session tokens can only be used in development (NODE_ENV=development or LOCAL_DEV=true)");
+}
+
 const sessions: Record<string, AuthContext> = {
   "local-dev": { userId: "user.dev", orgId: "org.synthetic", roles: ["dev"] },
   "local-manager": { userId: "user.manager", orgId: "org.synthetic", roles: ["manager"] },
@@ -18,6 +22,11 @@ export function verifyLocalSession(authorization: string | undefined): AuthConte
   }
 
   const token = authorization.slice("Bearer ".length);
+
+  if (!Object.hasOwn(sessions, token)) {
+    return undefined;
+  }
+
   const session = sessions[token];
 
   if (session === undefined) {
@@ -27,6 +36,6 @@ export function verifyLocalSession(authorization: string | undefined): AuthConte
   return {
     userId: session.userId,
     orgId: session.orgId,
-    roles: [...session.roles]
+    roles: Array.isArray(session.roles) ? [...session.roles] : []
   };
 }

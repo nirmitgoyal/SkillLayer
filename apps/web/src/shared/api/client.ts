@@ -30,8 +30,15 @@ async function request<T>(token: SessionToken, path: string, init: RequestInit =
   });
 
   if (!response.ok) {
-    const error = (await response.json()) as { code: string; message: string };
-    throw new Error(`${error.code}: ${error.message}`);
+    let errorMessage: string;
+    try {
+      const error = (await response.json()) as { code: string; message: string };
+      errorMessage = `${error.code}: ${error.message}`;
+    } catch {
+      const text = await response.text().catch(() => response.statusText);
+      errorMessage = `${response.status}: ${text}`;
+    }
+    throw new Error(errorMessage);
   }
 
   return (await response.json()) as T;

@@ -46,8 +46,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: { store: Loca
 
     const [users, roles] = await Promise.all([options.store.listUsers(), options.store.listRoles()]);
 
+    const usersInOrg = users.filter((user) =>
+      roles.some((role) => role.userId === user.id && role.orgId === auth.orgId)
+    );
+
     return {
-      users: users.map((user) => ({
+      users: usersInOrg.map((user) => ({
         ...user,
         roles: roles.filter((role) => role.userId === user.id && role.orgId === auth.orgId).map((role) => role.role)
       }))
@@ -66,8 +70,11 @@ export function registerAdminRoutes(app: FastifyInstance, options: { store: Loca
       return sendInvalidInput(reply);
     }
 
-    const users = await options.store.listUsers();
-    if (!users.some((user) => user.id === params.data.userId)) {
+    const [users, roles] = await Promise.all([options.store.listUsers(), options.store.listRoles()]);
+    const userExistsInOrg = users.some((user) =>
+      user.id === params.data.userId && roles.some((role) => role.userId === user.id && role.orgId === auth.orgId)
+    );
+    if (!userExistsInOrg) {
       return reply.status(404).send({ code: "NotFound", message: "User was not found." });
     }
 

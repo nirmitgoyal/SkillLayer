@@ -18,8 +18,8 @@ export function ArtifactDiff({ detail }: ArtifactDiffProps) {
           <div className="diff-row" key={entry.file}>
             <span className="diff-row__file">{entry.file}</span>
             <span>{entry.changed ? "Changed" : "Unchanged"}</span>
-            <span>{`+${entry.added}`}</span>
-            <span>{`-${entry.removed}`}</span>
+            <span aria-label={`added ${entry.added} lines`}>{`+${entry.added}`}</span>
+            <span aria-label={`removed ${entry.removed} lines`}>{`-${entry.removed}`}</span>
           </div>
         ))}
       </div>

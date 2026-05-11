@@ -21,6 +21,13 @@ describe("repo bootstrap", () => {
     expect(pkg.scripts).toMatchObject({
       typecheck: "tsc --build --pretty false",
       test: "vitest run",
+      "dev:api": "tsx apps/api/src/dev.ts",
+      "dev:web": "vite --config apps/web/vite.config.ts --host 127.0.0.1",
+      "build:api": "tsc -p apps/api/tsconfig.build.json",
+      "build:web": "vite build --config apps/web/vite.config.ts",
+      "test:unit": "vitest run tests/contracts tests/workflow tests/editor tests/read-models",
+      "test:api": "vitest run tests/api",
+      "test:e2e": "playwright test",
       "fixtures:lead-qualification": "tsx scripts/dev/write-lead-qualification-fixtures.ts",
       "validate:lead-qualification": "tsx scripts/lead-qualification/validate.ts",
       "assert:no-customer-artifacts": "tsx scripts/security/assert-no-tracked-customer-artifacts.ts",

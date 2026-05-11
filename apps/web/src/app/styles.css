@@ -259,7 +259,7 @@ h2 {
 
 .state-strip {
   position: sticky;
-  top: 0;
+  top: 64px;
   z-index: 10;
   display: grid;
   min-height: 64px;
@@ -400,9 +400,9 @@ h2 {
 
 .context-rail {
   position: sticky;
-  top: 0;
+  top: 64px;
   display: grid;
-  max-height: 100vh;
+  max-height: calc(100vh - 64px);
   gap: 14px;
   align-content: start;
   overflow: auto;

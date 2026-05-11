@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReviewDetail, ReviewQueueItem } from "@skilllayer/contracts";
 
 import { AdminUsers } from "../features/admin/AdminUsers";
@@ -22,14 +22,29 @@ export function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const requestGeneration = useRef(0);
+
+  function beginRequest(): number {
+    requestGeneration.current += 1;
+    return requestGeneration.current;
+  }
+
+  function isCurrentRequest(generation: number): boolean {
+    return generation === requestGeneration.current;
+  }
 
   const refresh = useCallback(
     async (preferredReviewId: string | null | undefined = undefined) => {
+      const generation = beginRequest();
       setIsLoading(true);
       setError("");
 
       try {
         const [meResponse, queueResponse] = await Promise.all([getMe(token), listReviews(token)]);
+        if (!isCurrentRequest(generation)) {
+          return;
+        }
+
         setUser(meResponse.user);
         setQueue(queueResponse.items);
 
@@ -42,12 +57,22 @@ export function App() {
 
         setSelectedReviewId(nextReviewId);
         const nextDetail = await getReview(token, nextReviewId);
+        if (!isCurrentRequest(generation)) {
+          return;
+        }
+
         setDetail(nextDetail);
       } catch (loadError) {
+        if (!isCurrentRequest(generation)) {
+          return;
+        }
+
         setError(loadError instanceof Error ? loadError.message : "Unable to load review data.");
         setDetail(undefined);
       } finally {
-        setIsLoading(false);
+        if (isCurrentRequest(generation)) {
+          setIsLoading(false);
+        }
       }
     },
     [selectedReviewId, token]
@@ -61,28 +86,49 @@ export function App() {
   }, [token]);
 
   async function handleSelectReview(reviewId: string) {
+    const generation = beginRequest();
     setSelectedReviewId(reviewId);
     setIsLoading(true);
     setError("");
 
     try {
-      setDetail(await getReview(token, reviewId));
+      const nextDetail = await getReview(token, reviewId);
+      if (!isCurrentRequest(generation)) {
+        return;
+      }
+
+      setDetail(nextDetail);
     } catch (loadError) {
+      if (!isCurrentRequest(generation)) {
+        return;
+      }
+
       setError(loadError instanceof Error ? loadError.message : "Unable to open review.");
       setDetail(undefined);
     } finally {
-      setIsLoading(false);
+      if (isCurrentRequest(generation)) {
+        setIsLoading(false);
+      }
     }
   }
 
   async function handleImportReview() {
+    const generation = beginRequest();
     setNotice("Importing synthetic update.");
 
     try {
       const response = await importReview(token);
+      if (!isCurrentRequest(generation)) {
+        return;
+      }
+
       setNotice("Synthetic update imported.");
       await refresh(response.reviewId);
     } catch (importError) {
+      if (!isCurrentRequest(generation)) {
+        return;
+      }
+
       setNotice(importError instanceof Error ? importError.message : "Import failed.");
     }
   }

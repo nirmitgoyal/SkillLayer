@@ -27,7 +27,7 @@ function blockerCodesFromReport(report: ValidationReport): SubmitBlockerCode[] {
 
   const blockerCodes = new Set<SubmitBlockerCode>();
   let hasGenericValidationFailure = false;
-  let hasOnlyContentHashFailure = false;
+  let hasContentHashFailure = false;
 
   for (const error of report.errors) {
     if (!error.blocking) {
@@ -47,7 +47,7 @@ function blockerCodesFromReport(report: ValidationReport): SubmitBlockerCode[] {
         break;
       case "ContentLockMissing":
       case "ContentLockMismatch":
-        hasOnlyContentHashFailure = true;
+        hasContentHashFailure = true;
         break;
       default:
         hasGenericValidationFailure = true;
@@ -57,7 +57,8 @@ function blockerCodesFromReport(report: ValidationReport): SubmitBlockerCode[] {
 
   if (hasGenericValidationFailure) {
     blockerCodes.add("ValidationFailed");
-  } else if (hasOnlyContentHashFailure && blockerCodes.size === 0) {
+  }
+  if (hasContentHashFailure) {
     blockerCodes.add("StaleContentHash");
   }
 

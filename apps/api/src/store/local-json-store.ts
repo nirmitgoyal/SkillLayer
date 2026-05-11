@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { requiredFolderFiles } from "../../../../packages/contracts/src/folder-files.js";
+import type { ReviewState } from "../../../../packages/contracts/src/workflow.js";
 import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
 import { buildSyntheticSkillFolderUpdate } from "../seed/synthetic-review-package.js";
 import type {
@@ -15,6 +16,14 @@ import type {
   ReviewWithCurrentVersion,
   StoreData
 } from "./types.js";
+
+export type AppendCurrentReviewVersionResult =
+  | { ok: true; review: ReviewPackageRecord; version: ReviewVersionRecord }
+  | { ok: false; reason: "NotFound" | "MissingCurrentVersion" | "WrongState" };
+
+export type SubmitReviewIfCurrentResult =
+  | { ok: true; review: ReviewPackageRecord }
+  | { ok: false; reason: "NotFound" | "MissingCurrentVersion" | "Conflict" };
 
 export type LocalJsonStore = {
   listUsers(): Promise<StoreData["users"]>;
@@ -32,6 +41,25 @@ export type LocalJsonStore = {
     version: ReviewVersionRecord,
     reviewPatchOrReviewUpdater: ReviewPackageUpdater
   ): Promise<ReviewPackageRecord>;
+  appendCurrentReviewVersion(input: {
+    orgId: string;
+    reviewId: string;
+    allowedStates: ReviewState[];
+    buildVersion(context: {
+      review: ReviewPackageRecord;
+      currentVersion: ReviewVersionRecord;
+      nextVersionNumber: number;
+    }): ReviewVersionRecord | Promise<ReviewVersionRecord>;
+    updateReview(review: ReviewPackageRecord, version: ReviewVersionRecord): ReviewPackageRecord;
+  }): Promise<AppendCurrentReviewVersionResult>;
+  submitReviewIfCurrent(input: {
+    orgId: string;
+    reviewId: string;
+    expectedState: ReviewState;
+    expectedCurrentVersionId: string;
+    submittedBy: string;
+    submittedAt: string;
+  }): Promise<SubmitReviewIfCurrentResult>;
   updateVersion(versionId: string, version: ReviewVersionRecord): Promise<void>;
   insertAuditEvent(event: ReviewAuditEventInput): Promise<void>;
   listAuditEvents(query?: ReviewAuditEventQuery): Promise<StoreData["auditEvents"]>;
@@ -128,6 +156,12 @@ function assertNoDuplicateVersion(data: StoreData, version: ReviewVersionRecord)
     )
   ) {
     throw new Error("Duplicate version_number");
+  }
+}
+
+function assertNoDuplicateComment(data: StoreData, comment: ReviewCommentRecord): void {
+  if (data.comments.some((existing) => existing.id === comment.id)) {
+    throw new Error("Duplicate comment id");
   }
 }
 
@@ -368,6 +402,116 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       });
     },
 
+    async appendCurrentReviewVersion(input) {
+      return mutate<AppendCurrentReviewVersionResult>(async (data) => {
+        const index = data.reviews.findIndex(
+          (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
+        );
+
+        if (index === -1) {
+          return { data, result: { ok: false, reason: "NotFound" as const } };
+        }
+
+        const existingReview = data.reviews[index]!;
+        if (!input.allowedStates.includes(existingReview.state)) {
+          return { data, result: { ok: false, reason: "WrongState" as const } };
+        }
+
+        const currentVersion = data.versions.find(
+          (version) => version.id === existingReview.currentVersionId && version.reviewPackageId === existingReview.id
+        );
+        if (currentVersion === undefined) {
+          return { data, result: { ok: false, reason: "MissingCurrentVersion" as const } };
+        }
+
+        const nextVersionNumber =
+          Math.max(
+            0,
+            ...data.versions
+              .filter((version) => version.reviewPackageId === existingReview.id)
+              .map((version) => version.versionNumber)
+          ) + 1;
+        const version = clone(
+          await input.buildVersion({
+            review: clone(existingReview),
+            currentVersion: clone(currentVersion),
+            nextVersionNumber
+          })
+        );
+
+        if (version.reviewPackageId !== existingReview.id || version.versionNumber !== nextVersionNumber) {
+          throw new Error("Appended version identity does not match current review");
+        }
+        assertNoDuplicateVersion(data, version);
+
+        const updatedReview = clone(input.updateReview(clone(existingReview), clone(version)));
+        const nextData = {
+          ...data,
+          versions: [...data.versions, clone(version)],
+          reviews: data.reviews.map((review, reviewIndex) =>
+            reviewIndex === index ? clone(updatedReview) : clone(review)
+          )
+        };
+
+        assertReviewIdentityUnchanged(existingReview, updatedReview);
+        if (updatedReview.currentVersionId !== version.id) {
+          throw new Error("Appended version must become current review version");
+        }
+        assertReviewCurrentVersionExists(nextData, updatedReview);
+
+        return {
+          data: nextData,
+          result: { ok: true as const, review: clone(updatedReview), version: clone(version) }
+        };
+      });
+    },
+
+    async submitReviewIfCurrent(input) {
+      return mutate<SubmitReviewIfCurrentResult>((data) => {
+        const index = data.reviews.findIndex(
+          (review) => review.orgId === input.orgId && review.reviewId === input.reviewId
+        );
+
+        if (index === -1) {
+          return { data, result: { ok: false, reason: "NotFound" as const } };
+        }
+
+        const existingReview = data.reviews[index]!;
+        const currentVersion = data.versions.find(
+          (version) => version.id === existingReview.currentVersionId && version.reviewPackageId === existingReview.id
+        );
+        if (currentVersion === undefined) {
+          return { data, result: { ok: false, reason: "MissingCurrentVersion" as const } };
+        }
+
+        if (
+          existingReview.state !== input.expectedState ||
+          existingReview.currentVersionId !== input.expectedCurrentVersionId
+        ) {
+          return { data, result: { ok: false, reason: "Conflict" as const } };
+        }
+
+        const updatedReview: ReviewPackageRecord = {
+          ...existingReview,
+          state: "submitted",
+          submittedVersionId: input.expectedCurrentVersionId,
+          submittedBy: input.submittedBy,
+          submittedAt: input.submittedAt,
+          updatedAt: input.submittedAt
+        };
+        const reviews = [...data.reviews];
+        reviews[index] = clone(updatedReview);
+
+        return {
+          data: {
+            ...data,
+            reviews
+          },
+          result: { ok: true as const, review: clone(updatedReview) }
+        };
+      });
+    },
+
     async updateVersion(_versionId: string, _version: ReviewVersionRecord) {
       throw new Error("Review versions are immutable");
     },
@@ -417,6 +561,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
     async insertComment(comment: ReviewCommentRecord) {
       await mutate((data) => {
         assertReviewPackageExists(data, comment.reviewPackageId);
+        assertNoDuplicateComment(data, comment);
 
         return {
           data: {

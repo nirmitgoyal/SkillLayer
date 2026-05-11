@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   editableFolderFiles,
   requiredFolderFiles,
@@ -10,6 +12,7 @@ import {
   type ReviewState
 } from "../../../../packages/contracts/src/index.js";
 import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js";
+import { scanTextForUnsafeCustomerData } from "../../../../src/lead-qualification/pii.js";
 import type { LocalJsonStore } from "../store/local-json-store.js";
 import type { ReviewPackageRecord, ReviewVersionRecord } from "../store/types.js";
 import { requireRole } from "./authz.js";
@@ -20,11 +23,15 @@ import { validateStoredFileSnapshot } from "./validation.js";
 type SaveDraftValue = { state: ReviewState; versionId: string; versionNumber: number };
 type SubmitValue = { state: "submitted"; submittedVersionId: string };
 type CommentValue = { commentId: string };
+type SubmitForManagerReviewOptions = { beforeSubmit?: () => void | Promise<void> };
 
 const requiredFolderFileSet = new Set<string>(requiredFolderFiles);
 const editableFolderFileSet = new Set<string>(editableFolderFiles);
 const maxCommandTextLength = 400_000;
 const maxCommentLength = 4_000;
+const editableReviewStates = ["updated", "dev_draft", "stale_after_update"] satisfies ReviewState[];
+const forbiddenCommandTextPattern =
+  /\b(?:crm record|raw payload|sync to n8n|write to elevenlabs|assign owner|due date|verified live|raw before|raw after|before value|after value)\b/i;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -32,6 +39,10 @@ function nowIso(): string {
 
 function safeIdPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9_.:-]/g, "_");
+}
+
+function uniqueSuffix(value: string): string {
+  return `${safeIdPart(value)}.${randomUUID()}`;
 }
 
 function commandFailure<T>(
@@ -124,6 +135,15 @@ function hasUnsafeTextShape(content: string): boolean {
   return content.length > maxCommandTextLength || content.includes("\0");
 }
 
+function hasUnsafeCommandContent(file: string, content: string): boolean {
+  return scanTextForUnsafeCustomerData(file, content).length > 0 || forbiddenCommandTextPattern.test(content);
+}
+
+function clearSubmittedMetadata(review: ReviewPackageRecord): ReviewPackageRecord {
+  const { submittedVersionId: _submittedVersionId, submittedBy: _submittedBy, submittedAt: _submittedAt, ...draftReview } = review;
+  return draftReview;
+}
+
 async function getReviewWithCurrentVersion(
   store: LocalJsonStore,
   auth: AuthContext,
@@ -142,11 +162,6 @@ async function getReviewWithCurrentVersion(
   return { review: current.review, version: current.version };
 }
 
-async function nextVersionNumber(store: LocalJsonStore, reviewPackageId: string): Promise<number> {
-  const versions = await store.listVersions(reviewPackageId);
-  return Math.max(0, ...versions.map((version) => version.versionNumber)) + 1;
-}
-
 export async function saveDraft(
   store: LocalJsonStore,
   auth: AuthContext,
@@ -159,7 +174,7 @@ export async function saveDraft(
       code: "Forbidden",
       message: "Only developers can save drafts.",
       summary: "Rejected command without required developer role.",
-      idSuffix: `save_draft.role.${safeIdPart(auth.userId)}`
+      idSuffix: uniqueSuffix(`save_draft.role.${auth.userId}`)
     });
   }
 
@@ -173,76 +188,95 @@ export async function saveDraft(
       code: "Forbidden",
       message: "Approval files are generated and cannot be edited directly.",
       summary: "Rejected attempt to edit a generated approval file.",
-      idSuffix: `save_draft.read_only.${safeIdPart(input.file)}`
+      idSuffix: uniqueSuffix(`save_draft.read_only.${input.file}`)
     });
   }
 
-  if (hasUnsafeTextShape(input.content)) {
+  if (hasUnsafeTextShape(input.content) || hasUnsafeCommandContent(input.file, input.content)) {
     return securityReject(store, auth, {
       reviewId: input.reviewId,
       code: "UnsafeInput",
       message: "File content is outside accepted draft bounds.",
       summary: "Rejected unsafe draft content shape.",
-      idSuffix: `save_draft.unsafe.${safeIdPart(input.file)}`
+      idSuffix: uniqueSuffix(`save_draft.unsafe.${input.file}`)
     });
   }
 
-  const current = await getReviewWithCurrentVersion(store, auth, input.reviewId);
-  if ("ok" in current) {
-    return current;
+  const appendResult = await store.appendCurrentReviewVersion({
+    orgId: auth.orgId,
+    reviewId: input.reviewId,
+    allowedStates: [...editableReviewStates],
+    buildVersion: async ({ review, currentVersion, nextVersionNumber }) => {
+      const createdAt = nowIso();
+      const folderSnapshot: FileSnapshot = {
+        ...currentVersion.folderSnapshot,
+        [input.file]: input.content
+      };
+      const validationSnapshot = await validateStoredFileSnapshot(folderSnapshot);
+
+      return {
+        id: `review-version.${safeIdPart(review.reviewId)}.${nextVersionNumber}`,
+        reviewPackageId: review.id,
+        versionNumber: nextVersionNumber,
+        createdBy: auth.userId,
+        folderSnapshot,
+        validationSnapshot,
+        diffSnapshot: buildFolderDiff(currentVersion.folderSnapshot, folderSnapshot),
+        contentHash: hashFolderSnapshot(folderSnapshot),
+        createdAt
+      };
+    },
+    updateReview: (review, version) => ({
+      ...clearSubmittedMetadata(review),
+      state: "dev_draft",
+      currentVersionId: version.id,
+      updatedAt: version.createdAt
+    })
+  });
+
+  if (!appendResult.ok) {
+    if (appendResult.reason === "NotFound") {
+      return commandFailure("NotFound", "Review package was not found.");
+    }
+    if (appendResult.reason === "MissingCurrentVersion") {
+      return commandFailure("Conflict", "Review package has no current version.");
+    }
+
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "Conflict",
+      message: "Review cannot be edited in its current state.",
+      summary: "Rejected draft save for non-editable review state.",
+      idSuffix: uniqueSuffix("save_draft.state")
+    });
   }
 
-  const createdAt = nowIso();
-  const versionNumber = await nextVersionNumber(store, current.review.id);
-  const versionId = `review-version.${safeIdPart(current.review.reviewId)}.${versionNumber}`;
-  const folderSnapshot: FileSnapshot = {
-    ...current.version.folderSnapshot,
-    [input.file]: input.content
-  };
-  const validationSnapshot = await validateStoredFileSnapshot(folderSnapshot);
-  const nextVersion: ReviewVersionRecord = {
-    id: versionId,
-    reviewPackageId: current.review.id,
-    versionNumber,
-    createdBy: auth.userId,
-    folderSnapshot,
-    validationSnapshot,
-    diffSnapshot: buildFolderDiff(current.version.folderSnapshot, folderSnapshot),
-    contentHash: hashFolderSnapshot(folderSnapshot),
-    createdAt
-  };
-
-  const updatedReview = await store.appendVersionAndUpdateReview(nextVersion, (review) => ({
-    ...review,
-    state: "dev_draft",
-    currentVersionId: nextVersion.id,
-    updatedAt: createdAt
-  }));
   const auditEvent = buildAuditEvent({
-    review: updatedReview,
+    review: appendResult.review,
     auth,
     action: "save_draft",
     summary: "Saved developer draft for review package.",
-    idSuffix: String(versionNumber),
-    createdAt
+    idSuffix: String(appendResult.version.versionNumber),
+    createdAt: appendResult.version.createdAt
   });
-  await insertAuditEvent(store, updatedReview, auditEvent);
+  await insertAuditEvent(store, appendResult.review, auditEvent);
 
   return {
     ok: true,
     value: {
-      state: updatedReview.state,
-      versionId,
-      versionNumber
+      state: appendResult.review.state,
+      versionId: appendResult.version.id,
+      versionNumber: appendResult.version.versionNumber
     },
     auditEvent
   };
 }
 
-export async function submitForManagerReview(
+export async function submitForManagerReviewWithOptions(
   store: LocalJsonStore,
   auth: AuthContext,
-  input: { reviewId: string }
+  input: { reviewId: string },
+  options: SubmitForManagerReviewOptions = {}
 ): Promise<CommandResult<SubmitValue>> {
   const roleCheck = requireRole(auth, "dev");
   if (!roleCheck.ok) {
@@ -251,7 +285,7 @@ export async function submitForManagerReview(
       code: "Forbidden",
       message: "Only developers can submit drafts.",
       summary: "Rejected submit command without required developer role.",
-      idSuffix: `submit.role.${safeIdPart(auth.userId)}`
+      idSuffix: uniqueSuffix(`submit.role.${auth.userId}`)
     });
   }
 
@@ -274,23 +308,35 @@ export async function submitForManagerReview(
   }
 
   const submittedAt = nowIso();
-  const submittedReview = await store.updateReviewPackage({
-    ...current.review,
-    state: "submitted",
-    submittedVersionId: current.version.id,
+  await options.beforeSubmit?.();
+  const submitResult = await store.submitReviewIfCurrent({
+    orgId: auth.orgId,
+    reviewId: input.reviewId,
+    expectedState: "dev_draft",
+    expectedCurrentVersionId: current.version.id,
     submittedBy: auth.userId,
-    submittedAt,
-    updatedAt: submittedAt
+    submittedAt
   });
+
+  if (!submitResult.ok) {
+    if (submitResult.reason === "NotFound") {
+      return commandFailure("NotFound", "Review package was not found.");
+    }
+    if (submitResult.reason === "MissingCurrentVersion") {
+      return commandFailure("Conflict", "Review package has no current version.");
+    }
+    return commandFailure("Conflict", "Review changed before submit; refresh and try again.");
+  }
+
   const auditEvent = buildAuditEvent({
-    review: submittedReview,
+    review: submitResult.review,
     auth,
     action: "submit",
     summary: "Submitted developer draft for manager review.",
     idSuffix: `${current.version.versionNumber}`,
     createdAt: submittedAt
   });
-  await insertAuditEvent(store, submittedReview, auditEvent);
+  await insertAuditEvent(store, submitResult.review, auditEvent);
 
   return {
     ok: true,
@@ -300,6 +346,14 @@ export async function submitForManagerReview(
     },
     auditEvent
   };
+}
+
+export async function submitForManagerReview(
+  store: LocalJsonStore,
+  auth: AuthContext,
+  input: { reviewId: string }
+): Promise<CommandResult<SubmitValue>> {
+  return submitForManagerReviewWithOptions(store, auth, input);
 }
 
 export async function addArtifactComment(
@@ -313,17 +367,22 @@ export async function addArtifactComment(
       code: "Forbidden",
       message: "A review role is required to comment.",
       summary: "Rejected comment command without a review role.",
-      idSuffix: `comment.role.${safeIdPart(auth.userId)}`
+      idSuffix: uniqueSuffix(`comment.role.${auth.userId}`)
     });
   }
 
-  if (input.body.trim().length === 0 || input.body.length > maxCommentLength || input.body.includes("\0")) {
+  if (
+    input.body.trim().length === 0 ||
+    input.body.length > maxCommentLength ||
+    input.body.includes("\0") ||
+    hasUnsafeCommandContent("comment", input.body)
+  ) {
     return securityReject(store, auth, {
       reviewId: input.reviewId,
       code: "UnsafeInput",
       message: "Comment body is outside accepted bounds.",
       summary: "Rejected unsafe comment body shape.",
-      idSuffix: `comment.unsafe.${safeIdPart(auth.userId)}`
+      idSuffix: uniqueSuffix(`comment.unsafe.${auth.userId}`)
     });
   }
 
@@ -333,15 +392,29 @@ export async function addArtifactComment(
   }
 
   const createdAt = nowIso();
-  const commentNumber = (await store.listComments(current.review.id)).length + 1;
-  const commentId = `comment.${safeIdPart(current.review.reviewId)}.${commentNumber}`;
-  await store.insertComment({
-    id: commentId,
-    reviewPackageId: current.review.id,
-    authorUserId: auth.userId,
-    body: input.body,
-    createdAt
-  });
+  let commentId: string | undefined;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const candidateCommentId = `comment.${safeIdPart(current.review.reviewId)}.${randomUUID()}`;
+    try {
+      await store.insertComment({
+        id: candidateCommentId,
+        reviewPackageId: current.review.id,
+        authorUserId: auth.userId,
+        body: input.body,
+        createdAt
+      });
+      commentId = candidateCommentId;
+      break;
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "Duplicate comment id" || attempt === 2) {
+        throw error;
+      }
+    }
+  }
+
+  if (commentId === undefined) {
+    return commandFailure("Conflict", "Comment could not be assigned a unique ID.");
+  }
 
   const auditEvent = buildAuditEvent({
     review: current.review,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import type { ReviewAuditEvent } from "../../../../packages/contracts/src/index.js";
 import { requiredFolderFiles } from "../../../../packages/contracts/src/folder-files.js";
@@ -157,7 +157,8 @@ function applyReviewUpdater(review: ReviewPackageRecord, updater: ReviewPackageU
 }
 
 export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore {
-  const storePath = join(root, "store.json");
+  const storePath = resolve(root, "store.json");
+  const storeRoot = dirname(storePath);
   const runtime = getStoreRuntime(storePath);
 
   async function load(): Promise<StoreData> {
@@ -167,7 +168,7 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
 
   async function persist(data: StoreData): Promise<void> {
     const nextData = clone(data);
-    await writeStoreFile(root, storePath, nextData);
+    await writeStoreFile(storeRoot, storePath, nextData);
     runtime.cachedData = nextData;
   }
 

@@ -1,8 +1,10 @@
 # Impact Review App
 
-Milestone 1 is a local, synthetic Impact Review workspace for `Lead_Qualification_Skill`. It shows SkillLayer's interpreted impact of a budget-rule update and lets local personas review the generated skill folder before any implementation owner works in chat, voice, or CRM systems.
+Milestone 2 is a local, synthetic Impact Review workspace for `Lead_Qualification_Skill`. It shows SkillLayer's interpreted impact of a budget-rule update and lets local personas review the generated skill folder before any implementation owner works in chat, voice, or CRM systems.
 
-It is not a hosted product slice. It does not include real customer folders, hosted auth, hosted database, downstream writes, Manager approval, or approved artifact export.
+Milestone 2 adds local Manager approve/request-changes and deterministic `skill_approval_artifact.v0` export. Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.
+
+It is not a hosted product slice. It does not include real customer folders, hosted auth, hosted database, downstream writes, or production deployment.
 
 ## Architecture
 
@@ -38,6 +40,9 @@ POST /api/reviews/import
 POST /api/reviews/:reviewId/draft
 POST /api/reviews/:reviewId/comments
 POST /api/reviews/:reviewId/submit
+POST /api/reviews/:reviewId/approve
+POST /api/reviews/:reviewId/request-changes
+POST /api/reviews/:reviewId/approval-artifact
 GET  /api/admin/users
 POST /api/admin/users/:userId/roles
 ```
@@ -56,21 +61,24 @@ These tokens are local demo selectors, not production credentials.
 
 Dev:
 
-- Sees `updated`, `dev_draft`, and `stale_after_update` review states.
+- Sees `updated`, `dev_draft`, `changes_requested`, `approved`, and `stale_after_update` review states.
 - Edits `README.md`, `current_flow_audit.md`, `skill_contract.json`, and `scenarios.json`.
 - Cannot directly edit `approval.md`.
 - Can save drafts and submit only when the API returns no submit blockers.
 
 Manager:
 
-- Sees submitted review context.
-- Can inspect the submitted skill folder and comment.
-- Has no approve or reject controls in Milestone 1.
+- Sees submitted, changes-requested, and approved review context.
+- Can approve a submitted review only when the submitted version, validation state, mapping state, scenario coverage, and content hash are ready.
+- Can request changes with a required safe comment.
+- Can export `skill_approval_artifact.v0` after approval.
+- Cannot edit skill folder files.
 
 Admin:
 
 - Can inspect all synthetic review queue states.
 - Can inspect seeded users and their local roles.
+- Can export `skill_approval_artifact.v0` after approval.
 - Role mutation is intentionally non-persistent in the local store.
 
 ## Submit Blockers
@@ -95,6 +103,8 @@ WrongState
 ## Forbidden UI Copy
 
 The app UI must not render copy that implies raw upstream access, downstream tool mutation, owner assignment, due dates, or live implementation verification.
+
+Forbidden UI copy remains checked by automated gates.
 
 Forbidden UI terms checked by the final gate:
 
@@ -133,17 +143,20 @@ The app does not show or perform:
 
 - Real CRM record inspection.
 - Downstream chat, voice, or workflow writes.
-- Manager approval or rejection.
-- Export of approved artifacts.
+- Production approval retention.
+- Hosted user management.
+- PDF export.
 
 ## Graduation Gates
 
-Before graduating beyond Milestone 1, confirm all of the following:
+The app still does not perform hosted authentication, hosted persistence, production deployment, or downstream platform writes.
+
+Before graduating beyond Milestone 2, confirm all of the following:
 
 - Hosted auth owner, roles, and access model.
 - Hosted database or storage model and migration plan.
 - Customer access pattern for private skill folders.
 - Customer-data handling policy and approved fixtures or redaction path.
-- Manager approval semantics, including approve, reject, export, and audit behavior.
+- Production approval semantics, including retention, customer access, and audit behavior.
 - Implementation owners for chat, voice, CRM, and workflow systems.
 - Explicit buyer pull for moving from local review workspace to production connectors.

@@ -26,6 +26,17 @@ describe("impact review docs", () => {
     expect(text).toContain("approval-blocking errors should use assertive live-region semantics");
   });
 
+  it("documents the local manager approval and export boundary", () => {
+    const appDoc = readFileSync("docs/impact-review-app.md", "utf8");
+
+    expect(appDoc).toContain("POST /api/reviews/:reviewId/approve");
+    expect(appDoc).toContain("POST /api/reviews/:reviewId/request-changes");
+    expect(appDoc).toContain("POST /api/reviews/:reviewId/approval-artifact");
+    expect(appDoc).toContain("skill_approval_artifact.v0");
+    expect(appDoc).toContain("Hosted auth, hosted database, and deployment remain out of scope for Milestone 2.");
+    expect(appDoc).toContain("Forbidden UI copy");
+  });
+
   it("keeps the root README prototype command discoverable", () => {
     const text = readFileSync("README.md", "utf8");
 

@@ -3891,3 +3891,26 @@ The subagent found the same first-run gap: the plan starts at tests, not at a wo
 | Phase 3.5 verdict | DONE_WITH_CONCERNS: docs and error ergonomics must land before implementation handoff. |
 
 **Phase 3.5 complete.** DX overall: 7.5/10. TTHW: 20-40 min -> 5-8 min. Codex: 7 concerns. Claude subagent: 7 issues. Consensus: 6/6 confirmed, 0 disagreements. Passing to Phase 4.
+
+## /autoplan Phase 4 - Final Gate Snapshot
+
+Status: PENDING USER APPROVAL.
+
+Recommendation: approve as-is.
+
+| Area | Result |
+| --- | --- |
+| Plan summary | Local Manager approve/request-changes plus deterministic `skill_approval_artifact.v0` evidence packet for the submitted `Lead_Qualification_Skill` review. |
+| Decisions made | 28 total: 27 mechanical, 1 user challenge already accepted, 0 taste choices. |
+| User challenges | Evidence-packet premise revision accepted by the user on 2026-05-12. |
+| Taste decisions | None surfaced. |
+| Cross-phase theme | Approval must be evidence-first: CEO, Design, Eng, and DX all converged on buyer trust, visible approval evidence, API-owned DTOs, and runnable local proof. |
+| Deferred scope | Hosted auth/database/deploy, real customer folders, downstream writes, production approval retention, PDF/shareable buyer export, and final customer approver taxonomy. |
+
+Approval options:
+
+- `A`: Approve as-is.
+- `B`: Approve with overrides.
+- `C`: Ask about a decision.
+- `D`: Revise the plan.
+- `E`: Reject and start over.

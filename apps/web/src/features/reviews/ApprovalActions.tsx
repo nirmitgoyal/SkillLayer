@@ -6,6 +6,7 @@ type ApprovalActionsProps = {
   isDeciding: boolean;
   isExporting: boolean;
   requestChangesComment: string;
+  requestChangesError: string;
   exportedArtifactSummary: string;
   onRequestChangesCommentChange: (value: string) => void;
   onSubmitReview: () => Promise<void>;
@@ -20,6 +21,7 @@ export function ApprovalActions({
   isDeciding,
   isExporting,
   requestChangesComment,
+  requestChangesError,
   exportedArtifactSummary,
   onRequestChangesCommentChange,
   onSubmitReview,
@@ -66,9 +68,16 @@ export function ApprovalActions({
           <label htmlFor="request-changes-comment">Request changes comment</label>
           <textarea
             id="request-changes-comment"
+            aria-describedby={requestChangesError ? "request-changes-error" : undefined}
+            aria-invalid={requestChangesError ? true : undefined}
             value={requestChangesComment}
             onChange={(event) => onRequestChangesCommentChange(event.target.value)}
           />
+          {requestChangesError ? (
+            <p className="error-text" id="request-changes-error" role="alert">
+              {requestChangesError}
+            </p>
+          ) : null}
           <button
             className="secondary-button"
             type="button"

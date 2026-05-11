@@ -29,6 +29,20 @@ function fileList(detail: ReviewDetail): RequiredFolderFile[] {
   return Object.keys(detail.files) as RequiredFolderFile[];
 }
 
+const unsafeRequestChangesPatterns = [
+  /\b(?:crm record|raw payload|raw crm|sync to n8n|sync to tool|write to elevenlabs|write to workflow|assign owner|due date|verified live|raw before|raw after|before value|after value)\b/i,
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
+  /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
+  /\b(?:crm|lead|contact)[_-]?[0-9a-z]{6,64}\b/i,
+  /\b(raw transcript|verbatim transcript|call recording)\b/i
+] as const;
+
+const unsafeRequestChangesMessage = "Request changes rejected. Remove customer data or raw source details and try again.";
+
+function hasUnsafeRequestChangesComment(value: string): boolean {
+  return unsafeRequestChangesPatterns.some((pattern) => pattern.test(value));
+}
+
 export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspaceProps) {
   const [selectedFile, setSelectedFile] = useState<RequiredFolderFile>(detail.selectedFile);
   const [activeMobileTab, setActiveMobileTab] = useState<MobileReviewTab>("Files");
@@ -39,6 +53,7 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
   const [decisionState, setDecisionState] = useState<"idle" | "saving" | "error">("idle");
   const [exportState, setExportState] = useState<"idle" | "exporting" | "error">("idle");
   const [requestChangesComment, setRequestChangesComment] = useState("");
+  const [requestChangesError, setRequestChangesError] = useState("");
   const [exportedArtifactSummary, setExportedArtifactSummary] = useState("");
   const [message, setMessage] = useState("");
 
@@ -55,8 +70,23 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
     setDecisionState("idle");
     setExportState("idle");
     setRequestChangesComment("");
+    setRequestChangesError("");
     setMessage("Review refreshed.");
   }, [detail.currentVersionId, detail.reviewId, detail.selectedFile, detail.files]);
+
+  function updateRequestChangesComment(value: string) {
+    setRequestChangesComment(value);
+    if (requestChangesError) {
+      setRequestChangesError("");
+    }
+  }
+
+  function rejectUnsafeRequestChangesComment() {
+    setRequestChangesComment("");
+    setRequestChangesError(unsafeRequestChangesMessage);
+    setDecisionState("error");
+    setMessage(unsafeRequestChangesMessage);
+  }
 
   function selectFile(file: RequiredFolderFile) {
     setSelectedFile(file);
@@ -143,8 +173,14 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
       return;
     }
 
+    if (hasUnsafeRequestChangesComment(requestChangesComment)) {
+      rejectUnsafeRequestChangesComment();
+      return;
+    }
+
     setDecisionState("saving");
     setMessage("Requesting changes.");
+    setRequestChangesError("");
 
     try {
       await requestChanges(token, detail.reviewId, {
@@ -157,7 +193,14 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
       await onRefresh(detail.reviewId);
     } catch (error) {
       setDecisionState("error");
-      setMessage(error instanceof Error ? error.message : "Request changes failed.");
+      if (error instanceof Error && error.message.startsWith("UnsafeInput:")) {
+        rejectUnsafeRequestChangesComment();
+        return;
+      }
+
+      const errorMessage = error instanceof Error ? error.message : "Request changes failed.";
+      setRequestChangesError(errorMessage);
+      setMessage(errorMessage);
     }
   }
 
@@ -215,8 +258,9 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
       isDeciding={decisionState === "saving"}
       isExporting={exportState === "exporting"}
       requestChangesComment={requestChangesComment}
+      requestChangesError={requestChangesError}
       exportedArtifactSummary={exportedArtifactSummary}
-      onRequestChangesCommentChange={setRequestChangesComment}
+      onRequestChangesCommentChange={updateRequestChangesComment}
       onSubmitReview={handleSubmit}
       onApproveReview={handleApprove}
       onRequestChanges={handleRequestChanges}

@@ -16,15 +16,15 @@
 
 ### Impact Review Design System Contract
 
-**What:** Promote the Impact Review local design rules into a repo or gstack `DESIGN.md` contract before a real frontend implementation starts.
+**What:** Promote the Phase 3 role-gated app design rules into a repo root `DESIGN.md` contract before visual QA.
 
-**Why:** The prototype already depends on specific typography, spacing, color, radius, state language, and accessibility rules that should not live only inside one design review artifact.
+**Why:** The implementation plan now depends on a specific approved C.B shell, app-level state language, role-based screen hierarchy, responsive behavior, and copy restrictions that should not live only inside one reviewed plan.
 
-**Context:** The current design plan carries the design system rules. Keep the dark operator workspace, deterministic status language, visible blockers, non-color-only states, 44px touch targets, and restrained handoff visuals.
+**Context:** Keep the dark operator workspace, deterministic status language, visible blockers, non-color-only states, 44px touch targets, restrained downstream-surface language, mobile review tabs, and the rule that the UI never renders raw CRM or tool-specific downstream names. The older `docs/impact-review-design.md` remains useful for fixture-prototype lineage but is not sufficient for the full role-gated app.
 
 **Effort:** S
 **Priority:** P1
-**Depends on:** Approved Impact Review direction.
+**Depends on:** Approved C.B shell and `/plan-design-review` Phase 3 app decisions.
 
 ### Impact Review Responsive And Accessibility QA Checklist
 
@@ -38,17 +38,17 @@
 **Priority:** P1
 **Depends on:** First fixture-driven Impact Review HTML prototype.
 
-### Impact Review Frontend App Graduation Criteria
+### Impact Review Hosted Approval Product Graduation Criteria
 
-**What:** Define when the fixture-first Impact Review prototype graduates from gstack HTML artifact to a real frontend app/package.
+**What:** Define when the Milestone 1 role-gated Impact Review app graduates into hosted auth/database, Manager approve/reject, locked approval artifact export, and customer-demo deployment.
 
-**Why:** A real app adds routing, ownership, CI, deployment, accessibility automation, and distribution concerns that should not be introduced before the buyer validates the approval workflow.
+**Why:** The accepted Phase 3 split now builds a real local app slice first, but hosted persistence and Manager approval/export still add security, migration, deployment, and ownership concerns that should wait for proof that the Dev review workflow is useful.
 
-**Context:** Reopen this only after the schema fixture is tested, Shailendra confirms the approver and scenario evidence threshold, and the team chooses the app location and delivery path.
+**Context:** Reopen this after a Dev can use the Milestone 1 app to open an automatically updated skill folder, inspect diffs, edit supported files, rerun validation, and submit a versioned draft for Manager review. The next gate should choose hosted auth/database, row-access policy, deployment target, Manager approval authority, approval artifact format, and customer-demo owner.
 
 **Effort:** M
 **Priority:** P2
-**Depends on:** Fixture-first prototype, buyer feedback, and implementation owner decision.
+**Depends on:** Milestone 1 Dev review app slice, buyer feedback, and implementation owner decision.
 
 ### Broaden PII And Input-Bound Fixtures
 

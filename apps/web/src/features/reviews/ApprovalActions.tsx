@@ -8,9 +8,7 @@ type ApprovalActionsProps = {
 
 export function ApprovalActions({ detail, isSubmitting, onSubmitReview }: ApprovalActionsProps) {
   const canSubmit = detail.allowedActions.includes("submit") && detail.submitReadiness.ready;
-  const disabledReasons = detail.allowedActions.includes("submit")
-    ? detail.submitReadiness.blockers.map((blocker) => blocker.message)
-    : ["Submit is unavailable for this persona or state."];
+  const disabledReasons = detail.submitReadiness.blockers.map((blocker) => blocker.message);
 
   return (
     <section className="approval-actions" aria-labelledby="approval-actions-heading">

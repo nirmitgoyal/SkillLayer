@@ -286,6 +286,30 @@ describe("workflow commands", () => {
     expect(new Set(comments.map((comment) => comment.id)).size).toBe(comments.length);
   });
 
+  it("addArtifactComment enforces role visibility by review state", async () => {
+    const managerOnUpdated = await addArtifactComment(store, managerAuth, {
+      reviewId,
+      body: "Safe manager comment before submit."
+    });
+    expect(managerOnUpdated).toMatchObject({ ok: false, code: "Forbidden" });
+
+    const { versionId } = await makeReadyDraft();
+    const submitResult = await submitForManagerReview(store, devAuth, { reviewId });
+    expect(submitResult).toMatchObject({
+      ok: true,
+      value: { submittedVersionId: versionId }
+    });
+
+    const devOnSubmitted = await addArtifactComment(store, devAuth, {
+      reviewId,
+      body: "Safe developer comment after submit."
+    });
+    expect(devOnSubmitted).toMatchObject({ ok: false, code: "Forbidden" });
+
+    const review = (await store.listReviews(devAuth.orgId))[0]!;
+    expect(await store.listComments(review.id)).toEqual([]);
+  });
+
   it("rejects unsafe draft content before storage without echoing raw content", async () => {
     const rawContent = "Do not store student@example.com or sync to n8n.";
     const result = await saveDraft(store, devAuth, {

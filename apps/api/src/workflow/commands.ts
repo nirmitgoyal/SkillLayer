@@ -30,6 +30,7 @@ const editableFolderFileSet = new Set<string>(editableFolderFiles);
 const maxCommandTextLength = 400_000;
 const maxCommentLength = 4_000;
 const editableReviewStates = ["updated", "dev_draft", "stale_after_update"] satisfies ReviewState[];
+const editableReviewStateSet: ReadonlySet<ReviewState> = new Set(editableReviewStates);
 const forbiddenCommandTextPattern =
   /\b(?:crm record|raw payload|sync to n8n|write to elevenlabs|assign owner|due date|verified live|raw before|raw after|before value|after value)\b/i;
 
@@ -63,6 +64,22 @@ function isRequiredFolderFile(file: string): file is RequiredFolderFile {
 
 function isEditableFolderFile(file: RequiredFolderFile): boolean {
   return editableFolderFileSet.has(file);
+}
+
+function hasRole(auth: AuthContext, role: AuthContext["roles"][number]): boolean {
+  return auth.roles.includes(role);
+}
+
+function canCommentOnReview(auth: AuthContext, review: ReviewPackageRecord): boolean {
+  if (hasRole(auth, "admin")) {
+    return true;
+  }
+
+  if (hasRole(auth, "dev") && editableReviewStateSet.has(review.state)) {
+    return true;
+  }
+
+  return hasRole(auth, "manager") && review.state === "submitted";
 }
 
 function hashFolderSnapshot(snapshot: FileSnapshot): string {
@@ -389,6 +406,16 @@ export async function addArtifactComment(
   const current = await store.getReviewWithCurrentVersion(auth.orgId, input.reviewId);
   if (current === undefined) {
     return commandFailure("NotFound", "Review package was not found.");
+  }
+
+  if (!canCommentOnReview(auth, current.review)) {
+    return securityReject(store, auth, {
+      reviewId: input.reviewId,
+      code: "Forbidden",
+      message: "The current role cannot comment on this review state.",
+      summary: "Rejected comment command for review state.",
+      idSuffix: uniqueSuffix(`comment.state.${auth.userId}`)
+    });
   }
 
   const createdAt = nowIso();

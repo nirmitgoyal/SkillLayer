@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ZodError } from "zod";
 import {
   downstreamSurfaceLabels,
   parseSkillFolderUpdate,
@@ -115,7 +116,13 @@ describe("skill_folder_update.v0", () => {
     const impactInput = toImpactReviewInput(parsed);
 
     expect(impactInput.affected_scenarios).toEqual([]);
-    expect(() => parseImpactReview(impactInput)).toThrow(/affected_scenarios/);
+    try {
+      parseImpactReview(impactInput);
+      throw new Error("Expected legacy impact parser to reject empty affected_scenarios.");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ZodError);
+      expect((error as ZodError).issues.map((issue) => issue.path.join("."))).toContain("affected_scenarios");
+    }
   });
 
   it("adapts scenario evidence into legacy-parser-valid affected scenarios", () => {

@@ -1,24 +1,16 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { requiredFolderFiles, type FileSnapshot } from "../../packages/contracts/src/index.js";
 import { validateLeadQualificationFolder } from "../../src/lead-qualification/validator.js";
-import { validateStoredFileSnapshot } from "../../apps/api/src/workflow/validation.js";
+import {
+  validateStoredFileSnapshot,
+  validateStoredFileSnapshotWithOptions
+} from "../../apps/api/src/workflow/validation.js";
 
 describe("stored snapshot validation materialization", () => {
-  let root: string;
-
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "skilllayer-materialization-"));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
-  });
-
   async function readValidSnapshot(): Promise<FileSnapshot> {
     const snapshot = {} as FileSnapshot;
     for (const file of requiredFolderFiles) {
@@ -33,26 +25,42 @@ describe("stored snapshot validation materialization", () => {
 
     const result = await validateStoredFileSnapshot(snapshot);
 
+    expect(Object.keys(result).sort()).toEqual(["blockerCodes", "generatedAt", "status"]);
     expect(result.status).toBe(expected.status);
     expect(result.blockerCodes).toEqual([]);
     expect(result.generatedAt).toEqual(expect.any(String));
     expect(JSON.stringify(result)).not.toContain("skilllayer-review-");
-    expect(JSON.stringify(result)).not.toContain(tmpdir());
   });
 
   it("writes only the required files to a temp folder and removes it after validation", async () => {
     const snapshot = await readValidSnapshot();
     snapshot["scenarios.json"] = "{\n";
+    let materializedFolder: string | undefined;
 
-    const before = new Set((await readdir(tmpdir())).filter((entry) => entry.startsWith("skilllayer-review-")));
-    const result = await validateStoredFileSnapshot(snapshot);
-    const after = new Set((await readdir(tmpdir())).filter((entry) => entry.startsWith("skilllayer-review-")));
+    const result = await validateStoredFileSnapshotWithOptions(snapshot, {
+      validateFolder: async (folderPath) => {
+        materializedFolder = folderPath;
+        const entries = await readdir(folderPath);
 
-    expect(result).toMatchObject({
+        expect(entries.sort()).toEqual([...requiredFolderFiles].sort());
+        await Promise.all(
+          requiredFolderFiles.map(async (file) => {
+            await expect(readFile(join(folderPath, file), "utf8")).resolves.toBe(snapshot[file]);
+          })
+        );
+
+        return validateLeadQualificationFolder(folderPath);
+      }
+    });
+
+    expect(Object.keys(result).sort()).toEqual(["blockerCodes", "generatedAt", "status"]);
+    expect(result).toEqual({
       status: "failed",
+      generatedAt: expect.any(String),
       blockerCodes: ["ValidationFailed"]
     });
-    expect(after).toEqual(before);
+    expect(materializedFolder).toBeDefined();
+    await expect(lstat(materializedFolder!)).rejects.toMatchObject({ code: "ENOENT" });
     expect(JSON.stringify(result)).not.toContain("skilllayer-review-");
   });
 });

@@ -16,6 +16,10 @@ export type StoredValidationSnapshot = {
   blockerCodes: SubmitBlockerCode[];
 };
 
+export type StoredValidationOptions = {
+  validateFolder?: (folderPath: string) => Promise<ValidationReport>;
+};
+
 function blockerCodesFromReport(report: ValidationReport): SubmitBlockerCode[] {
   if (report.status === "passed") {
     return [];
@@ -64,12 +68,16 @@ function blockerCodesFromReport(report: ValidationReport): SubmitBlockerCode[] {
   return [...blockerCodes];
 }
 
-export async function validateStoredFileSnapshot(snapshot: FileSnapshot): Promise<StoredValidationSnapshot> {
+export async function validateStoredFileSnapshotWithOptions(
+  snapshot: FileSnapshot,
+  options: StoredValidationOptions = {}
+): Promise<StoredValidationSnapshot> {
   const tempFolder = await mkdtemp(join(await realpath(tmpdir()), "skilllayer-review-"));
+  const validateFolder = options.validateFolder ?? validateLeadQualificationFolder;
 
   try {
     await Promise.all(requiredFolderFiles.map((file) => writeFile(join(tempFolder, file), snapshot[file], "utf8")));
-    const report = await validateLeadQualificationFolder(tempFolder);
+    const report = await validateFolder(tempFolder);
 
     return {
       status: report.status,
@@ -79,4 +87,8 @@ export async function validateStoredFileSnapshot(snapshot: FileSnapshot): Promis
   } finally {
     await rm(tempFolder, { recursive: true, force: true });
   }
+}
+
+export async function validateStoredFileSnapshot(snapshot: FileSnapshot): Promise<StoredValidationSnapshot> {
+  return validateStoredFileSnapshotWithOptions(snapshot);
 }

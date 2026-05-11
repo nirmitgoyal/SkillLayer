@@ -6,8 +6,8 @@ declare module "fastify" {
   }
 }
 
-if (process.env.NODE_ENV !== "development" && !process.env.LOCAL_DEV) {
-  throw new Error("Local session tokens can only be used in development (NODE_ENV=development or LOCAL_DEV=true)");
+if (process.env.NODE_ENV !== "development" && process.env.NODE_ENV !== "test" && !process.env.LOCAL_DEV) {
+  throw new Error("Local session tokens can only be used in development (NODE_ENV=development or NODE_ENV=test or LOCAL_DEV=true)");
 }
 
 const sessions: Record<string, AuthContext> = {

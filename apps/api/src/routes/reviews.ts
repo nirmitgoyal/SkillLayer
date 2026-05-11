@@ -130,9 +130,9 @@ export function registerReviewRoutes(app: FastifyInstance, options: { store: Loc
       return sendApiError(reply, 403, "Forbidden", "Only developers or admins can import the synthetic review package.");
     }
 
-    await resetLocalJsonStore(options.store);
+    const reviewId = await resetLocalJsonStore(options.store);
 
-    return { ok: true, reviewId: "review.budget.2026-05-11" };
+    return { ok: true, reviewId };
   });
 
   app.post("/api/reviews/:reviewId/draft", async (request: FastifyRequest, reply: FastifyReply) => {

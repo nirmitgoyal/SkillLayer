@@ -15,6 +15,7 @@ const nonEmptyTextSchema = z.string().trim().min(1).max(4_000);
 
 const mappingStates = ["mapped", "mapped_with_warnings", "ambiguous", "unmapped"] as const;
 const mappingWarningCodes = ["missing_edge_case", "content_hash_stale", "scenario_review_required"] as const;
+const scenarioReviewStates = ["unchanged", "affected_review_required", "updated_expected_outcome", "missing_edge_case", "accepted"] as const;
 
 type MappingState = (typeof mappingStates)[number];
 type ImpactValidationStatus = "passed" | "failed";
@@ -42,7 +43,7 @@ export type ImpactReview = {
   affected_scenarios: Array<{
     scenario_id: string;
     title: string;
-    state: "unchanged" | "affected_review_required" | "updated_expected_outcome" | "missing_edge_case" | "accepted";
+    state: (typeof scenarioReviewStates)[number];
     reason: string;
   }>;
   folder: {
@@ -135,6 +136,27 @@ const coverageSchema = z
   })
   .strict();
 
+const scenarioEvidenceSchema = z
+  .array(
+    z
+      .object({
+        scenario_id: safeIdSchema,
+        title: nonEmptyTextSchema,
+        state: z.enum(scenarioReviewStates),
+        reason: nonEmptyTextSchema
+      })
+      .strict()
+  )
+  .max(24)
+  .superRefine((scenarios, ctx) => {
+    for (const duplicate of findDuplicateValues(scenarios.map((scenario) => scenario.scenario_id))) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Duplicate scenario evidence: ${duplicate}`
+      });
+    }
+  });
+
 export const skillFolderUpdateSchemaVersion = "skill_folder_update.v0" as const;
 
 export const skillFolderUpdateSchema = z
@@ -149,7 +171,8 @@ export const skillFolderUpdateSchema = z
     files: folderFilesSchema,
     changed_files: changedFolderFilesSchema,
     mapping: mappingSchema,
-    coverage: coverageSchema
+    coverage: coverageSchema,
+    scenario_evidence: scenarioEvidenceSchema.optional()
   })
   .strict();
 
@@ -195,7 +218,7 @@ export function toImpactReviewInput(update: SkillFolderUpdate): ImpactReview {
       label: ruleId,
       state: update.mapping.state
     })),
-    affected_scenarios: [],
+    affected_scenarios: update.scenario_evidence ?? [],
     folder: {
       path_label: update.folder_label,
       files: [...requiredFolderFiles],

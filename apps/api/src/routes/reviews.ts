@@ -90,7 +90,7 @@ export function registerReviewRoutes(app: FastifyInstance, options: { store: Loc
       return sendUnauthenticated(reply);
     }
 
-    return { reviews: await buildReviewQueue(options.store, auth) };
+    return { items: await buildReviewQueue(options.store, auth) };
   });
 
   app.get("/api/reviews/:reviewId", async (request: FastifyRequest, reply: FastifyReply) => {

@@ -109,8 +109,49 @@ function canReadDetail(auth: AuthContext, state: ReviewState): boolean {
 
   return (
     (hasRole(auth, "dev") && developerDetailStates.has(state)) ||
-    (hasRole(auth, "manager") && (state === "submitted" || state === "approved"))
+    (hasRole(auth, "manager") && (state === "submitted" || state === "changes_requested" || state === "approved"))
   );
+}
+
+async function makeTestReadyDraft(store: LocalJsonStore, auth: AuthContext) {
+  return store.appendCurrentReviewVersion({
+    orgId: auth.orgId,
+    reviewId: "review.budget.2026-05-11",
+    allowedStates: ["updated", "dev_draft", "changes_requested", "stale_after_update"] satisfies ReviewState[],
+    buildVersion: ({ review, currentVersion, nextVersionNumber }) => ({
+      ...currentVersion,
+      id: `review-version.ready.${nextVersionNumber}`,
+      reviewPackageId: review.id,
+      versionNumber: nextVersionNumber,
+      createdBy: auth.userId,
+      validationSnapshot: {
+        status: "passed" as const,
+        generatedAt: "2026-05-11T05:00:00.000Z",
+        blockerCodes: []
+      },
+      diffSnapshot: [],
+      createdAt: "2026-05-11T05:00:00.000Z"
+    }),
+    updateReview: (review, version) => ({
+      ...review,
+      state: "dev_draft",
+      currentVersionId: version.id,
+      packageSnapshot: {
+        ...review.packageSnapshot,
+        update_hash: review.packageHash,
+        mapping: {
+          ...review.packageSnapshot.mapping,
+          state: "mapped",
+          warnings: []
+        },
+        coverage: {
+          chat_surface: "complete",
+          voice_surface: "complete"
+        }
+      },
+      updatedAt: "2026-05-11T05:00:00.000Z"
+    })
+  });
 }
 
 function bodyViolatesEmptyContract(body: unknown): boolean {
@@ -288,4 +329,28 @@ export function registerReviewRoutes(app: FastifyInstance, options: { store: Loc
 
     return sendCommandResult(reply, result);
   });
+
+  if (process.env.NODE_ENV === "test") {
+    app.post("/api/test-only/ready-draft", async (request: FastifyRequest, reply: FastifyReply) => {
+      const auth = request.auth;
+      if (auth === undefined) {
+        return sendUnauthenticated(reply);
+      }
+
+      if (bodyViolatesEmptyContract(request.body)) {
+        return invalidInput(reply);
+      }
+
+      if (!hasRole(auth, "dev") && !hasRole(auth, "admin")) {
+        return sendApiError(reply, 403, "Forbidden", "Only developers or admins can create a ready test draft.");
+      }
+
+      const result = await makeTestReadyDraft(options.store, auth);
+      if (!result.ok) {
+        return sendApiError(reply, statusForCommandFailure("Conflict"), "Conflict", "Ready test draft could not be created.");
+      }
+
+      return { ok: true, versionId: result.version.id, contentHash: result.version.contentHash };
+    });
+  }
 }

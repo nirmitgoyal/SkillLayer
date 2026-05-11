@@ -51,7 +51,7 @@ export function ReviewShell({ detail, activeMobileTab, onMobileTabChange, childr
       <div className="review-shell__body">
         <header className="state-strip" aria-label="Review state">
           <span>{detail?.reviewId ?? "No review selected"}</span>
-          <StatusPill label={detail?.state.replaceAll("_", " ") ?? "Queue"} tone={stateTone(detail?.state)} />
+          <StatusPill label={detail?.state ?? "Queue"} tone={stateTone(detail?.state)} />
           <span>{detail === undefined ? "Version -" : `Version ${detail.versionNumber}`}</span>
           <span className="state-strip__blockers">{blockerSummary}</span>
         </header>

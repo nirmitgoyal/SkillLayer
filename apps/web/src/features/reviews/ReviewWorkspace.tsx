@@ -3,7 +3,10 @@ import type { RequiredFolderFile, ReviewDetail } from "@skilllayer/contracts";
 
 import {
   addComment,
+  approveReview,
+  exportApprovalArtifact,
   importReview,
+  requestChanges,
   saveDraft,
   submitReview,
   type SessionToken
@@ -33,6 +36,10 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [commentState, setCommentState] = useState<"idle" | "saving" | "error">("idle");
   const [submitState, setSubmitState] = useState<"idle" | "submitting" | "error">("idle");
+  const [decisionState, setDecisionState] = useState<"idle" | "saving" | "error">("idle");
+  const [exportState, setExportState] = useState<"idle" | "exporting" | "error">("idle");
+  const [requestChangesComment, setRequestChangesComment] = useState("");
+  const [exportedArtifactSummary, setExportedArtifactSummary] = useState("");
   const [message, setMessage] = useState("");
 
   const files = useMemo(() => fileList(detail), [detail]);
@@ -45,6 +52,9 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
     setSaveState("idle");
     setCommentState("idle");
     setSubmitState("idle");
+    setDecisionState("idle");
+    setExportState("idle");
+    setRequestChangesComment("");
     setMessage("Review refreshed.");
   }, [detail.currentVersionId, detail.reviewId, detail.selectedFile, detail.files]);
 
@@ -104,6 +114,76 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
     }
   }
 
+  async function handleApprove() {
+    if (detail.submittedVersionId === undefined) {
+      setMessage("Approval requires a submitted version.");
+      return;
+    }
+
+    setDecisionState("saving");
+    setMessage("Approving review.");
+
+    try {
+      await approveReview(token, detail.reviewId, {
+        submittedVersionId: detail.submittedVersionId,
+        contentHash: detail.contentHash
+      });
+      setDecisionState("idle");
+      setMessage("Review approved.");
+      await onRefresh(detail.reviewId);
+    } catch (error) {
+      setDecisionState("error");
+      setMessage(error instanceof Error ? error.message : "Approval failed.");
+    }
+  }
+
+  async function handleRequestChanges() {
+    if (detail.submittedVersionId === undefined) {
+      setMessage("Request changes requires a submitted version.");
+      return;
+    }
+
+    setDecisionState("saving");
+    setMessage("Requesting changes.");
+
+    try {
+      await requestChanges(token, detail.reviewId, {
+        submittedVersionId: detail.submittedVersionId,
+        comment: requestChangesComment
+      });
+      setRequestChangesComment("");
+      setDecisionState("idle");
+      setMessage("Changes requested.");
+      await onRefresh(detail.reviewId);
+    } catch (error) {
+      setDecisionState("error");
+      setMessage(error instanceof Error ? error.message : "Request changes failed.");
+    }
+  }
+
+  async function handleExportArtifact() {
+    if (detail.approvalDecision.state !== "approved") {
+      setMessage("Export requires an approved review.");
+      return;
+    }
+
+    setExportState("exporting");
+    setMessage("Exporting approved artifact.");
+
+    try {
+      const artifact = await exportApprovalArtifact(token, detail.reviewId, {
+        approvedVersionId: detail.approvalDecision.submittedVersionId
+      });
+      setExportState("idle");
+      setMessage("Approved artifact exported.");
+      await onRefresh(detail.reviewId);
+      setExportedArtifactSummary(`${artifact.schema_version}\n${artifact.artifact_hash}\n${artifact.submitted_version_id}`);
+    } catch (error) {
+      setExportState("error");
+      setMessage(error instanceof Error ? error.message : "Artifact export failed.");
+    }
+  }
+
   async function handleImport() {
     setMessage("Importing synthetic update.");
 
@@ -116,10 +196,26 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
     }
   }
 
+  const approvalActions = (
+    <ApprovalActions
+      detail={detail}
+      isSubmitting={submitState === "submitting"}
+      isDeciding={decisionState === "saving"}
+      isExporting={exportState === "exporting"}
+      requestChangesComment={requestChangesComment}
+      exportedArtifactSummary={exportedArtifactSummary}
+      onRequestChangesCommentChange={setRequestChangesComment}
+      onSubmitReview={handleSubmit}
+      onApproveReview={handleApprove}
+      onRequestChanges={handleRequestChanges}
+      onExportArtifact={handleExportArtifact}
+    />
+  );
+
   const rightRail = (
     <>
       <ApprovalReadinessPanel detail={detail} />
-      <ApprovalActions detail={detail} isSubmitting={submitState === "submitting"} onSubmitReview={handleSubmit} />
+      {approvalActions}
       <section className="handoff-panel" aria-labelledby="handoff-heading">
         <div className="section-heading">
           <h2 id="handoff-heading">Handoff</h2>
@@ -158,12 +254,14 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
               </button>
             ))}
           </div>
-          <div className="editor-actions">
-            <button className="primary-button" type="button" disabled={!canSave || saveState === "saving"} onClick={() => void handleSave()}>
-              {saveState === "saving" ? "Saving..." : "Save draft"}
-            </button>
-            <StatusPill label={saveState} tone={saveState === "error" ? "red" : saveState === "saved" ? "green" : "neutral"} />
-          </div>
+          {detail.allowedActions.includes("save_draft") ? (
+            <div className="editor-actions">
+              <button className="primary-button" type="button" disabled={!canSave || saveState === "saving"} onClick={() => void handleSave()}>
+                {saveState === "saving" ? "Saving..." : "Save draft"}
+              </button>
+              <StatusPill label={saveState} tone={saveState === "error" ? "red" : saveState === "saved" ? "green" : "neutral"} />
+            </div>
+          ) : null}
         </section>
 
         <div className="editor-column" data-mobile-visible={activeMobileTab === "Files"}>

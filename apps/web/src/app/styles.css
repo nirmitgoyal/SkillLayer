@@ -445,6 +445,28 @@ h2 {
   gap: 10px;
 }
 
+.request-changes-form,
+.artifact-export {
+  display: grid;
+  gap: 8px;
+}
+
+.request-changes-form textarea {
+  min-height: 92px;
+  resize: vertical;
+  border: 1px solid #2c3848;
+  border-radius: 8px;
+  color: #e7edf4;
+  background: #070b10;
+  padding: 12px;
+}
+
+.artifact-export pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .desktop-comments {
   margin-top: 16px;
 }
@@ -543,10 +565,6 @@ h2 {
 
   .product-rail__nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .context-rail {
-    display: none;
   }
 
   .state-strip {

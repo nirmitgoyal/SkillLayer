@@ -10,7 +10,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "npm run dev:api",
+      command: "NODE_ENV=test LOCAL_DEV=true npm run dev:api",
       url: "http://127.0.0.1:4173/healthz",
       reuseExistingServer: true
     },

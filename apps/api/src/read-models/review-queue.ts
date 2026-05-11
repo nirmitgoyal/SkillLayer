@@ -16,7 +16,7 @@ const developerQueueStates = new Set<ReviewState>([
   "stale_after_update",
   "approved"
 ]);
-const managerQueueStates = new Set<ReviewState>(["submitted", "approved"]);
+const managerQueueStates = new Set<ReviewState>(["submitted", "changes_requested", "approved"]);
 
 const blockerLabels = {
   MissingSavedDraft: "Missing saved developer draft",

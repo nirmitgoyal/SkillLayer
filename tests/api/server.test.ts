@@ -327,6 +327,32 @@ describe("impact review API server", () => {
     });
   });
 
+  it("exposes ready-draft setup only for local test runs", async () => {
+    const forbidden = await app.inject({
+      method: "POST",
+      url: "/api/test-only/ready-draft",
+      headers: { authorization: "Bearer local-manager" }
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/api/test-only/ready-draft",
+      headers: { authorization: "Bearer local-dev" },
+      payload: { raw_payload: "sync to n8n" }
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.body.toLowerCase()).not.toContain("sync to n8n");
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/test-only/ready-draft",
+      headers: { authorization: "Bearer local-dev" }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ ok: true, versionId: expect.stringMatching(/^review-version\.ready\./) });
+  });
+
   it("manager approves a submitted review and exports a locked artifact", async () => {
     const versionId = await makeReadyDraft();
     const submitted = await app.inject({

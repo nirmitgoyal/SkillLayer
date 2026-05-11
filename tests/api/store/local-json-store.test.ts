@@ -58,4 +58,136 @@ describe("local JSON review store", () => {
       "Review versions are immutable"
     );
   });
+
+  it("returns defensive copies from nested getters", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const users = await store.listUsers();
+    users[0]!.email = "mutated@skilllayer.local";
+    expect((await store.listUsers()).map((user) => user.email).sort()).toEqual([
+      "admin@skilllayer.local",
+      "dev@skilllayer.local",
+      "manager@skilllayer.local"
+    ]);
+
+    const review = (await store.listReviews("org.synthetic"))[0]!;
+    review.state = "submitted";
+    review.packageSnapshot.source_summary.sanitized_reason = "Mutated outside the store";
+
+    const rereadReview = (await store.listReviews("org.synthetic"))[0]!;
+    expect(rereadReview.state).toBe("updated");
+    expect(rereadReview.packageSnapshot.source_summary.sanitized_reason).toBe(
+      "Accommodation budget rule changed upstream"
+    );
+
+    const version = (await store.getVersion(rereadReview.currentVersionId))!;
+    version.folderSnapshot["README.md"] = "mutated outside the store";
+    expect((await store.getVersion(rereadReview.currentVersionId))?.folderSnapshot["README.md"]).toContain(
+      "# Lead Qualification Skill v0.1"
+    );
+  });
+
+  it("serializes concurrent audit and comment writes without losing updates", async () => {
+    const store = createLocalJsonStore({ root });
+    const siblingStore = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+    const review = (await store.listReviews("org.synthetic"))[0]!;
+    const events = Array.from({ length: 20 }, (_, index) => ({
+      id: `audit.concurrent.${index}`,
+      reviewId: review.reviewId,
+      actorUserId: "user.dev",
+      action: "comment" as const,
+      createdAt: `2026-05-11T04:00:${String(index).padStart(2, "0")}.000Z`,
+      summary: `Concurrent audit ${index}`
+    }));
+    const comments = Array.from({ length: 20 }, (_, index) => ({
+      id: `comment.concurrent.${index}`,
+      reviewPackageId: review.id,
+      authorUserId: "user.dev",
+      body: `Concurrent comment ${index}`,
+      createdAt: `2026-05-11T04:01:${String(index).padStart(2, "0")}.000Z`
+    }));
+
+    await Promise.all([
+      ...events.map((event, index) => (index % 2 === 0 ? store : siblingStore).insertAuditEvent(event)),
+      ...comments.map((comment, index) => (index % 2 === 0 ? siblingStore : store).insertComment(comment))
+    ]);
+
+    expect((await store.listAuditEvents(review.reviewId)).map((event) => event.id)).toEqual(
+      expect.arrayContaining(events.map((event) => event.id))
+    );
+    expect((await store.listComments(review.id)).map((comment) => comment.id).sort()).toEqual(
+      comments.map((comment) => comment.id).sort()
+    );
+  });
+
+  it("rejects duplicate version IDs and duplicate version numbers in one review package", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+    const review = (await store.listReviews("org.synthetic"))[0]!;
+    const version = (await store.getVersion(review.currentVersionId))!;
+
+    await expect(store.insertVersion({ ...version })).rejects.toThrow("Duplicate version_id");
+    await expect(store.insertVersion({ ...version, id: "review-version.budget.2026-05-11.duplicate" })).rejects.toThrow(
+      "Duplicate version_number"
+    );
+  });
+
+  it("lists roles scoped by org and user", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    expect(await store.listRolesForUser("org.synthetic", "user.dev")).toEqual([
+      { userId: "user.dev", orgId: "org.synthetic", role: "dev" }
+    ]);
+    expect(await store.listRolesForUser("org.synthetic", "user.manager")).toEqual([
+      { userId: "user.manager", orgId: "org.synthetic", role: "manager" }
+    ]);
+    expect(await store.listRolesForUser("org.other", "user.dev")).toEqual([]);
+  });
+
+  it("appends a version and updates the current review atomically for the workflow", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+    const detail = await store.getReviewWithCurrentVersion("org.synthetic", "review.budget.2026-05-11");
+    expect(detail?.version?.versionNumber).toBe(1);
+
+    const nextVersion = {
+      ...detail!.version!,
+      id: "review-version.budget.2026-05-11.2",
+      versionNumber: 2,
+      contentHash: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      createdAt: "2026-05-11T04:02:00.000Z"
+    };
+
+    await expect(
+      store.appendVersionAndUpdateReview(nextVersion, {
+        state: "dev_draft",
+        updatedAt: "2026-05-11T04:02:00.000Z"
+      })
+    ).rejects.toThrow("Appended version must become current review version");
+
+    const updatedReview = await store.appendVersionAndUpdateReview(nextVersion, (review) => ({
+      ...review,
+      state: "dev_draft",
+      currentVersionId: nextVersion.id,
+      updatedAt: "2026-05-11T04:02:00.000Z"
+    }));
+
+    expect(updatedReview.currentVersionId).toBe(nextVersion.id);
+    expect(updatedReview.state).toBe("dev_draft");
+
+    const versions = await store.listVersions(updatedReview.id);
+    expect(versions.map((version) => version.versionNumber)).toEqual([1, 2]);
+
+    const current = await store.getReviewWithCurrentVersion("org.synthetic", "review.budget.2026-05-11");
+    expect(current?.review.currentVersionId).toBe(nextVersion.id);
+    expect(current?.version?.id).toBe(nextVersion.id);
+  });
 });

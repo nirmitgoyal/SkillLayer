@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { ReviewAuditEvent } from "../../../../packages/contracts/src/index.js";
@@ -8,25 +9,58 @@ import { buildSyntheticSkillFolderUpdate } from "../seed/synthetic-review-packag
 import type {
   ReviewCommentRecord,
   ReviewPackageRecord,
+  ReviewPackageUpdater,
   ReviewVersionRecord,
+  ReviewWithCurrentVersion,
   StoreData
 } from "./types.js";
 
 export type LocalJsonStore = {
   listUsers(): Promise<StoreData["users"]>;
   listRoles(): Promise<StoreData["roles"]>;
+  listRolesForUser(orgId: string, userId: string): Promise<StoreData["roles"]>;
   listReviews(orgId: string): Promise<ReviewPackageRecord[]>;
   getReviewByReviewId(orgId: string, reviewId: string): Promise<ReviewPackageRecord | undefined>;
+  getReviewWithCurrentVersion(orgId: string, reviewId: string): Promise<ReviewWithCurrentVersion | undefined>;
+  updateReviewPackage(review: ReviewPackageRecord): Promise<ReviewPackageRecord>;
   insertReviewPackage(review: ReviewPackageRecord): Promise<void>;
   getVersion(versionId: string): Promise<ReviewVersionRecord | undefined>;
+  listVersions(reviewPackageId: string): Promise<ReviewVersionRecord[]>;
   insertVersion(version: ReviewVersionRecord): Promise<void>;
+  appendVersionAndUpdateReview(
+    version: ReviewVersionRecord,
+    reviewPatchOrReviewUpdater: ReviewPackageUpdater
+  ): Promise<ReviewPackageRecord>;
   updateVersion(versionId: string, version: ReviewVersionRecord): Promise<void>;
   insertAuditEvent(event: ReviewAuditEvent): Promise<void>;
   listAuditEvents(reviewId?: string): Promise<ReviewAuditEvent[]>;
   insertComment(comment: ReviewCommentRecord): Promise<void>;
   listComments(reviewPackageId: string): Promise<ReviewCommentRecord[]>;
-  replaceData(data: StoreData): Promise<void>;
 };
+
+const resetStoreData = new WeakMap<LocalJsonStore, (data: StoreData) => Promise<void>>();
+
+type StoreRuntime = {
+  cachedData: StoreData | undefined;
+  mutationQueue: Promise<void>;
+};
+
+const storeRuntimes = new Map<string, StoreRuntime>();
+
+function getStoreRuntime(storePath: string): StoreRuntime {
+  const existingRuntime = storeRuntimes.get(storePath);
+
+  if (existingRuntime !== undefined) {
+    return existingRuntime;
+  }
+
+  const runtime = {
+    cachedData: undefined,
+    mutationQueue: Promise.resolve()
+  };
+  storeRuntimes.set(storePath, runtime);
+  return runtime;
+}
 
 function emptyStoreData(): StoreData {
   return {
@@ -60,32 +94,114 @@ async function readStoreFile(storePath: string): Promise<StoreData> {
 
 async function writeStoreFile(root: string, storePath: string, data: StoreData): Promise<void> {
   await mkdir(root, { recursive: true });
-  const tempPath = `${storePath}.tmp`;
-  await writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-  await rename(tempPath, storePath);
+  const tempPath = `${storePath}.${process.pid}.${randomUUID()}.tmp`;
+
+  try {
+    await writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+    await rename(tempPath, storePath);
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+function sortedVersions(versions: ReviewVersionRecord[]): ReviewVersionRecord[] {
+  return [...versions].sort((left, right) => left.versionNumber - right.versionNumber || left.id.localeCompare(right.id));
+}
+
+function assertReviewPackageExists(data: StoreData, reviewPackageId: string): void {
+  if (!data.reviews.some((review) => review.id === reviewPackageId)) {
+    throw new Error("Review package not found");
+  }
+}
+
+function assertReviewIdExists(data: StoreData, reviewId: string): void {
+  if (!data.reviews.some((review) => review.reviewId === reviewId)) {
+    throw new Error("Review package not found");
+  }
+}
+
+function assertNoDuplicateVersion(data: StoreData, version: ReviewVersionRecord): void {
+  if (data.versions.some((existing) => existing.id === version.id)) {
+    throw new Error("Duplicate version_id");
+  }
+
+  if (
+    data.versions.some(
+      (existing) =>
+        existing.reviewPackageId === version.reviewPackageId && existing.versionNumber === version.versionNumber
+    )
+  ) {
+    throw new Error("Duplicate version_number");
+  }
+}
+
+function assertReviewCurrentVersionExists(data: StoreData, review: ReviewPackageRecord): void {
+  if (!data.versions.some((version) => version.id === review.currentVersionId && version.reviewPackageId === review.id)) {
+    throw new Error("Current review version not found");
+  }
+}
+
+function assertReviewIdentityUnchanged(original: ReviewPackageRecord, updated: ReviewPackageRecord): void {
+  if (updated.id !== original.id || updated.orgId !== original.orgId || updated.reviewId !== original.reviewId) {
+    throw new Error("Review identity cannot change");
+  }
+}
+
+function applyReviewUpdater(review: ReviewPackageRecord, updater: ReviewPackageUpdater): ReviewPackageRecord {
+  if (typeof updater === "function") {
+    return clone(updater(clone(review)));
+  }
+
+  return clone({ ...review, ...updater });
 }
 
 export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore {
   const storePath = join(root, "store.json");
-  let cachedData: StoreData | undefined;
+  const runtime = getStoreRuntime(storePath);
 
   async function load(): Promise<StoreData> {
-    cachedData ??= await readStoreFile(storePath);
-    return cachedData;
+    runtime.cachedData ??= await readStoreFile(storePath);
+    return runtime.cachedData;
   }
 
   async function persist(data: StoreData): Promise<void> {
-    cachedData = clone(data);
-    await writeStoreFile(root, storePath, cachedData);
+    const nextData = clone(data);
+    await writeStoreFile(root, storePath, nextData);
+    runtime.cachedData = nextData;
   }
 
-  return {
+  async function mutate<T>(mutation: (data: StoreData) => { data: StoreData; result: T } | Promise<{ data: StoreData; result: T }>): Promise<T> {
+    const operation = runtime.mutationQueue.then(async () => {
+      const currentData = clone(await load());
+      const { data, result } = await mutation(currentData);
+      await persist(data);
+      return result;
+    });
+
+    runtime.mutationQueue = operation.then(
+      () => undefined,
+      () => undefined
+    );
+
+    return operation;
+  }
+
+  async function replaceData(data: StoreData): Promise<void> {
+    await mutate(() => ({ data: clone(data), result: undefined }));
+  }
+
+  const store: LocalJsonStore = {
     async listUsers() {
       return clone((await load()).users);
     },
 
     async listRoles() {
       return clone((await load()).roles);
+    },
+
+    async listRolesForUser(orgId: string, userId: string) {
+      return clone((await load()).roles.filter((role) => role.orgId === orgId && role.userId === userId));
     },
 
     async listReviews(orgId: string) {
@@ -96,15 +212,62 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       return clone((await load()).reviews.find((review) => review.orgId === orgId && review.reviewId === reviewId));
     },
 
-    async insertReviewPackage(review: ReviewPackageRecord) {
+    async getReviewWithCurrentVersion(orgId: string, reviewId: string) {
       const data = await load();
-      if (data.reviews.some((existing) => existing.orgId === review.orgId && existing.reviewId === review.reviewId)) {
-        throw new Error("Duplicate review_id");
+      const review = data.reviews.find((candidate) => candidate.orgId === orgId && candidate.reviewId === reviewId);
+
+      if (review === undefined) {
+        return undefined;
       }
 
-      await persist({
-        ...data,
-        reviews: [...data.reviews, clone(review)]
+      const version = data.versions.find(
+        (candidate) => candidate.id === review.currentVersionId && candidate.reviewPackageId === review.id
+      );
+      return clone({ review, version });
+    },
+
+    async updateReviewPackage(review: ReviewPackageRecord) {
+      return mutate((data) => {
+        const index = data.reviews.findIndex((candidate) => candidate.id === review.id);
+
+        if (index === -1) {
+          throw new Error("Review package not found");
+        }
+
+        const existing = data.reviews[index]!;
+        assertReviewIdentityUnchanged(existing, review);
+        assertReviewCurrentVersionExists(data, review);
+
+        const reviews = [...data.reviews];
+        reviews[index] = clone(review);
+
+        return {
+          data: {
+            ...data,
+            reviews
+          },
+          result: clone(review)
+        };
+      });
+    },
+
+    async insertReviewPackage(review: ReviewPackageRecord) {
+      await mutate((data) => {
+        if (data.reviews.some((existing) => existing.orgId === review.orgId && existing.reviewId === review.reviewId)) {
+          throw new Error("Duplicate review_id");
+        }
+
+        if (data.reviews.some((existing) => existing.id === review.id)) {
+          throw new Error("Duplicate review package id");
+        }
+
+        return {
+          data: {
+            ...data,
+            reviews: [...data.reviews, clone(review)]
+          },
+          result: undefined
+        };
       });
     },
 
@@ -112,11 +275,56 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       return clone((await load()).versions.find((version) => version.id === versionId));
     },
 
+    async listVersions(reviewPackageId: string) {
+      return clone(sortedVersions((await load()).versions.filter((version) => version.reviewPackageId === reviewPackageId)));
+    },
+
     async insertVersion(version: ReviewVersionRecord) {
-      const data = await load();
-      await persist({
-        ...data,
-        versions: [...data.versions, clone(version)]
+      await mutate((data) => {
+        assertReviewPackageExists(data, version.reviewPackageId);
+        assertNoDuplicateVersion(data, version);
+
+        return {
+          data: {
+            ...data,
+            versions: [...data.versions, clone(version)]
+          },
+          result: undefined
+        };
+      });
+    },
+
+    async appendVersionAndUpdateReview(version: ReviewVersionRecord, reviewPatchOrReviewUpdater: ReviewPackageUpdater) {
+      return mutate((data) => {
+        const index = data.reviews.findIndex((review) => review.id === version.reviewPackageId);
+
+        if (index === -1) {
+          throw new Error("Review package not found");
+        }
+
+        assertNoDuplicateVersion(data, version);
+
+        const existingReview = data.reviews[index]!;
+        const nextVersions = [...data.versions, clone(version)];
+        const updatedReview = applyReviewUpdater(existingReview, reviewPatchOrReviewUpdater);
+        const nextData = {
+          ...data,
+          versions: nextVersions,
+          reviews: data.reviews.map((review, reviewIndex) =>
+            reviewIndex === index ? clone(updatedReview) : clone(review)
+          )
+        };
+
+        assertReviewIdentityUnchanged(existingReview, updatedReview);
+        if (updatedReview.currentVersionId !== version.id) {
+          throw new Error("Appended version must become current review version");
+        }
+        assertReviewCurrentVersionExists(nextData, updatedReview);
+
+        return {
+          data: nextData,
+          result: clone(updatedReview)
+        };
       });
     },
 
@@ -125,10 +333,16 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
     },
 
     async insertAuditEvent(event: ReviewAuditEvent) {
-      const data = await load();
-      await persist({
-        ...data,
-        auditEvents: [...data.auditEvents, clone(event)]
+      await mutate((data) => {
+        assertReviewIdExists(data, event.reviewId);
+
+        return {
+          data: {
+            ...data,
+            auditEvents: [...data.auditEvents, clone(event)]
+          },
+          result: undefined
+        };
       });
     },
 
@@ -138,21 +352,27 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
     },
 
     async insertComment(comment: ReviewCommentRecord) {
-      const data = await load();
-      await persist({
-        ...data,
-        comments: [...data.comments, clone(comment)]
+      await mutate((data) => {
+        assertReviewPackageExists(data, comment.reviewPackageId);
+
+        return {
+          data: {
+            ...data,
+            comments: [...data.comments, clone(comment)]
+          },
+          result: undefined
+        };
       });
     },
 
     async listComments(reviewPackageId: string) {
       return clone((await load()).comments.filter((comment) => comment.reviewPackageId === reviewPackageId));
-    },
-
-    async replaceData(data: StoreData) {
-      await persist(clone(data));
     }
   };
+
+  resetStoreData.set(store, replaceData);
+
+  return store;
 }
 
 function countLines(value: string): number {
@@ -160,6 +380,12 @@ function countLines(value: string): number {
 }
 
 export async function resetLocalJsonStore(store: LocalJsonStore): Promise<void> {
+  const replaceData = resetStoreData.get(store);
+
+  if (replaceData === undefined) {
+    throw new Error("Local JSON store reset requires a store created by createLocalJsonStore");
+  }
+
   const packageSnapshot = buildSyntheticSkillFolderUpdate();
   const createdAt = "2026-05-11T04:00:00.000Z";
   const reviewPackageId = "review-package.budget.2026-05-11";
@@ -167,7 +393,7 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<void> 
   const folderSnapshot = { ...packageSnapshot.files };
   const changedFiles = new Set(packageSnapshot.changed_files);
 
-  await store.replaceData({
+  await replaceData({
     users: [
       { id: "user.dev", email: "dev@skilllayer.local", displayName: "Dev Reviewer" },
       { id: "user.manager", email: "manager@skilllayer.local", displayName: "Manager Reviewer" },

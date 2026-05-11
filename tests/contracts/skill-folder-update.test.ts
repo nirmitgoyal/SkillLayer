@@ -67,6 +67,16 @@ const scenarioEvidence = [
   }
 ] as const;
 
+const unsafeContractTexts = [
+  "raw before value",
+  "raw payload",
+  "sync to n8n",
+  "write to ElevenLabs",
+  "assign owner",
+  "due date",
+  "verified live"
+] as const;
+
 describe("skill_folder_update.v0", () => {
   it("parses the app input package and adapts it to the impact read model input", () => {
     const parsed = parseSkillFolderUpdate(validUpdate);
@@ -159,6 +169,44 @@ describe("skill_folder_update.v0", () => {
         }
       })
     ).toThrow();
+  });
+
+  it.each(unsafeContractTexts)("rejects unsafe sanitized source summary text: %s", (unsafeText) => {
+    expect(() =>
+      parseSkillFolderUpdate({
+        ...validUpdate,
+        source_summary: {
+          ...validUpdate.source_summary,
+          sanitized_reason: unsafeText
+        }
+      })
+    ).toThrow(/forbidden downstream copy/);
+  });
+
+  it("rejects unsafe scenario evidence title and reason text", () => {
+    expect(() =>
+      parseSkillFolderUpdate({
+        ...validUpdate,
+        scenario_evidence: [
+          {
+            ...scenarioEvidence[0],
+            title: "sync to n8n"
+          }
+        ]
+      })
+    ).toThrow(/forbidden downstream copy/);
+
+    expect(() =>
+      parseSkillFolderUpdate({
+        ...validUpdate,
+        scenario_evidence: [
+          {
+            ...scenarioEvidence[0],
+            reason: "write to ElevenLabs"
+          }
+        ]
+      })
+    ).toThrow(/forbidden downstream copy/);
   });
 
   it("rejects missing required folder files", () => {

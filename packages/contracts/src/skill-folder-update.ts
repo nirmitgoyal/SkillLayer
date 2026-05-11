@@ -12,6 +12,17 @@ const safeIdSchema = z
 const sha256HashSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const fileTextSchema = z.string().min(1).max(400_000);
 const nonEmptyTextSchema = z.string().trim().min(1).max(4_000);
+const unsafeContractTextPatterns = [
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,190}\.[A-Z]{2,24}\b/i,
+  /(?<![\p{L}\p{N}])(?=(?:[+()\s./-]*\d){10,15}[+()\s./-]*(?!\d))[+()]?\d[\d\s()./-]*\d(?![\p{L}\p{N}])/u,
+  /\b(?:crm|lead|contact)(?=[a-z0-9_.:-]*\d)[a-z0-9_.:-]{6,96}\b/i,
+  /\b(?:crm record|raw payload|sync to n8n|write to elevenlabs|assign owner|due date|verified live)\b/i,
+  /\b(raw transcript|verbatim transcript|call recording|raw before|raw after|before value|after value)\b/i
+] as const;
+const safeContractTextSchema = nonEmptyTextSchema.refine(
+  (value) => !unsafeContractTextPatterns.some((pattern) => pattern.test(value)),
+  "Contract text must not contain raw customer data or forbidden downstream copy."
+);
 
 const mappingStates = ["mapped", "mapped_with_warnings", "ambiguous", "unmapped"] as const;
 const mappingWarningCodes = ["missing_edge_case", "content_hash_stale", "scenario_review_required"] as const;
@@ -27,7 +38,7 @@ type ImpactBlockingCode =
   | "StaleContentHash"
   | "UnsafeSourceSummary";
 
-export type ImpactReview = {
+export type LegacyImpactReviewAdapterOutput = {
   schema_version: "skilllayer_impact_review.v0.1";
   source_summary: SkillFolderUpdate["source_summary"];
   mapping: {
@@ -73,6 +84,8 @@ export type ImpactReview = {
   }>;
 };
 
+export type ImpactReview = LegacyImpactReviewAdapterOutput;
+
 function findDuplicateValues(values: readonly string[]): string[] {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
@@ -94,7 +107,7 @@ const sourceSummarySchema = z
     change_kind: z.literal("budget_rule_update"),
     received_at: z.iso.datetime({ offset: true }),
     affected_business_area: z.literal("lead_qualification"),
-    sanitized_reason: nonEmptyTextSchema
+    sanitized_reason: safeContractTextSchema
   })
   .strict();
 
@@ -141,9 +154,9 @@ const scenarioEvidenceSchema = z
     z
       .object({
         scenario_id: safeIdSchema,
-        title: nonEmptyTextSchema,
+        title: safeContractTextSchema,
         state: z.enum(scenarioReviewStates),
-        reason: nonEmptyTextSchema
+        reason: safeContractTextSchema
       })
       .strict()
   )
@@ -200,7 +213,7 @@ function impactBlockingCodes(update: SkillFolderUpdate): ImpactBlockingCode[] {
   return blockingCodes;
 }
 
-export function toImpactReviewInput(update: SkillFolderUpdate): ImpactReview {
+export function toImpactReviewInput(update: SkillFolderUpdate): LegacyImpactReviewAdapterOutput {
   const blockingCodes = impactBlockingCodes(update);
   const hasMappingBlocker = blockingCodes.some((code) => code === "MappingAmbiguous" || code === "MappingUnmapped");
   const hasValidationBlocker = blockingCodes.length > 0;

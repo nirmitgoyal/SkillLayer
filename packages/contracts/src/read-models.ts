@@ -1,4 +1,5 @@
-import type { CoverageState, DownstreamSurfaceId } from "./downstream-surfaces.js";
+import type { SubmitBlockerCode } from "./blockers.js";
+import type { DownstreamSurfaceSummary } from "./downstream-surfaces.js";
 import type { EditableFolderFile, RequiredFolderFile } from "./folder-files.js";
 import type { ReviewState, SubmitBlocker } from "./workflow.js";
 
@@ -11,7 +12,7 @@ export type ReviewQueueItem = {
   blockerSummary: string;
   updatedAt: string;
   roleAction: "edit_draft" | "inspect_submitted" | "manage_roles";
-  downstreamSurfaces: Array<{ id: DownstreamSurfaceId; label: string; coverage: CoverageState }>;
+  downstreamSurfaces: DownstreamSurfaceSummary[];
 };
 
 export type ReviewDetail = {
@@ -25,7 +26,7 @@ export type ReviewDetail = {
   editableFiles: EditableFolderFile[];
   readOnlyFiles: Array<{ file: RequiredFolderFile; reason: string }>;
   diff: Array<{ file: RequiredFolderFile; added: number; removed: number; changed: boolean }>;
-  validation: { status: "passed" | "failed"; generatedAt: string; blockerCodes: string[] };
+  validation: { status: "passed" | "failed"; generatedAt: string; blockerCodes: SubmitBlockerCode[] };
   submitReadiness: { ready: boolean; blockers: SubmitBlocker[] };
   comments: Array<{ id: string; authorName: string; body: string; createdAt: string }>;
   allowedActions: Array<"save_draft" | "submit" | "comment" | "manage_roles">;

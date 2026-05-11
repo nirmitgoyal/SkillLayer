@@ -8,6 +8,7 @@ import {
   requiredFolderFiles,
   reviewStates,
   submitBlockerCodes,
+  type DownstreamSurfaceSummary,
   type ReviewDetail,
   type ReviewQueueItem
 } from "../../packages/contracts/src/index.js";
@@ -21,6 +22,24 @@ const files = {
 };
 
 describe("impact review read model contracts", () => {
+  it("types each downstream surface id to its exact safe label", () => {
+    const chatSurface = {
+      id: "chat_surface",
+      label: "Chat surface",
+      coverage: "complete"
+    } satisfies DownstreamSurfaceSummary;
+
+    const unsafeSurface = {
+      id: "chat_surface",
+      // @ts-expect-error Chat surface summaries must use the exact safe display label.
+      label: "n8n chatbot",
+      coverage: "complete"
+    } satisfies DownstreamSurfaceSummary;
+
+    expect(chatSurface.label).toBe(downstreamSurfaceLabels.chat_surface);
+    expect(unsafeSurface.label).toBe("n8n chatbot");
+  });
+
   it("keeps folder and downstream registries deterministic", () => {
     expect(requiredFolderFiles).toEqual([
       "README.md",

@@ -150,6 +150,109 @@ describe("GitHub skill repo adapter contract", () => {
     });
   });
 
+  it("maps GitHub rate-limit headers to github_rate_limited", async () => {
+    const cases = [
+      jsonResponse({ message: "rate limited" }, 403, { "x-ratelimit-remaining": "0" }),
+      jsonResponse({ message: "retry later" }, 403, { "retry-after": "60" }),
+      jsonResponse({ message: "too many requests" }, 429)
+    ];
+
+    for (const response of cases) {
+      const adapter = new GitHubSkillRepoAdapter({
+        fetch: createFetchMock(() => response),
+        tokenProvider: async () => "token",
+        env,
+        allowInTests: true
+      });
+
+      await expect(adapter.getPullRequest("skilllayer-synthetic/private-skills", 42)).rejects.toMatchObject({
+        code: "github_rate_limited"
+      });
+    }
+  });
+
+  it("recovers from pull request creation races by re-querying the deterministic branch", async () => {
+    const pr = prResponse();
+    let pullListCalls = 0;
+    const fetch = createFetchMock((url, init) => {
+      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-update.budget.2026-05-11&state=open")) {
+        pullListCalls += 1;
+        return jsonResponse(pullListCalls === 1 ? [] : [pr]);
+      }
+
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ object: { sha: "base-sha" } });
+      }
+
+      if (url.endsWith("/git/refs") && init.method === "POST") {
+        return jsonResponse({ ref: "refs/heads/skilllayer/update-update.budget.2026-05-11" }, 201);
+      }
+
+      if (url.includes("/contents/skills/lead-qualification-skill/SKILL.md?ref=")) {
+        return jsonResponse({ message: "not found" }, 404);
+      }
+
+      if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
+        return jsonResponse({ content: { sha: "new-file-sha" } });
+      }
+
+      if (url.endsWith("/pulls") && init.method === "POST") {
+        return jsonResponse({ message: "Validation Failed" }, 422);
+      }
+
+      if (url.endsWith("/pulls/42") && init.method === "PATCH") {
+        return jsonResponse(pr);
+      }
+
+      return jsonResponse({ unexpected: { url, method: init.method } }, 500);
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.createOrUpdateSkillPr(input)).resolves.toMatchObject({
+      prNumber: 42,
+      branchName: "skilllayer/update-update.budget.2026-05-11"
+    });
+    expect(fetch.calls.filter((call) => call.url.endsWith("/pulls") && call.init.method === "POST")).toHaveLength(1);
+    expect(fetch.calls.filter((call) => call.url.endsWith("/pulls/42") && call.init.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("rejects unsafe file paths before making GitHub calls", async () => {
+    const fetch = createFetchMock(() => {
+      throw new Error("GitHub should not be called for unsafe paths.");
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(
+      adapter.createOrUpdateSkillPr({
+        ...input,
+        skillFolders: [
+          {
+            ...input.skillFolders[0]!,
+            files: [
+              {
+                path: "skills/lead-qualification-skill/../secrets.md",
+                content: "unsafe"
+              }
+            ]
+          }
+        ]
+      })
+    ).rejects.toMatchObject({
+      code: "github_invalid_input"
+    });
+    expect(fetch.calls).toHaveLength(0);
+  });
+
   it("maps malformed GitHub payloads to github_invalid_response", async () => {
     const adapter = new GitHubSkillRepoAdapter({
       fetch: createFetchMock(() => jsonResponse({ number: 42 })),
@@ -190,11 +293,12 @@ function prResponse() {
   };
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      "content-type": "application/json"
+      "content-type": "application/json",
+      ...headers
     }
   });
 }

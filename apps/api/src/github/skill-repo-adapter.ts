@@ -57,6 +57,7 @@ export function getSkillRepoUpdateBranchName(updateId: string): string {
 export const skillRepoAdapterErrorCodes = [
   "github_config_missing",
   "github_request_failed",
+  "github_invalid_input",
   "github_permission_denied",
   "github_not_found",
   "github_rate_limited",

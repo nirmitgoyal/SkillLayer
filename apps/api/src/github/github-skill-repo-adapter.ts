@@ -32,6 +32,11 @@ interface GitHubContentResponse {
   sha?: string;
 }
 
+interface ValidatedSkillFile {
+  path: string;
+  content: string;
+}
+
 export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
   private readonly fetch: FetchLike;
   private readonly tokenProvider: () => Promise<string>;
@@ -58,37 +63,41 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
 
   async createOrUpdateSkillPr(input: SkillRepoPrInput): Promise<SkillRepoPr> {
     const branchName = getSkillRepoUpdateBranchName(input.updateId);
+    const files = validateSkillFilePaths(input);
     const existingPr = await this.findOpenPullRequest(input, branchName);
 
     await this.ensureBranch(input, branchName, existingPr !== undefined);
-    await this.putSkillFiles(input, branchName);
+    await this.putSkillFiles(input, branchName, files);
 
     if (existingPr) {
-      const updated = await this.requestJson<GitHubPullRequestResponse>(
-        "PATCH",
-        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls/${existingPr.number}`,
+      return this.updatePullRequest(input, existingPr.number);
+    }
+
+    try {
+      const created = await this.requestJson<GitHubPullRequestResponse>(
+        "POST",
+        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls`,
         {
           title: input.summary.title,
-          body: input.summary.body
+          body: input.summary.body,
+          head: branchName,
+          base: input.repo.defaultBranch,
+          maintainer_can_modify: false
         }
       );
 
-      return toSkillRepoPr(`${input.repo.owner}/${input.repo.name}`, updated);
-    }
+      return toSkillRepoPr(`${input.repo.owner}/${input.repo.name}`, created);
+    } catch (error) {
+      if (error instanceof SkillRepoAdapterError && error.status === 422) {
+        const racedPr = await this.findOpenPullRequest(input, branchName);
 
-    const created = await this.requestJson<GitHubPullRequestResponse>(
-      "POST",
-      `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls`,
-      {
-        title: input.summary.title,
-        body: input.summary.body,
-        head: branchName,
-        base: input.repo.defaultBranch,
-        maintainer_can_modify: false
+        if (racedPr) {
+          return this.updatePullRequest(input, racedPr.number);
+        }
       }
-    );
 
-    return toSkillRepoPr(`${input.repo.owner}/${input.repo.name}`, created);
+      throw error;
+    }
   }
 
   async getPullRequest(repoFullName: string, prNumber: number): Promise<SkillRepoPr> {
@@ -115,6 +124,19 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     }
 
     return prs[0];
+  }
+
+  private async updatePullRequest(input: SkillRepoPrInput, prNumber: number): Promise<SkillRepoPr> {
+    const updated = await this.requestJson<GitHubPullRequestResponse>(
+      "PATCH",
+      `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls/${prNumber}`,
+      {
+        title: input.summary.title,
+        body: input.summary.body
+      }
+    );
+
+    return toSkillRepoPr(`${input.repo.owner}/${input.repo.name}`, updated);
   }
 
   private async ensureBranch(
@@ -155,8 +177,8 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     }
   }
 
-  private async putSkillFiles(input: SkillRepoPrInput, branchName: string): Promise<void> {
-    for (const file of input.skillFolders.flatMap((folder) => folder.files)) {
+  private async putSkillFiles(input: SkillRepoPrInput, branchName: string, files: ValidatedSkillFile[]): Promise<void> {
+    for (const file of files) {
       const sha = await this.getExistingFileSha(input, branchName, file.path);
       const body: { message: string; content: string; branch: string; sha?: string } = {
         message: `SkillLayer update ${input.updateId}: ${file.path}`,
@@ -241,7 +263,7 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     }
 
     if (!response.ok) {
-      throw new SkillRepoAdapterError(codeForStatus(response.status), "GitHub request failed.", {
+      throw new SkillRepoAdapterError(codeForResponse(response), "GitHub request failed.", {
         status: response.status
       });
     }
@@ -264,7 +286,17 @@ export function createGitHubSkillRepoAdapterFromEnv(
   return new GitHubSkillRepoAdapter(config);
 }
 
-function codeForStatus(status: number): SkillRepoAdapterErrorCode {
+function codeForResponse(response: Response): SkillRepoAdapterErrorCode {
+  if (
+    response.status === 429 ||
+    response.headers.has("retry-after") ||
+    (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")
+  ) {
+    return "github_rate_limited";
+  }
+
+  const { status } = response;
+
   if (status === 401 || status === 403) {
     return "github_permission_denied";
   }
@@ -313,6 +345,49 @@ function encodePath(path: string): string {
 
 function encodeRefPath(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
+}
+
+function validateSkillFilePaths(input: SkillRepoPrInput): ValidatedSkillFile[] {
+  const files: ValidatedSkillFile[] = [];
+
+  for (const folder of input.skillFolders) {
+    const relativePath = validateRelativePath(folder.relativePath, "Skill folder path is invalid.");
+
+    for (const file of folder.files) {
+      const filePath = validateRelativePath(file.path, "Skill file path is invalid.");
+
+      if (!filePath.startsWith(`${relativePath}/`)) {
+        throw new SkillRepoAdapterError("github_invalid_input", "Skill file path must stay under its skill folder.");
+      }
+
+      files.push({
+        path: filePath,
+        content: file.content
+      });
+    }
+  }
+
+  return files;
+}
+
+function validateRelativePath(path: string, message: string): string {
+  if (
+    path.trim() !== path ||
+    path === "" ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    /^[a-zA-Z]:/.test(path)
+  ) {
+    throw new SkillRepoAdapterError("github_invalid_input", message);
+  }
+
+  const segments = path.split("/");
+
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new SkillRepoAdapterError("github_invalid_input", message);
+  }
+
+  return path;
 }
 
 function isGitHubPullRequestResponse(value: unknown): value is GitHubPullRequestResponse {

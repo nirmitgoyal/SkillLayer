@@ -3,7 +3,7 @@ import * as z from "zod";
 import type { SubmitBlockerCode } from "./blockers.js";
 import type { DownstreamSurfaceSummary } from "./downstream-surfaces.js";
 import type { EditableFolderFile, RequiredFolderFile } from "./folder-files.js";
-import { skillUpdatePrStatuses } from "./skill-update-pr.js";
+import { skillUpdatePrFieldSchemas, skillUpdatePrStatuses } from "./skill-update-pr.js";
 import type { ReviewState, SubmitBlocker } from "./workflow.js";
 
 export type FileSnapshot = Record<RequiredFolderFile, string>;
@@ -68,39 +68,14 @@ export type ReviewDetail = {
   >;
 };
 
-const repoFullNameSchema = z
-  .string()
-  .min(3)
-  .max(200)
-  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
-
-const agentSkillNameSchema = z
-  .string()
-  .min(1)
-  .max(120)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-
-const displayNameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(160)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_. -]*$/);
-
-const gitShaSchema = z
-  .string()
-  .min(7)
-  .max(64)
-  .regex(/^[a-f0-9]+$/i);
-
 export const skillListItemSchema = z
   .object({
-    displayName: displayNameSchema,
-    agentSkillName: agentSkillNameSchema,
+    displayName: skillUpdatePrFieldSchemas.displayName,
+    agentSkillName: skillUpdatePrFieldSchemas.agentSkillName,
     status: z.enum(skillUpdatePrStatuses),
-    repoFullName: repoFullNameSchema,
+    repoFullName: skillUpdatePrFieldSchemas.repoFullName,
     prNumber: z.number().int().positive(),
-    latestObservedPrHeadSha: gitShaSchema,
+    latestObservedPrHeadSha: skillUpdatePrFieldSchemas.gitSha,
     updatedAt: z.iso.datetime({ offset: true })
   })
   .strict();

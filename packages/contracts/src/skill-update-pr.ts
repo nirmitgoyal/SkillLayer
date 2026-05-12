@@ -33,6 +33,13 @@ const gitShaSchema = z
 
 const httpsUrlSchema = z.url().startsWith("https://");
 
+export const skillUpdatePrFieldSchemas = {
+  repoFullName: repoFullNameSchema,
+  agentSkillName: agentSkillNameSchema,
+  displayName: displayNameSchema,
+  gitSha: gitShaSchema
+} as const;
+
 export const skillUpdatePrStatuses = [
   "pr_open",
   "updated_from_pr",
@@ -49,7 +56,7 @@ export const skillPackageValidationSchema = z
   .object({
     status: z.enum(skillPackageValidationStatuses),
     checkedAt: z.iso.datetime({ offset: true }).optional(),
-    commitSha: gitShaSchema.optional(),
+    commitSha: skillUpdatePrFieldSchemas.gitSha.optional(),
     errors: z.array(z.string().trim().min(1).max(1_000)).max(50).default([])
   })
   .strict();
@@ -57,14 +64,14 @@ export const skillPackageValidationSchema = z
 export const skillUpdatePrSchema = z
   .object({
     skillUpdatePrId: safeIdSchema,
-    displayName: displayNameSchema,
-    agentSkillName: agentSkillNameSchema,
+    displayName: skillUpdatePrFieldSchemas.displayName,
+    agentSkillName: skillUpdatePrFieldSchemas.agentSkillName,
     status: z.enum(skillUpdatePrStatuses),
-    repoFullName: repoFullNameSchema,
+    repoFullName: skillUpdatePrFieldSchemas.repoFullName,
     prNumber: z.number().int().positive(),
     prUrl: httpsUrlSchema,
-    latestObservedPrHeadSha: gitShaSchema,
-    latestObservedPrBaseSha: gitShaSchema.optional(),
+    latestObservedPrHeadSha: skillUpdatePrFieldSchemas.gitSha,
+    latestObservedPrBaseSha: skillUpdatePrFieldSchemas.gitSha.optional(),
     validation: skillPackageValidationSchema,
     createdAt: z.iso.datetime({ offset: true }),
     updatedAt: z.iso.datetime({ offset: true })

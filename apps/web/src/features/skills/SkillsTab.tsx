@@ -11,6 +11,10 @@ type SkillsTabProps = {
 
 const refreshIntervalMs = 3_000;
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 function skillIdentity(skill: SkillListItem): string {
   return `${skill.repoFullName}#${skill.prNumber}:${skill.agentSkillName}`;
 }
@@ -22,6 +26,7 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
   const requestGeneration = useRef(0);
   const inFlight = useRef(false);
   const pollTimeout = useRef<number | undefined>(undefined);
+  const abortController = useRef<AbortController | undefined>(undefined);
 
   const refresh = useCallback(
     async (options: { showLoading: boolean }) => {
@@ -32,6 +37,9 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
       const generation = requestGeneration.current + 1;
       requestGeneration.current = generation;
       inFlight.current = true;
+      abortController.current?.abort();
+      const controller = new AbortController();
+      abortController.current = controller;
 
       if (options.showLoading) {
         setIsLoading(true);
@@ -39,13 +47,17 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
       setError("");
 
       try {
-        const response = await listSkills(token);
+        const response = await listSkills(token, controller.signal);
         if (requestGeneration.current !== generation) {
           return;
         }
 
         setSkills(response.items);
       } catch (loadError) {
+        if (isAbortError(loadError)) {
+          return;
+        }
+
         if (requestGeneration.current !== generation) {
           return;
         }
@@ -56,6 +68,9 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
       } finally {
         if (requestGeneration.current === generation) {
           inFlight.current = false;
+          if (abortController.current === controller) {
+            abortController.current = undefined;
+          }
         }
 
         if (requestGeneration.current === generation) {
@@ -83,6 +98,8 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
       if (pollTimeout.current !== undefined) {
         window.clearTimeout(pollTimeout.current);
       }
+      abortController.current?.abort();
+      abortController.current = undefined;
       requestGeneration.current += 1;
       inFlight.current = false;
     };

@@ -56,8 +56,8 @@ export function listReviews(token: SessionToken): Promise<{ items: ReviewQueueIt
   return request(token, "/api/reviews");
 }
 
-export function listSkills(token: SessionToken): Promise<SkillsTabResponse> {
-  return request(token, "/api/skills");
+export function listSkills(token: SessionToken, signal?: AbortSignal): Promise<SkillsTabResponse> {
+  return request(token, "/api/skills", signal === undefined ? {} : { signal });
 }
 
 export async function getReview(token: SessionToken, reviewId: string): Promise<ReviewDetail> {

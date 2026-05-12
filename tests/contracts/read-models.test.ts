@@ -4,13 +4,17 @@ import {
   downstreamSurfaceIds,
   downstreamSurfaceLabels,
   editableFolderFiles,
+  parseSkillListItem,
+  parseSkillsTabResponse,
   readOnlyFolderFiles,
   requiredFolderFiles,
   reviewStates,
+  skillUpdatePrStatuses,
   submitBlockerCodes,
   type DownstreamSurfaceSummary,
   type ReviewDetail,
-  type ReviewQueueItem
+  type ReviewQueueItem,
+  type SkillListItem
 } from "../../packages/contracts/src/index.js";
 
 const files = {
@@ -135,5 +139,61 @@ describe("impact review read model contracts", () => {
 
     expect(detail.editableFiles).not.toContain("approval.md");
     expect(detail.readOnlyFiles).toEqual([{ file: "approval.md", reason: "Approval file is generated from validated review state." }]);
+  });
+});
+
+describe("PR-backed skills tab read model contracts", () => {
+  const skillListItem = {
+    displayName: "Lead_Qualification_Skill",
+    agentSkillName: "lead-qualification-skill",
+    status: "updated_from_pr",
+    repoFullName: "university-living/private-skills",
+    prNumber: 42,
+    latestObservedPrHeadSha: "abc1234def5678",
+    updatedAt: "2026-05-12T04:05:00.000Z"
+  } satisfies SkillListItem;
+
+  it("accepts names-only skill rows with PR metadata and update status", () => {
+    expect(parseSkillListItem(skillListItem)).toEqual(skillListItem);
+    expect(parseSkillsTabResponse({ items: [skillListItem] })).toEqual({ items: [skillListItem] });
+    expect(skillUpdatePrStatuses).toContain(skillListItem.status);
+  });
+
+  it("rejects raw folder file maps in Skills tab responses", () => {
+    expect(() =>
+      parseSkillsTabResponse({
+        items: [
+          {
+            ...skillListItem,
+            files: {
+              "README.md": "# Lead Qualification\n",
+              "skill_contract.json": "{}\n"
+            }
+          }
+        ]
+      })
+    ).toThrow();
+  });
+
+  it("does not require role or approval action fields on Skills tab rows", () => {
+    expect(parseSkillListItem(skillListItem)).not.toHaveProperty("roleAction");
+    expect(parseSkillListItem(skillListItem)).not.toHaveProperty("allowedActions");
+    expect(parseSkillListItem(skillListItem)).not.toHaveProperty("approvalDecision");
+  });
+
+  it("rejects legacy role and approval fields when they are present", () => {
+    expect(() =>
+      parseSkillListItem({
+        ...skillListItem,
+        roleAction: "edit_draft"
+      })
+    ).toThrow();
+
+    expect(() =>
+      parseSkillListItem({
+        ...skillListItem,
+        allowedActions: ["approve"]
+      })
+    ).toThrow();
   });
 });

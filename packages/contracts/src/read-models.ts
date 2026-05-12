@@ -1,6 +1,9 @@
+import * as z from "zod";
+
 import type { SubmitBlockerCode } from "./blockers.js";
 import type { DownstreamSurfaceSummary } from "./downstream-surfaces.js";
 import type { EditableFolderFile, RequiredFolderFile } from "./folder-files.js";
+import { skillUpdatePrStatuses } from "./skill-update-pr.js";
 import type { ReviewState, SubmitBlocker } from "./workflow.js";
 
 export type FileSnapshot = Record<RequiredFolderFile, string>;
@@ -64,3 +67,57 @@ export type ReviewDetail = {
     | "manage_roles"
   >;
 };
+
+const repoFullNameSchema = z
+  .string()
+  .min(3)
+  .max(200)
+  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
+
+const agentSkillNameSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+
+const displayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_. -]*$/);
+
+const gitShaSchema = z
+  .string()
+  .min(7)
+  .max(64)
+  .regex(/^[a-f0-9]+$/i);
+
+export const skillListItemSchema = z
+  .object({
+    displayName: displayNameSchema,
+    agentSkillName: agentSkillNameSchema,
+    status: z.enum(skillUpdatePrStatuses),
+    repoFullName: repoFullNameSchema,
+    prNumber: z.number().int().positive(),
+    latestObservedPrHeadSha: gitShaSchema,
+    updatedAt: z.iso.datetime({ offset: true })
+  })
+  .strict();
+
+export const skillsTabResponseSchema = z
+  .object({
+    items: z.array(skillListItemSchema).max(500)
+  })
+  .strict();
+
+export type SkillListItem = z.infer<typeof skillListItemSchema>;
+export type SkillsTabResponse = z.infer<typeof skillsTabResponseSchema>;
+
+export function parseSkillListItem(input: unknown): SkillListItem {
+  return skillListItemSchema.parse(input);
+}
+
+export function parseSkillsTabResponse(input: unknown): SkillsTabResponse {
+  return skillsTabResponseSchema.parse(input);
+}

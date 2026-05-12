@@ -27,7 +27,13 @@ const skillUpdateBodySchema = z
     updateId: z.string().min(1).max(160).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/),
     companyId: z.string().min(1).max(160).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/).optional(),
     changedSkills: z.array(changedSkillSchema).min(1).max(20),
-    packagePath: z.string().min(1).max(1_000)
+    packagePath: z.string().min(1).max(1_000),
+    packageMetadata: z
+      .object({
+        revision: z.string().min(1).max(120).regex(/^[A-Za-z0-9_.:-]+$/).optional()
+      })
+      .strict()
+      .optional()
   })
   .strict();
 
@@ -64,6 +70,29 @@ function safeValidationSummary(result: AgentSkillPackageValidationResult): SafeV
 
 function validationSummaryHash(summary: SafeValidationSummary): string {
   return sha256NormalizedText(JSON.stringify(summary));
+}
+
+function submissionSummaryHash(input: {
+  validation: SafeValidationSummary;
+  changedSkills: z.infer<typeof changedSkillSchema>[];
+  packageMetadata: z.infer<typeof skillUpdateBodySchema>["packageMetadata"];
+  files: PackageFile[];
+}): string {
+  return sha256NormalizedText(
+    JSON.stringify({
+      validation: input.validation,
+      changedSkills: input.changedSkills.map((skill) => ({
+        displayName: skill.displayName,
+        agentSkillName: skill.agentSkillName,
+        relativePath: skill.relativePath
+      })),
+      packageMetadata: input.packageMetadata ?? {},
+      files: input.files.map((file) => ({
+        path: file.path,
+        contentHash: sha256NormalizedText(file.content)
+      }))
+    })
+  );
 }
 
 function isInsideDirectory(parent: string, child: string): boolean {
@@ -178,7 +207,16 @@ export function registerSkillUpdateRoutes(
 
     const validation = await validateAgentSkillFolder(packagePath, { strict: true });
     const summary = safeValidationSummary(validation);
-    const summaryHash = validationSummaryHash(summary);
+    const packageFiles = validation.status === "passed" ? await collectPackageFiles(packagePath, body.data.changedSkills[0]!.relativePath) : [];
+    const summaryHash =
+      validation.status === "passed"
+        ? submissionSummaryHash({
+            validation: summary,
+            changedSkills: body.data.changedSkills,
+            packageMetadata: body.data.packageMetadata,
+            files: packageFiles
+          })
+        : validationSummaryHash(summary);
 
     if (validation.status === "failed") {
       const record = await options.store.upsertSkillUpdateRecord({
@@ -193,7 +231,11 @@ export function registerSkillUpdateRoutes(
       return reply.status(422).send({ result: safeRecord(record), validation: summary });
     }
 
-    if (existingRecord?.prNumber !== undefined && existingRecord.repoFullName !== undefined) {
+    if (
+      existingRecord?.prNumber !== undefined &&
+      existingRecord.repoFullName !== undefined &&
+      existingRecord.validationSummaryHash === summaryHash
+    ) {
       return { result: safeRecord(existingRecord), validation: summary };
     }
 
@@ -232,7 +274,10 @@ export function registerSkillUpdateRoutes(
         skillFolders: await Promise.all(
           body.data.changedSkills.map(async (skill) => ({
             ...skill,
-            files: await collectPackageFiles(packagePath, skill.relativePath)
+            files:
+              skill.relativePath === body.data.changedSkills[0]!.relativePath
+                ? packageFiles
+                : await collectPackageFiles(packagePath, skill.relativePath)
           }))
         ),
         summary: {

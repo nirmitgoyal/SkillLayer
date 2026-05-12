@@ -47,6 +47,38 @@ class FailingSkillRepoAdapter implements SkillRepoAdapter {
   }
 }
 
+class CountingSkillRepoAdapter implements SkillRepoAdapter {
+  readonly inputs: SkillRepoPrInput[] = [];
+  private readonly prsByUpdateId = new Map<string, SkillRepoPr>();
+
+  async createOrUpdateSkillPr(input: SkillRepoPrInput): Promise<SkillRepoPr> {
+    this.inputs.push(input);
+
+    const existing = this.prsByUpdateId.get(input.updateId);
+    if (existing !== undefined) {
+      return { ...existing, headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
+    }
+
+    const repoFullName = `${input.repo.owner}/${input.repo.name}`;
+    const pr: SkillRepoPr = {
+      provider: "github",
+      repoFullName,
+      prNumber: 77,
+      prUrl: `https://github.com/${repoFullName}/pull/77`,
+      branchName: input.branchName,
+      baseBranch: input.repo.defaultBranch,
+      headSha: "9999999999999999999999999999999999999999",
+      state: "open"
+    };
+    this.prsByUpdateId.set(input.updateId, pr);
+    return { ...pr };
+  }
+
+  async getPullRequest(_repoFullName: string, _prNumber: number): Promise<SkillRepoPr> {
+    throw new SkillRepoAdapterError("github_not_found", "Synthetic PR not found.");
+  }
+}
+
 function githubSignature(payload: unknown, secret = webhookSecret): string {
   return `sha256=${createHmac("sha256", secret).update(JSON.stringify(payload)).digest("hex")}`;
 }
@@ -664,6 +696,61 @@ describe("impact review API server", () => {
     const store = createLocalJsonStore({ root });
     const records = await store.listSkillUpdateRecords("org.synthetic");
     expect(records.filter((record) => record.updateId === "update.repeat.2026-05-12")).toHaveLength(1);
+  });
+
+  it("POST /api/skill-updates updates an existing PR when submission metadata changes", async () => {
+    await app.close();
+    const adapter = new CountingSkillRepoAdapter();
+    app = await buildServer({
+      storeRoot: root,
+      resetOnStart: true,
+      githubWebhookSecret: webhookSecret,
+      skillRepoAdapter: adapter
+    });
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.changed-submission.2026-05-12",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath,
+        packageMetadata: { revision: "v1" }
+      }
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.changed-submission.2026-05-12",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath,
+        packageMetadata: { revision: "v2" }
+      }
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(adapter.inputs).toHaveLength(2);
+    expect(second.json().result).toMatchObject({
+      updateId: "update.changed-submission.2026-05-12",
+      status: "pr_updated",
+      prNumber: first.json().result.prNumber,
+      headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    });
+    expect(second.body).not.toContain("SKILL.md");
+    expect(second.body).not.toContain("files");
+
+    const store = createLocalJsonStore({ root });
+    const record = await store.getSkillUpdateRecord("update.changed-submission.2026-05-12");
+    expect(record).toMatchObject({
+      status: "pr_updated",
+      prNumber: first.json().result.prNumber,
+      headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    });
+    expect(record?.validationSummaryHash).not.toBe(first.json().result.validationSummaryHash);
   });
 
   it("POST /api/skill-updates stores validation failures without PR metadata", async () => {

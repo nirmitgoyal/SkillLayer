@@ -63,7 +63,7 @@ function findMatchingRecord(records: SkillUpdateRecord[], repoFullName: string, 
 
 export function registerGithubWebhookRoutes(
   app: FastifyInstance,
-  options: { store: LocalJsonStore; githubWebhookSecret?: string }
+  options: { store: LocalJsonStore; githubWebhookSecret: string | undefined }
 ): void {
   app.addContentTypeParser("application/json", { parseAs: "string" }, (_request, body, done) => {
     done(null, body);
@@ -110,14 +110,7 @@ export function registerGithubWebhookRoutes(
     }
 
     const now = new Date().toISOString();
-    await options.store.upsertSkillUpdateRecord({
-      ...record,
-      status: "pr_updated",
-      latestObservedPrHeadSha: headSha,
-      lastSyncedAt: now,
-      updatedAt: now
-    });
-    await options.store.recordGithubWebhookDelivery({
+    const delivery = await options.store.recordGithubWebhookDelivery({
       deliveryId,
       event: "pull_request",
       repoFullName,
@@ -125,6 +118,17 @@ export function registerGithubWebhookRoutes(
       action: payload.data.action,
       headSha,
       receivedAt: now
+    });
+    if (!delivery.created) {
+      return { ok: true, idempotent: true };
+    }
+
+    await options.store.upsertSkillUpdateRecord({
+      ...record,
+      status: "pr_updated",
+      latestObservedPrHeadSha: headSha,
+      lastSyncedAt: now,
+      updatedAt: now
     });
 
     return { ok: true, updated: true };

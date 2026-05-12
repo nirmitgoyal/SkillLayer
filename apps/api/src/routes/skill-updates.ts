@@ -259,9 +259,19 @@ export function registerSkillUpdateRoutes(
 
     const repo = splitRepoFullName(config.repoFullName);
     if (repo === undefined) {
+      const record = await options.store.upsertSkillUpdateRecord({
+        updateId: body.data.updateId,
+        companyId,
+        status: "pr_create_failed",
+        changedSkills: body.data.changedSkills,
+        validationSummaryHash: summaryHash,
+        createdAt: existingRecord?.createdAt ?? now,
+        updatedAt: now
+      });
       return reply.status(409).send({
-        code: "Conflict",
-        message: "Skill repository configuration is invalid."
+        result: safeRecord(record),
+        validation: summary,
+        error: { code: "github_config_missing", message: "Skill repository configuration is invalid." }
       });
     }
 

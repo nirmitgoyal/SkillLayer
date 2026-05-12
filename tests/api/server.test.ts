@@ -83,6 +83,10 @@ function githubSignature(payload: unknown, secret = webhookSecret): string {
   return `sha256=${createHmac("sha256", secret).update(JSON.stringify(payload)).digest("hex")}`;
 }
 
+function githubRawSignature(payload: string, secret = webhookSecret): string {
+  return `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`;
+}
+
 describe("impact review API server", () => {
   let root: string;
   let app: FastifyInstance;
@@ -818,6 +822,43 @@ describe("impact review API server", () => {
     });
   });
 
+  it("POST /api/skill-updates stores pr_create_failed for malformed repo config", async () => {
+    const store = createLocalJsonStore({ root });
+    await store.upsertCompanyRepoConfig({
+      companyId: "org.synthetic",
+      repoProvider: "github",
+      repoFullName: "malformed-repo-name",
+      defaultBranch: "main",
+      skillsRoot: "skills",
+      active: true
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.malformed-config.2026-05-12",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      result: {
+        updateId: "update.malformed-config.2026-05-12",
+        status: "pr_create_failed"
+      },
+      error: {
+        code: "github_config_missing"
+      }
+    });
+    const record = await store.getSkillUpdateRecord("update.malformed-config.2026-05-12");
+    expect(record).toMatchObject({ status: "pr_create_failed" });
+    expect(record?.prNumber).toBeUndefined();
+  });
+
   it("GET /api/skills returns names-only rows without raw folder content", async () => {
     const response = await app.inject({
       method: "GET",
@@ -882,6 +923,122 @@ describe("impact review API server", () => {
     await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
       status: "pr_updated",
       latestObservedPrHeadSha: "3333333333333333333333333333333333333333"
+    });
+  });
+
+  it("POST /api/github/webhooks fails closed without a configured secret", async () => {
+    const noSecretRoot = await mkdtemp(join(tmpdir(), "skilllayer-api-no-secret-"));
+    const previousSecret = process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET;
+    delete process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET;
+    const noSecretApp = await buildServer({ storeRoot: noSecretRoot, resetOnStart: true });
+
+    try {
+      const payload = {
+        action: "synchronize",
+        repository: { full_name: "skilllayer-synthetic/private-skills" },
+        pull_request: {
+          number: 42,
+          head: { sha: "7777777777777777777777777777777777777777" }
+        }
+      };
+      const response = await noSecretApp.inject({
+        method: "POST",
+        url: "/api/github/webhooks",
+        headers: {
+          "x-github-event": "pull_request",
+          "x-github-delivery": "delivery.synthetic.no-secret",
+          "x-hub-signature-256": githubSignature(payload)
+        },
+        payload
+      });
+
+      expect(response.statusCode).toBe(401);
+      const store = createLocalJsonStore({ root: noSecretRoot });
+      await expect(store.getGithubWebhookDelivery("delivery.synthetic.no-secret")).resolves.toBeUndefined();
+    } finally {
+      if (previousSecret === undefined) {
+        delete process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET;
+      } else {
+        process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET = previousSecret;
+      }
+      await noSecretApp.close();
+      await rm(noSecretRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("POST /api/github/webhooks applies concurrent duplicate deliveries at most once", async () => {
+    const payload = {
+      action: "synchronize",
+      repository: { full_name: "skilllayer-synthetic/private-skills" },
+      pull_request: {
+        number: 42,
+        head: { sha: "8888888888888888888888888888888888888888" }
+      }
+    };
+    const headers = {
+      "x-github-event": "pull_request",
+      "x-github-delivery": "delivery.synthetic.pr.42.concurrent",
+      "x-hub-signature-256": githubSignature(payload)
+    };
+
+    const [left, right] = await Promise.all([
+      app.inject({ method: "POST", url: "/api/github/webhooks", headers, payload }),
+      app.inject({ method: "POST", url: "/api/github/webhooks", headers, payload })
+    ]);
+
+    expect([left.statusCode, right.statusCode]).toEqual([200, 200]);
+    expect([left.json(), right.json()]).toEqual(
+      expect.arrayContaining([{ ok: true, idempotent: true }, { ok: true, updated: true }])
+    );
+
+    const store = createLocalJsonStore({ root });
+    const afterConcurrent = await store.getSkillUpdateRecord("update.budget.2026-05-11");
+    const updatedAt = afterConcurrent?.updatedAt;
+    expect(afterConcurrent).toMatchObject({
+      status: "pr_updated",
+      latestObservedPrHeadSha: "8888888888888888888888888888888888888888"
+    });
+    await expect(store.getGithubWebhookDelivery("delivery.synthetic.pr.42.concurrent")).resolves.toMatchObject({
+      deliveryId: "delivery.synthetic.pr.42.concurrent",
+      headSha: "8888888888888888888888888888888888888888"
+    });
+
+    const duplicate = await app.inject({ method: "POST", url: "/api/github/webhooks", headers, payload });
+    expect(duplicate.json()).toEqual({ ok: true, idempotent: true });
+    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+      updatedAt,
+      latestObservedPrHeadSha: "8888888888888888888888888888888888888888"
+    });
+  });
+
+  it("POST /api/github/webhooks verifies signatures against raw JSON bodies", async () => {
+    const rawPayload = `{
+  "pull_request": {
+    "head": { "sha": "9999999999999999999999999999999999999999" },
+    "number": 42
+  },
+  "repository": { "full_name": "skilllayer-synthetic/private-skills" },
+  "action": "synchronize"
+}`;
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers: {
+        "content-type": "application/json",
+        "x-github-event": "pull_request",
+        "x-github-delivery": "delivery.synthetic.raw-json",
+        "x-hub-signature-256": githubRawSignature(rawPayload)
+      },
+      payload: rawPayload
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, updated: true });
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+      latestObservedPrHeadSha: "9999999999999999999999999999999999999999"
     });
   });
 

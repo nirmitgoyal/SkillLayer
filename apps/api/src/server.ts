@@ -36,8 +36,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const store = createLocalJsonStore({ root: options.storeRoot });
   const allowedOrigins = new Set(options.allowedOrigins ?? defaultAllowedOrigins);
   const skillRepoAdapter = options.skillRepoAdapter ?? new FakeSkillRepoAdapter();
-  const githubWebhookSecret =
-    options.githubWebhookSecret ?? process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET ?? "local-synthetic-webhook-secret";
+  const githubWebhookSecret = options.githubWebhookSecret ?? process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET;
 
   if (options.resetOnStart ?? true) {
     await resetLocalJsonStore(store);

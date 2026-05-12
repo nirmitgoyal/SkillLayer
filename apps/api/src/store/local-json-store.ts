@@ -998,10 +998,10 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string
       {
         companyId: packageSnapshot.org_id,
         repoProvider: "github",
-        repoFullName: "university-living/private-skills",
+        repoFullName: "skilllayer-synthetic/private-skills",
         defaultBranch: "main",
         skillsRoot: "skills",
-        installationId: "installation.synthetic.university-living",
+        installationId: "installation.synthetic.skilllayer",
         active: true
       }
     ],
@@ -1020,9 +1020,9 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string
         validationSummaryHash: sha256NormalizedText(
           "org.synthetic:lead-qualification-skill:budget.monthly_gbp:validation_failed"
         ),
-        repoFullName: "university-living/private-skills",
+        repoFullName: "skilllayer-synthetic/private-skills",
         prNumber: 42,
-        prUrl: "https://github.com/university-living/private-skills/pull/42",
+        prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
         branchName: "skilllayer/update-budget-2026-05-11",
         headSha: "1111111111111111111111111111111111111111",
         latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
@@ -1035,7 +1035,7 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string
       {
         deliveryId: "delivery.synthetic.pr.42.opened",
         event: "pull_request",
-        repoFullName: "university-living/private-skills",
+        repoFullName: "skilllayer-synthetic/private-skills",
         prNumber: 42,
         action: "opened",
         headSha: "2222222222222222222222222222222222222222",

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -44,10 +44,10 @@ describe("local JSON review store", () => {
     expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual({
       companyId: "org.synthetic",
       repoProvider: "github",
-      repoFullName: "university-living/private-skills",
+      repoFullName: "skilllayer-synthetic/private-skills",
       defaultBranch: "main",
       skillsRoot: "skills",
-      installationId: "installation.synthetic.university-living",
+      installationId: "installation.synthetic.skilllayer",
       active: true
     });
 
@@ -63,9 +63,9 @@ describe("local JSON review store", () => {
         }
       ],
       validationSummaryHash: "sha256:33b18e1b80043d69ff8f916c84c97a27b81a1733d3627fabd7dcac5d1a6e7070",
-      repoFullName: "university-living/private-skills",
+      repoFullName: "skilllayer-synthetic/private-skills",
       prNumber: 42,
-      prUrl: "https://github.com/university-living/private-skills/pull/42",
+      prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
       branchName: "skilllayer/update-budget-2026-05-11",
       headSha: "1111111111111111111111111111111111111111",
       latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
@@ -77,7 +77,7 @@ describe("local JSON review store", () => {
     expect(await store.getGithubWebhookDelivery("delivery.synthetic.pr.42.opened")).toEqual({
       deliveryId: "delivery.synthetic.pr.42.opened",
       event: "pull_request",
-      repoFullName: "university-living/private-skills",
+      repoFullName: "skilllayer-synthetic/private-skills",
       prNumber: 42,
       action: "opened",
       headSha: "2222222222222222222222222222222222222222",
@@ -93,13 +93,13 @@ describe("local JSON review store", () => {
     const updated = await store.upsertCompanyRepoConfig({
       companyId: "org.synthetic",
       repoProvider: "github",
-      repoFullName: "university-living/private-skills-v2",
+      repoFullName: "skilllayer-synthetic/private-skills-v2",
       defaultBranch: "trunk",
       skillsRoot: "skills",
       active: false
     });
 
-    expect(updated.repoFullName).toBe("university-living/private-skills-v2");
+    expect(updated.repoFullName).toBe("skilllayer-synthetic/private-skills-v2");
     expect(updated.defaultBranch).toBe("trunk");
     expect(await store.listCompanyRepoConfigs("org.synthetic")).toHaveLength(1);
     expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual(updated);
@@ -141,7 +141,7 @@ describe("local JSON review store", () => {
     const config = (await store.getCompanyRepoConfig("org.synthetic"))!;
     config.repoFullName = "mutated/private-skills";
     expect((await store.getCompanyRepoConfig("org.synthetic"))?.repoFullName).toBe(
-      "university-living/private-skills"
+      "skilllayer-synthetic/private-skills"
     );
 
     const update = (await store.getSkillUpdateRecord("update.budget.2026-05-11"))!;
@@ -159,7 +159,7 @@ describe("local JSON review store", () => {
     const replay = await store.recordGithubWebhookDelivery({
       deliveryId: "delivery.synthetic.pr.42.opened",
       event: "pull_request",
-      repoFullName: "university-living/private-skills",
+      repoFullName: "skilllayer-synthetic/private-skills",
       prNumber: 42,
       action: "synchronize",
       headSha: "3333333333333333333333333333333333333333",
@@ -172,7 +172,7 @@ describe("local JSON review store", () => {
     const created = await store.recordGithubWebhookDelivery({
       deliveryId: "delivery.synthetic.pr.42.synchronize",
       event: "pull_request",
-      repoFullName: "university-living/private-skills",
+      repoFullName: "skilllayer-synthetic/private-skills",
       prNumber: 42,
       action: "synchronize",
       headSha: "3333333333333333333333333333333333333333",
@@ -183,6 +183,36 @@ describe("local JSON review store", () => {
     expect((await store.getGithubWebhookDelivery("delivery.synthetic.pr.42.synchronize"))?.action).toBe(
       "synchronize"
     );
+  });
+
+  it("serializes concurrent duplicate GitHub webhook deliveries without appending twice", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const delivery = {
+      deliveryId: "delivery.synthetic.pr.42.concurrent",
+      event: "pull_request" as const,
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      action: "synchronize",
+      headSha: "4444444444444444444444444444444444444444",
+      receivedAt: "2026-05-11T04:03:00.000Z"
+    };
+
+    const results = await Promise.all([
+      store.recordGithubWebhookDelivery(delivery),
+      store.recordGithubWebhookDelivery(delivery)
+    ]);
+
+    expect(results.map((result) => result.created).sort()).toEqual([false, true]);
+
+    const persisted = JSON.parse(await readFile(join(root, "store.json"), "utf8")) as {
+      githubWebhookDeliveries: Array<{ deliveryId: string }>;
+    };
+    expect(
+      persisted.githubWebhookDeliveries.filter((candidate) => candidate.deliveryId === delivery.deliveryId)
+    ).toHaveLength(1);
   });
 
   it("rejects duplicate review IDs inside one org", async () => {

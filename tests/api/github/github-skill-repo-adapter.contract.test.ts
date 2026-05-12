@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+
+import { GitHubSkillRepoAdapter } from "../../../apps/api/src/github/github-skill-repo-adapter.js";
+import { SkillRepoAdapterError, type SkillRepoPrInput } from "../../../apps/api/src/github/skill-repo-adapter.js";
+
+const env = {
+  SKILLLAYER_GITHUB_ADAPTER: "real",
+  NODE_ENV: "test"
+};
+
+const input: SkillRepoPrInput = {
+  companyId: "org.synthetic",
+  repo: {
+    owner: "skilllayer-synthetic",
+    name: "private-skills",
+    defaultBranch: "main"
+  },
+  updateId: "update.budget.2026-05-11",
+  branchName: "skilllayer/update-budget-2026-05-11",
+  skillFolders: [
+    {
+      displayName: "Lead_Qualification_Skill",
+      agentSkillName: "lead-qualification-skill",
+      relativePath: "skills/lead-qualification-skill",
+      files: [
+        {
+          path: "skills/lead-qualification-skill/SKILL.md",
+          content: "# Lead Qualification Skill\n"
+        }
+      ]
+    }
+  ],
+  summary: {
+    title: "Update lead qualification budget rules",
+    body: "Synthetic validation summary.",
+    validationSummaryHash: "sha256:33b18e1b80043d69ff8f916c84c97a27b81a1733d3627fabd7dcac5d1a6e7070"
+  }
+};
+
+describe("GitHub skill repo adapter contract", () => {
+  it("is environment-gated and cannot be constructed accidentally in tests", () => {
+    const fetch = createFetchMock(() => jsonResponse({}));
+
+    expect(
+      () =>
+        new GitHubSkillRepoAdapter({
+          fetch,
+          tokenProvider: async () => "token",
+          env: { NODE_ENV: "development" }
+        })
+    ).toThrowError(SkillRepoAdapterError);
+
+    expect(
+      () =>
+        new GitHubSkillRepoAdapter({
+          fetch,
+          tokenProvider: async () => "token",
+          env
+        })
+    ).toThrowError(SkillRepoAdapterError);
+  });
+
+  it("creates once and updates the existing open PR for repeated update IDs", async () => {
+    const pr = prResponse();
+    let pullListCalls = 0;
+    const fetch = createFetchMock((url, init) => {
+      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-budget-2026-05-11&state=open")) {
+        pullListCalls += 1;
+        return jsonResponse(pullListCalls === 1 ? [] : [pr]);
+      }
+
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ object: { sha: "base-sha" } });
+      }
+
+      if (url.endsWith("/git/refs") && init.method === "POST") {
+        return jsonResponse({ ref: "refs/heads/skilllayer/update-budget-2026-05-11" }, 201);
+      }
+
+      if (url.includes("/contents/skills/lead-qualification-skill/SKILL.md?ref=")) {
+        return pullListCalls === 1 ? jsonResponse({ message: "not found" }, 404) : jsonResponse({ sha: "file-sha" });
+      }
+
+      if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
+        return jsonResponse({ content: { sha: "new-file-sha" } });
+      }
+
+      if (url.endsWith("/pulls") && init.method === "POST") {
+        return jsonResponse(pr, 201);
+      }
+
+      if (url.endsWith("/pulls/42") && init.method === "PATCH") {
+        return jsonResponse(pr);
+      }
+
+      return jsonResponse({ unexpected: { url, method: init.method } }, 500);
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    const first = await adapter.createOrUpdateSkillPr(input);
+    const second = await adapter.createOrUpdateSkillPr(input);
+
+    expect(second).toEqual(first);
+    expect(first).toEqual({
+      provider: "github",
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
+      branchName: "skilllayer/update-budget-2026-05-11",
+      baseBranch: "main",
+      headSha: "2222222222222222222222222222222222222222",
+      state: "open"
+    });
+    expect(fetch.calls.filter((call) => call.url.endsWith("/pulls") && call.init.method === "POST")).toHaveLength(1);
+    expect(fetch.calls.filter((call) => call.url.endsWith("/git/refs") && call.init.method === "POST")).toHaveLength(1);
+    expect(fetch.calls.filter((call) => call.url.endsWith("/pulls/42") && call.init.method === "PATCH")).toHaveLength(1);
+    expect(fetch.calls.every((call) => call.init.headers.authorization === "Bearer token")).toBe(true);
+  });
+
+  it.each([
+    [403, "github_permission_denied"],
+    [404, "github_not_found"],
+    [429, "github_rate_limited"],
+    [500, "github_request_failed"]
+  ] as const)("maps GitHub %s responses to safe error code %s", async (status, code) => {
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch: createFetchMock(() => jsonResponse({ message: "raw github message" }, status)),
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.getPullRequest("skilllayer-synthetic/private-skills", 42)).rejects.toMatchObject({
+      code,
+      message: "GitHub request failed."
+    });
+  });
+
+  it("maps malformed GitHub payloads to github_invalid_response", async () => {
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch: createFetchMock(() => jsonResponse({ number: 42 })),
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.getPullRequest("skilllayer-synthetic/private-skills", 42)).rejects.toMatchObject({
+      code: "github_invalid_response"
+    });
+  });
+
+  it("does not read ambient tokens by default", async () => {
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch: createFetchMock(() => jsonResponse(prResponse())),
+      tokenProvider: async () => "",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.getPullRequest("skilllayer-synthetic/private-skills", 42)).rejects.toMatchObject({
+      code: "github_config_missing"
+    });
+  });
+});
+
+function prResponse() {
+  return {
+    number: 42,
+    html_url: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
+    state: "open",
+    base: { ref: "main" },
+    head: {
+      ref: "skilllayer/update-budget-2026-05-11",
+      sha: "2222222222222222222222222222222222222222"
+    }
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json"
+    }
+  });
+}
+
+function createFetchMock(handler: (url: string, init: RequestInit) => Response): FetchMock {
+  const calls: FetchCall[] = [];
+  const fetch: FetchMock = async (url, init = {}) => {
+    const call = {
+      url,
+      init: {
+        ...init,
+        headers: init.headers as Record<string, string>
+      }
+    };
+    calls.push(call);
+    return handler(url, call.init);
+  };
+
+  fetch.calls = calls;
+  return fetch;
+}
+
+interface FetchCall {
+  url: string;
+  init: RequestInit & { headers: Record<string, string> };
+}
+
+interface FetchMock {
+  (url: string, init?: RequestInit): Promise<Response>;
+  calls: FetchCall[];
+}

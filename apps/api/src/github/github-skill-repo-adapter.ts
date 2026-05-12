@@ -1,0 +1,327 @@
+import type { SkillRepoAdapter, SkillRepoPr, SkillRepoPrInput } from "./skill-repo-adapter.js";
+import { SkillRepoAdapterError, type SkillRepoAdapterErrorCode } from "./skill-repo-adapter.js";
+
+type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+export interface GitHubSkillRepoAdapterConfig {
+  fetch: FetchLike;
+  tokenProvider: () => Promise<string>;
+  apiBaseUrl?: string;
+  env?: Record<string, string | undefined>;
+  allowInTests?: boolean;
+}
+
+interface GitHubPullRequestResponse {
+  number: number;
+  html_url: string;
+  state: "open" | "closed";
+  merged?: boolean;
+  base: { ref: string };
+  head: { ref: string; sha: string };
+}
+
+interface GitHubRefResponse {
+  object: { sha: string };
+}
+
+interface GitHubContentResponse {
+  sha?: string;
+}
+
+export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
+  private readonly fetch: FetchLike;
+  private readonly tokenProvider: () => Promise<string>;
+  private readonly apiBaseUrl: string;
+
+  constructor(config: GitHubSkillRepoAdapterConfig) {
+    const env = config.env ?? process.env;
+
+    if (env["SKILLLAYER_GITHUB_ADAPTER"] !== "real") {
+      throw new SkillRepoAdapterError(
+        "github_config_missing",
+        "GitHub adapter requires SKILLLAYER_GITHUB_ADAPTER=real."
+      );
+    }
+
+    if (env["NODE_ENV"] === "test" && config.allowInTests !== true) {
+      throw new SkillRepoAdapterError("github_config_missing", "GitHub adapter is disabled in tests.");
+    }
+
+    this.fetch = config.fetch;
+    this.tokenProvider = config.tokenProvider;
+    this.apiBaseUrl = (config.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/, "");
+  }
+
+  async createOrUpdateSkillPr(input: SkillRepoPrInput): Promise<SkillRepoPr> {
+    const existingPr = await this.findOpenPullRequest(input);
+
+    await this.ensureBranch(input, existingPr !== undefined);
+    await this.putSkillFiles(input);
+
+    if (existingPr) {
+      const updated = await this.requestJson<GitHubPullRequestResponse>(
+        "PATCH",
+        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls/${existingPr.number}`,
+        {
+          title: input.summary.title,
+          body: input.summary.body
+        }
+      );
+
+      return toSkillRepoPr(`${input.repo.owner}/${input.repo.name}`, updated);
+    }
+
+    const created = await this.requestJson<GitHubPullRequestResponse>(
+      "POST",
+      `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls`,
+      {
+        title: input.summary.title,
+        body: input.summary.body,
+        head: input.branchName,
+        base: input.repo.defaultBranch,
+        maintainer_can_modify: false
+      }
+    );
+
+    return toSkillRepoPr(`${input.repo.owner}/${input.repo.name}`, created);
+  }
+
+  async getPullRequest(repoFullName: string, prNumber: number): Promise<SkillRepoPr> {
+    const [owner, name] = parseRepoFullName(repoFullName);
+    const pr = await this.requestJson<GitHubPullRequestResponse>(
+      "GET",
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/pulls/${prNumber}`
+    );
+
+    return toSkillRepoPr(repoFullName, pr);
+  }
+
+  private async findOpenPullRequest(input: SkillRepoPrInput): Promise<GitHubPullRequestResponse | undefined> {
+    const path =
+      `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls` +
+      `?head=${encodeURIComponent(`${input.repo.owner}:${input.branchName}`)}&state=open`;
+    const prs = await this.requestJson<GitHubPullRequestResponse[]>("GET", path);
+
+    if (!Array.isArray(prs)) {
+      throw new SkillRepoAdapterError("github_invalid_response", "GitHub returned an invalid pull request list.");
+    }
+
+    return prs[0];
+  }
+
+  private async ensureBranch(input: SkillRepoPrInput, branchAlreadyHasOpenPr: boolean): Promise<void> {
+    if (branchAlreadyHasOpenPr) {
+      return;
+    }
+
+    const baseRef = await this.requestJson<GitHubRefResponse>(
+      "GET",
+      `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/git/ref/heads/${encodeRefPath(
+        input.repo.defaultBranch
+      )}`
+    );
+
+    if (!isGitHubRefResponse(baseRef)) {
+      throw new SkillRepoAdapterError("github_invalid_response", "GitHub returned an invalid base branch ref.");
+    }
+
+    try {
+      await this.requestJson<unknown>(
+        "POST",
+        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/git/refs`,
+        {
+          ref: `refs/heads/${input.branchName}`,
+          sha: baseRef.object.sha
+        }
+      );
+    } catch (error) {
+      if (error instanceof SkillRepoAdapterError && error.status === 422) {
+        return;
+      }
+
+      throw error;
+    }
+  }
+
+  private async putSkillFiles(input: SkillRepoPrInput): Promise<void> {
+    for (const file of input.skillFolders.flatMap((folder) => folder.files)) {
+      const sha = await this.getExistingFileSha(input, file.path);
+      const body: { message: string; content: string; branch: string; sha?: string } = {
+        message: `SkillLayer update ${input.updateId}: ${file.path}`,
+        content: Buffer.from(file.content, "utf8").toString("base64"),
+        branch: input.branchName
+      };
+
+      if (sha) {
+        body.sha = sha;
+      }
+
+      await this.requestJson<unknown>(
+        "PUT",
+        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/contents/${encodePath(
+          file.path
+        )}`,
+        body
+      );
+    }
+  }
+
+  private async getExistingFileSha(input: SkillRepoPrInput, path: string): Promise<string | undefined> {
+    try {
+      const existing = await this.requestJson<GitHubContentResponse>(
+        "GET",
+        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/contents/${encodePath(
+          path
+        )}?ref=${encodeURIComponent(input.branchName)}`
+      );
+
+      if (!isGitHubContentResponse(existing)) {
+        throw new SkillRepoAdapterError("github_invalid_response", "GitHub returned an invalid file response.");
+      }
+
+      return existing.sha;
+    } catch (error) {
+      if (error instanceof SkillRepoAdapterError && error.code === "github_not_found") {
+        return undefined;
+      }
+
+      throw error;
+    }
+  }
+
+  private async requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let token: string;
+
+    try {
+      token = await this.tokenProvider();
+    } catch (error) {
+      throw new SkillRepoAdapterError("github_config_missing", "GitHub token is unavailable.", { cause: error });
+    }
+
+    if (token.trim() === "") {
+      throw new SkillRepoAdapterError("github_config_missing", "GitHub token is unavailable.");
+    }
+
+    let response: Response;
+
+    const request: RequestInit = {
+      method,
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "x-github-api-version": "2022-11-28"
+      }
+    };
+
+    if (body !== undefined) {
+      request.body = JSON.stringify(body);
+    }
+
+    try {
+      response = await this.fetch(`${this.apiBaseUrl}${path}`, request);
+    } catch (error) {
+      throw new SkillRepoAdapterError("github_request_failed", "GitHub request failed.", { cause: error });
+    }
+
+    if (!response.ok) {
+      throw new SkillRepoAdapterError(codeForStatus(response.status), "GitHub request failed.", {
+        status: response.status
+      });
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    try {
+      return (await response.json()) as T;
+    } catch (error) {
+      throw new SkillRepoAdapterError("github_invalid_response", "GitHub returned invalid JSON.", { cause: error });
+    }
+  }
+}
+
+export function createGitHubSkillRepoAdapterFromEnv(
+  config: Omit<GitHubSkillRepoAdapterConfig, "env"> & { env?: Record<string, string | undefined> }
+): GitHubSkillRepoAdapter {
+  return new GitHubSkillRepoAdapter(config);
+}
+
+function codeForStatus(status: number): SkillRepoAdapterErrorCode {
+  if (status === 401 || status === 403) {
+    return "github_permission_denied";
+  }
+
+  if (status === 404) {
+    return "github_not_found";
+  }
+
+  if (status === 429) {
+    return "github_rate_limited";
+  }
+
+  return "github_request_failed";
+}
+
+function toSkillRepoPr(repoFullName: string, pr: GitHubPullRequestResponse): SkillRepoPr {
+  if (!isGitHubPullRequestResponse(pr)) {
+    throw new SkillRepoAdapterError("github_invalid_response", "GitHub returned invalid pull request metadata.");
+  }
+
+  return {
+    provider: "github",
+    repoFullName,
+    prNumber: pr.number,
+    prUrl: pr.html_url,
+    branchName: pr.head.ref,
+    baseBranch: pr.base.ref,
+    headSha: pr.head.sha,
+    state: pr.merged === true ? "merged" : pr.state
+  };
+}
+
+function parseRepoFullName(repoFullName: string): [string, string] {
+  const [owner, name, extra] = repoFullName.split("/");
+
+  if (!owner || !name || extra !== undefined) {
+    throw new SkillRepoAdapterError("github_invalid_response", "Repository full name is invalid.");
+  }
+
+  return [owner, name];
+}
+
+function encodePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+function encodeRefPath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+function isGitHubPullRequestResponse(value: unknown): value is GitHubPullRequestResponse {
+  const candidate = value as GitHubPullRequestResponse;
+
+  return (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    Number.isInteger(candidate.number) &&
+    typeof candidate.html_url === "string" &&
+    (candidate.state === "open" || candidate.state === "closed") &&
+    typeof candidate.base?.ref === "string" &&
+    typeof candidate.head?.ref === "string" &&
+    typeof candidate.head?.sha === "string"
+  );
+}
+
+function isGitHubRefResponse(value: unknown): value is GitHubRefResponse {
+  const candidate = value as GitHubRefResponse;
+
+  return typeof candidate === "object" && candidate !== null && typeof candidate.object?.sha === "string";
+}
+
+function isGitHubContentResponse(value: unknown): value is GitHubContentResponse {
+  const candidate = value as GitHubContentResponse;
+
+  return typeof candidate === "object" && candidate !== null && (candidate.sha === undefined || typeof candidate.sha === "string");
+}

@@ -8,7 +8,7 @@
 
 **Why:** The GitHub PR-backed flow needs a tested data contract before SkillLayer can safely create private repo PRs and show update status in-product.
 
-**Context:** Keep this fixture-first. The prototype may show a fake GitHub PR number and latest observed PR head SHA, but it must not show raw skill folder contents, raw CRM data, diffs, or downstream tool details. Use `Lead_Qualification_Skill` as the display label and `lead-qualification-skill` as the Agent Skills-compatible package name.
+**Context:** Keep this fixture-first. The prototype may show the skill name, safe update status, and update timestamp only; fake GitHub PR numbers and observed PR head SHAs stay in server-side records and PR-specific contracts. It must not show raw skill folder contents, raw CRM data, diffs, or downstream tool details. Use `Lead_Qualification_Skill` as the display label and `lead-qualification-skill` as the Agent Skills-compatible package name.
 
 **Effort:** M
 **Priority:** P1
@@ -20,7 +20,7 @@
 
 **Why:** The implementation plan now depends on precise status language, names-only privacy rules, responsive behavior, and copy restrictions that should not live only inside one reviewed plan.
 
-**Context:** Keep the dark operator workspace if it still fits, but the first screen is now a focused Skills tab: skill name first, update status second, PR metadata third, and safe failure/retry states. The UI must never render raw CRM data, raw skill files, raw diffs, or tool-specific downstream names.
+**Context:** Keep the dark operator workspace if it still fits, but the first screen is now a focused Skills tab: skill name first, update status second, safe failure/retry states only when needed. The UI must never render raw CRM data, raw skill files, raw diffs, private repo names, PR numbers, branch names, SHAs, or tool-specific downstream names.
 
 **Effort:** S
 **Priority:** P1

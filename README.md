@@ -88,7 +88,7 @@ The command prints the output path (defaults to `tmp/fixture-first-prototype.htm
 Verify the contract and UI support docs:
 
 ```bash
-npm test -- tests/impact-review tests/docs/impact-review-docs.test.ts
+npm test -- tests/impact-review tests/docs
 ```
 
 ## Skills PR Flow

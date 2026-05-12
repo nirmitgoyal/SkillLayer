@@ -10,6 +10,7 @@ import { verifyLocalSession } from "../../apps/api/src/auth/local-session.js";
 import { SkillRepoAdapterError, type SkillRepoAdapter, type SkillRepoPr, type SkillRepoPrInput } from "../../apps/api/src/github/skill-repo-adapter.js";
 import { buildServer } from "../../apps/api/src/server.js";
 import { createLocalJsonStore } from "../../apps/api/src/store/local-json-store.js";
+import { parseSkillsTabResponse } from "../../packages/contracts/src/index.js";
 
 const reviewId = "review.budget.2026-05-11";
 const devAuth = { userId: "user.dev", orgId: "org.synthetic", roles: ["dev" as const] };
@@ -29,6 +30,15 @@ const invalidAgentSkillPackagePath = resolve(
   "Lead_Qualification_Skill"
 );
 const webhookSecret = "synthetic-webhook-secret";
+const forbiddenSkillsMetadataFields = [
+  "repoFullName",
+  "prNumber",
+  "prUrl",
+  "branchName",
+  "headSha",
+  "latestObservedPrHeadSha",
+  "latestObservedPrBaseSha"
+];
 const changedSkills = [
   {
     displayName: "Lead_Qualification_Skill",
@@ -820,6 +830,27 @@ describe("impact review API server", () => {
     await expect(store.getSkillUpdateRecord("update.github-failure.2026-05-12")).resolves.toMatchObject({
       status: "pr_create_failed"
     });
+
+    const skillsResponse = await app.inject({
+      method: "GET",
+      url: "/api/skills",
+      headers: { authorization: "Bearer local-dev" }
+    });
+    expect(skillsResponse.statusCode).toBe(200);
+    expect(parseSkillsTabResponse(skillsResponse.json())).toEqual(skillsResponse.json());
+    expect(skillsResponse.json()).toMatchObject({
+      items: expect.arrayContaining([
+        {
+          displayName: "Lead_Qualification_Skill",
+          agentSkillName: "lead-qualification-skill",
+          status: "validation_pending",
+          updatedAt: expect.any(String)
+        }
+      ])
+    });
+    for (const field of forbiddenSkillsMetadataFields) {
+      expect(skillsResponse.body).not.toContain(field);
+    }
   });
 
   it("POST /api/skill-updates stores pr_create_failed for malformed repo config", async () => {
@@ -873,15 +904,54 @@ describe("impact review API server", () => {
           displayName: "Lead_Qualification_Skill",
           agentSkillName: "lead-qualification-skill",
           status: "updated_from_pr",
-          repoFullName: "skilllayer-synthetic/private-skills",
-          prNumber: 42,
-          latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
           updatedAt: expect.any(String)
         }
       ])
     });
+    expect(parseSkillsTabResponse(response.json())).toEqual(response.json());
+    expect(response.body).not.toContain("skilllayer-synthetic/private-skills");
+    for (const field of forbiddenSkillsMetadataFields) {
+      expect(response.body).not.toContain(field);
+    }
     expect(response.body).not.toContain("files");
     expect(response.body).not.toContain("diff");
+    expect(response.body).not.toContain("SKILL.md");
+    expect(response.body).not.toContain("lead-qualification-policy");
+  });
+
+  it("GET /api/skills returns safe rows for failed updates without PR metadata", async () => {
+    await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.invalid-package.visible.2026-05-12",
+        changedSkills,
+        packagePath: invalidAgentSkillPackagePath
+      }
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/skills",
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(parseSkillsTabResponse(response.json())).toEqual(response.json());
+    expect(response.json()).toMatchObject({
+      items: expect.arrayContaining([
+        {
+          displayName: "Lead_Qualification_Skill",
+          agentSkillName: "lead-qualification-skill",
+          status: "validation_failed",
+          updatedAt: expect.any(String)
+        }
+      ])
+    });
+    for (const field of forbiddenSkillsMetadataFields) {
+      expect(response.body).not.toContain(field);
+    }
     expect(response.body).not.toContain("SKILL.md");
     expect(response.body).not.toContain("lead-qualification-policy");
   });

@@ -67,7 +67,7 @@ POST /api/github/webhooks
 
 `POST /api/skill-updates` validates the package and creates or updates a PR through the local fake GitHub adapter by default. The real adapter is behind explicit environment configuration and is not required for the local proof.
 
-`GET /api/skills` returns rows for the Skills tab. The web app may receive PR metadata from the API, but the product UI must show names and safe status only.
+`GET /api/skills` returns the Skills tab read model with skill display names, Agent Skills names, safe status, and update timestamp only. PR identity and sync metadata stay in server-side update records and PR-specific contracts. The Skills tab must not receive or render repo names, PR numbers, PR URLs, branch names, SHAs, raw package files, or diffs.
 
 `POST /api/github/webhooks` updates the latest observed PR head SHA. The webhook secret must be explicit in server options or environment. Local development sets a synthetic secret:
 

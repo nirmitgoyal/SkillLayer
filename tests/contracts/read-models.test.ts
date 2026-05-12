@@ -147,16 +147,34 @@ describe("PR-backed skills tab read model contracts", () => {
     displayName: "Lead_Qualification_Skill",
     agentSkillName: "lead-qualification-skill",
     status: "updated_from_pr",
-    repoFullName: "skilllayer-synthetic/private-skills",
-    prNumber: 42,
-    latestObservedPrHeadSha: "abc1234def5678",
     updatedAt: "2026-05-12T04:05:00.000Z"
   } satisfies SkillListItem;
 
-  it("accepts names-only skill rows with PR metadata and update status", () => {
+  it("accepts names-only skill rows with update status", () => {
     expect(parseSkillListItem(skillListItem)).toEqual(skillListItem);
     expect(parseSkillsTabResponse({ items: [skillListItem] })).toEqual({ items: [skillListItem] });
     expect(skillUpdatePrStatuses).toContain(skillListItem.status);
+  });
+
+  it("keeps PR metadata out of Skills tab responses", () => {
+    expect(() =>
+      parseSkillListItem({
+        ...skillListItem,
+        repoFullName: "skilllayer-synthetic/private-skills"
+      })
+    ).toThrow();
+
+    expect(() =>
+      parseSkillListItem({
+        ...skillListItem,
+        prNumber: 42,
+        prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
+        branchName: "skilllayer/update-update-budget",
+        headSha: "1111111111111111111111111111111111111111",
+        latestObservedPrHeadSha: "abc1234def5678",
+        latestObservedPrBaseSha: "1111111"
+      })
+    ).toThrow();
   });
 
   it("rejects raw folder file maps in Skills tab responses", () => {

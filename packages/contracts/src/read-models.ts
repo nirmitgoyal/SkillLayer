@@ -73,9 +73,6 @@ export const skillListItemSchema = z
     displayName: skillUpdatePrFieldSchemas.displayName,
     agentSkillName: skillUpdatePrFieldSchemas.agentSkillName,
     status: z.enum(skillUpdatePrStatuses),
-    repoFullName: skillUpdatePrFieldSchemas.repoFullName,
-    prNumber: z.number().int().positive(),
-    latestObservedPrHeadSha: skillUpdatePrFieldSchemas.gitSha,
     updatedAt: z.iso.datetime({ offset: true })
   })
   .strict();

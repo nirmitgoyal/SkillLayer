@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-describe("impact review docs", () => {
+describe("skills docs", () => {
   it("documents the active Skills tab design contract", () => {
     const text = readFileSync("docs/impact-review-design.md", "utf8");
 
@@ -39,6 +39,8 @@ describe("impact review docs", () => {
     expect(appDoc).toContain("GET  /api/skills");
     expect(appDoc).toContain("POST /api/github/webhooks");
     expect(appDoc).toContain("User review, edits, commits, and pushes happen outside SkillLayer");
+    expect(appDoc).toContain("PR identity and sync metadata stay in server-side update records");
+    expect(appDoc).toContain("must not receive or render repo names, PR numbers, PR URLs, branch names, SHAs");
     expect(appDoc).toContain("SKILLLAYER_GITHUB_WEBHOOK_SECRET=local-dev-synthetic-webhook-secret");
     expect(appDoc).toContain("It must not render `SKILL.md` contents");
     expect(appDoc).toContain("`skill_approval_artifact.v0` export");

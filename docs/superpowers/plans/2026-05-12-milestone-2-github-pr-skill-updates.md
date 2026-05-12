@@ -28,7 +28,7 @@
 5. The Skills tab shows the updated skill names only.
 6. The User opens the private repo/PR in GitHub or local Git tooling, reviews/edits the updated folder, and pushes commits to the PR branch. This is outside SkillLayer.
 7. SkillLayer receives a GitHub webhook or polling result for the PR update.
-8. The Skills tab marks those skill names as updated from the latest PR head SHA.
+8. The Skills tab marks those skill names as `Updated from PR` after the server records a PR sync update.
 
 ## Naming Decision
 
@@ -62,9 +62,9 @@ This keeps the product readable while preserving cross-platform Agent Skills com
 ### In Scope
 
 - One private GitHub repo per company.
-- Company repo config in local synthetic seed data and production-ready config shape.
-- GitHub App based PR creation plan with least-privilege repository access.
-- Local fake GitHub adapter for deterministic tests.
+- Company repo config in local synthetic seed data, using the same shape that a later customer repo setup can fill.
+- GitHub adapter boundary with a fake local adapter as the default.
+- Env-gated real GitHub adapter implementation covered by mocked tests only.
 - Idempotent create-or-update PR behavior for each skill update.
 - PR branch creation with deterministic branch naming.
 - PR metadata sync from webhooks and a polling fallback.
@@ -81,6 +81,7 @@ This keeps the product readable while preserving cross-platform Agent Skills com
 - Rendering raw customer CRM data, private skill folder contents, full diffs, or scenario payloads in the Skills tab.
 - Merging PRs, resolving conflicts, or editing files in GitHub on behalf of the User.
 - Callable API/runtime enforcement for chat, voice, CRM, n8n, or ElevenLabs.
+- Real customer GitHub App installation, permission grants, or live private-repo writes.
 - Real customer skill folders committed to this repo.
 
 ## Existing Code Leverage
@@ -127,7 +128,7 @@ API read models
 Skills tab
   | skill names
   | update status
-  | latest observed PR head SHA
+  | safe update timestamp
 ```
 
 ### GitHub Adapter
@@ -180,9 +181,9 @@ export interface SkillRepoAdapter {
 Implement two adapters:
 
 - `FakeSkillRepoAdapter` for tests and local smoke runs.
-- `GitHubSkillRepoAdapter` for real private repos, behind explicit environment configuration.
+- `GitHubSkillRepoAdapter` behind explicit environment configuration, covered by mocked tests and disabled by default in the local proof.
 
-The real adapter should use a GitHub App installation token, not a personal access token. The app needs the smallest viable permissions: repository contents write, pull requests write, metadata read, and webhook delivery for pull request events.
+The env-gated adapter defines the future real-GitHub boundary, but Milestone 2 does not require customer GitHub App installation, permission grants, or live private-repo writes. When that graduation gate opens, the adapter should use a GitHub App installation token, not a personal access token. The app needs the smallest viable permissions: repository contents write, pull requests write, metadata read, and webhook delivery for pull request events.
 
 ### Data Model
 
@@ -262,7 +263,7 @@ Idempotency means repeated calls for the same logical update return the same ope
 |---|---:|---|
 | `/api/skill-updates` | `POST` | Validate an updated skill package and create/update the company GitHub PR. |
 | `/api/skill-updates/:updateId` | `GET` | Return PR metadata and changed skill names for one update. |
-| `/api/skills` | `GET` | Return names-only Skills tab rows. |
+| `/api/skills` | `GET` | Return names/status-only Skills tab rows with a safe update timestamp. |
 | `/api/github/webhooks` | `POST` | Verify GitHub webhook and update PR head/status metadata. |
 | `/api/readyz` | `GET` | Include fake/real GitHub adapter mode and webhook configuration readiness. |
 
@@ -275,16 +276,13 @@ Example `GET /api/skills` response:
       "displayName": "Lead_Qualification_Skill",
       "agentSkillName": "lead-qualification-skill",
       "status": "updated_from_pr",
-      "repoFullName": "university-living/private-skills",
-      "prNumber": 42,
-      "latestObservedPrHeadSha": "abc1234",
       "updatedAt": "2026-05-12T08:00:00Z"
     }
   ]
 }
 ```
 
-The browser must not receive `files`, `diff`, raw `SKILL.md`, raw `resources`, or customer data through this route.
+The browser must not receive `repoFullName`, `prNumber`, `prUrl`, `branchName`, `headSha`, `latestObservedPrHeadSha`, `latestObservedPrBaseSha`, `files`, `diff`, raw `SKILL.md`, raw `resources`, or customer data through this route.
 
 ## UI Plan
 
@@ -294,9 +292,9 @@ Primary view:
 
 - Header: `Skills`
 - Table or dense list of skill names.
-- Status column: `PR created`, `Updated from PR`, `Validation failed`, or `Sync failed`.
+- Status column: `PR open`, `Updated from PR`, `Validation pending`, or `Validation failed`.
 - Updated timestamp.
-- Optional PR number as metadata text. Do not display PR body, diff, branch file paths, or folder contents.
+- Do not display PR number, repo name, PR body, diff, branch file paths, SHAs, or folder contents.
 
 States:
 
@@ -308,8 +306,8 @@ States:
 
 Responsive behavior:
 
-- Desktop: table with name, status, PR number, timestamp.
-- Mobile: stacked rows with skill name first and compact metadata below.
+- Desktop: table with name, status, and timestamp.
+- Mobile: stacked rows with skill name first and status below.
 - Keyboard: rows and retry actions reachable without mouse.
 - Screen reader: status changes announced through a live region.
 
@@ -361,7 +359,7 @@ Acceptance:
 
 - Contract schemas reject raw folder file maps in Skills tab responses.
 - Contract schemas accept `displayName` plus `agentSkillName`.
-- Contract schemas include PR metadata and update status.
+- PR-specific contract schemas include PR metadata and update status.
 - No role or approval action fields are required by new PR-backed DTOs.
 
 ### Task 2: Add Agent Skills Package Validation
@@ -427,7 +425,7 @@ Files:
 Acceptance:
 
 - `POST /api/skill-updates` validates package metadata and creates/updates PR.
-- `GET /api/skills` returns names-only rows.
+- `GET /api/skills` returns names/status-only rows with safe update timestamps and no PR identity fields.
 - `POST /api/github/webhooks` verifies signatures and updates `latestObservedPrHeadSha`.
 - Unknown repo webhook events are ignored.
 - Duplicate webhook delivery IDs are idempotent.
@@ -502,7 +500,7 @@ Required assertions:
 - Skills tab shows `Lead_Qualification_Skill` as a name-only row.
 - Skills tab does not render `SKILL.md` contents.
 - Skills tab does not render folder diff text.
-- Skills tab changes status from `PR created` to `Updated from PR`.
+- Skills tab changes status from `PR open` to `Updated from PR`.
 - Validation failure shows safe category only.
 - Mobile viewport has no overlapping text or hidden status.
 
@@ -602,8 +600,8 @@ UI scope is active because the Skills tab changes what the User sees.
 
 1. Skill name.
 2. Update status.
-3. Latest observed PR metadata.
-4. Safe failure or retry state.
+3. Safe update timestamp or failure state.
+4. Retry state, only if supported without exposing PR metadata.
 
 Do not lead with evidence packets, raw validation JSON, folder diffs, or downstream tool labels.
 
@@ -611,7 +609,7 @@ Do not lead with evidence packets, raw validation JSON, folder diffs, or downstr
 
 | Dimension | Score | Finding | Decision |
 |---|---:|---|---|
-| Clarity | 8/10 | Names-only list is clear if status labels are precise. | Use `PR created` and `Updated from PR`. |
+| Clarity | 8/10 | Names-only list is clear if status labels are precise. | Use `PR open` and `Updated from PR`. |
 | Privacy | 9/10 | Names-only constraint is strong. | Add no-content tests. |
 | Empty/error states | 7/10 | Needs safe error copy. | Define validation, PR failure, and sync failure states. |
 | Responsiveness | 7/10 | Table can break on mobile. | Use stacked mobile rows. |
@@ -673,7 +671,7 @@ PR sync
   unknown repo -> ignore
 
 Skills tab
-  PR created -> name visible
+  PR open -> name visible
   PR updated -> status updated
   validation failed -> safe category
   raw content -> absent

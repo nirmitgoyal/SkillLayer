@@ -30,19 +30,30 @@ function statusForSkillTab(record: SkillUpdateRecord): SkillUpdatePrStatus {
 }
 
 function toSkillListItems(record: SkillUpdateRecord): SkillListItem[] {
-  if (record.repoFullName === undefined || record.prNumber === undefined) {
-    return [];
-  }
-
   return record.changedSkills.map((skill) => ({
     displayName: skill.displayName,
     agentSkillName: skill.agentSkillName,
     status: statusForSkillTab(record),
-    repoFullName: record.repoFullName!,
-    prNumber: record.prNumber!,
-    latestObservedPrHeadSha: record.latestObservedPrHeadSha ?? record.headSha ?? "0000000",
     updatedAt: record.updatedAt
   }));
+}
+
+function latestSkillListItems(records: SkillUpdateRecord[]): SkillListItem[] {
+  const sortedItems = records
+    .flatMap(toSkillListItems)
+    .sort((left, right) => {
+      const updated = right.updatedAt.localeCompare(left.updatedAt);
+      return updated === 0 ? left.agentSkillName.localeCompare(right.agentSkillName) : updated;
+    });
+  const itemsByAgentSkillName = new Map<string, SkillListItem>();
+
+  for (const item of sortedItems) {
+    if (!itemsByAgentSkillName.has(item.agentSkillName)) {
+      itemsByAgentSkillName.set(item.agentSkillName, item);
+    }
+  }
+
+  return Array.from(itemsByAgentSkillName.values());
 }
 
 export function registerSkillsRoutes(app: FastifyInstance, options: { store: LocalJsonStore }): void {
@@ -53,11 +64,7 @@ export function registerSkillsRoutes(app: FastifyInstance, options: { store: Loc
     }
 
     const records = await options.store.listSkillUpdateRecords(auth.orgId);
-    const items = records.flatMap(toSkillListItems).sort((left, right) => {
-      const updated = right.updatedAt.localeCompare(left.updatedAt);
-      return updated === 0 ? left.agentSkillName.localeCompare(right.agentSkillName) : updated;
-    });
 
-    return { items };
+    return { items: latestSkillListItems(records) };
   });
 }

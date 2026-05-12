@@ -17,7 +17,7 @@ The validator supports these v0.1 schemas:
 - Each supported schema version must have at least one committed golden fixture.
 - Validation reports must keep `error_code`, `check_id`, `docs_url`, and `approval_blocked` stable for automation within the same schema version.
 - PR-backed skill update contracts must keep `displayName`, `agentSkillName`, `repoFullName`, `prNumber`, status, and latest observed PR head SHA semantics stable within the same contract line.
-- Skills tab responses must remain names/status-only. Do not add raw package file maps, diffs, webhook payloads, Manager/Admin/RBAC action fields, or approval-export fields to the Milestone 2 entry-path read model.
+- Skills tab responses must remain names/status-only with a safe update timestamp. Keep PR identity and sync metadata in server-side update records or PR-specific contracts. Do not add repo names, PR numbers, PR URLs, branch names, SHAs, raw package file maps, diffs, webhook payloads, Manager/Admin/RBAC action fields, or approval-export fields to the Milestone 2 Skills tab read model.
 
 ## Upgrade Steps
 

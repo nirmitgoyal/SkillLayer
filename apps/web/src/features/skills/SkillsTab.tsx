@@ -16,7 +16,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 function skillIdentity(skill: SkillListItem): string {
-  return `${skill.repoFullName}#${skill.prNumber}:${skill.agentSkillName}`;
+  return skill.agentSkillName;
 }
 
 export function SkillsTab({ token, onError }: SkillsTabProps) {

@@ -1,17 +1,55 @@
+import { createHmac } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { verifyLocalSession } from "../../apps/api/src/auth/local-session.js";
+import { SkillRepoAdapterError, type SkillRepoAdapter, type SkillRepoPr, type SkillRepoPrInput } from "../../apps/api/src/github/skill-repo-adapter.js";
 import { buildServer } from "../../apps/api/src/server.js";
 import { createLocalJsonStore } from "../../apps/api/src/store/local-json-store.js";
 
 const reviewId = "review.budget.2026-05-11";
 const devAuth = { userId: "user.dev", orgId: "org.synthetic", roles: ["dev" as const] };
 const readyCreatedAt = "2026-05-11T05:00:00.000Z";
+const validAgentSkillPackagePath = resolve(
+  process.cwd(),
+  "fixtures",
+  "agent-skills",
+  "valid",
+  "lead-qualification-skill"
+);
+const invalidAgentSkillPackagePath = resolve(
+  process.cwd(),
+  "fixtures",
+  "agent-skills",
+  "legacy",
+  "Lead_Qualification_Skill"
+);
+const webhookSecret = "synthetic-webhook-secret";
+const changedSkills = [
+  {
+    displayName: "Lead_Qualification_Skill",
+    agentSkillName: "lead-qualification-skill",
+    relativePath: "skills/lead-qualification-skill"
+  }
+];
+
+class FailingSkillRepoAdapter implements SkillRepoAdapter {
+  async createOrUpdateSkillPr(_input: SkillRepoPrInput): Promise<SkillRepoPr> {
+    throw new SkillRepoAdapterError("github_request_failed", "Synthetic adapter failure.");
+  }
+
+  async getPullRequest(_repoFullName: string, _prNumber: number): Promise<SkillRepoPr> {
+    throw new SkillRepoAdapterError("github_not_found", "Synthetic PR not found.");
+  }
+}
+
+function githubSignature(payload: unknown, secret = webhookSecret): string {
+  return `sha256=${createHmac("sha256", secret).update(JSON.stringify(payload)).digest("hex")}`;
+}
 
 describe("impact review API server", () => {
   let root: string;
@@ -19,7 +57,7 @@ describe("impact review API server", () => {
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "skilllayer-api-"));
-    app = await buildServer({ storeRoot: root, resetOnStart: true });
+    app = await buildServer({ storeRoot: root, resetOnStart: true, githubWebhookSecret: webhookSecret });
   });
 
   afterEach(async () => {
@@ -556,5 +594,263 @@ describe("impact review API server", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ code: "InvalidInput" });
     expect(response.body.toLowerCase()).not.toContain("sync to n8n");
+  });
+
+  it("POST /api/skill-updates creates a PR-backed safe update record", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.route.2026-05-12",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      result: {
+        updateId: "update.route.2026-05-12",
+        companyId: "org.synthetic",
+        status: "pr_created",
+        changedSkills: [{ displayName: "Lead_Qualification_Skill", agentSkillName: "lead-qualification-skill" }],
+        repoFullName: "skilllayer-synthetic/private-skills",
+        prNumber: expect.any(Number),
+        prUrl: expect.stringContaining("https://github.com/skilllayer-synthetic/private-skills/pull/")
+      },
+      validation: {
+        status: "passed",
+        checks: expect.arrayContaining([expect.objectContaining({ check_id: "summary_contract" })])
+      }
+    });
+    expect(response.body).not.toContain("SKILL.md");
+    expect(response.body).not.toContain("lead-qualification-policy");
+    expect(response.body).not.toContain("files");
+    expect(response.body).not.toContain("diff");
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getSkillUpdateRecord("update.route.2026-05-12")).resolves.toMatchObject({
+      status: "pr_created",
+      prNumber: response.json().result.prNumber,
+      latestObservedPrHeadSha: "1111111111111111111111111111111111111111"
+    });
+  });
+
+  it("POST /api/skill-updates is idempotent for repeated update IDs", async () => {
+    const payload = {
+      updateId: "update.repeat.2026-05-12",
+      changedSkills,
+      packagePath: validAgentSkillPackagePath
+    };
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(second.json().result.prNumber).toBe(first.json().result.prNumber);
+
+    const store = createLocalJsonStore({ root });
+    const records = await store.listSkillUpdateRecords("org.synthetic");
+    expect(records.filter((record) => record.updateId === "update.repeat.2026-05-12")).toHaveLength(1);
+  });
+
+  it("POST /api/skill-updates stores validation failures without PR metadata", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.invalid-package.2026-05-12",
+        changedSkills,
+        packagePath: invalidAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({
+      result: {
+        updateId: "update.invalid-package.2026-05-12",
+        status: "validation_failed"
+      },
+      validation: {
+        status: "failed",
+        errors: expect.arrayContaining([expect.objectContaining({ check_id: "name" })])
+      }
+    });
+    expect(response.json().result.prNumber).toBeUndefined();
+    expect(response.json().result.prUrl).toBeUndefined();
+    expect(response.body).not.toContain("SKILL.md");
+  });
+
+  it("POST /api/skill-updates stores pr_create_failed for adapter failures", async () => {
+    await app.close();
+    app = await buildServer({
+      storeRoot: root,
+      resetOnStart: true,
+      githubWebhookSecret: webhookSecret,
+      skillRepoAdapter: new FailingSkillRepoAdapter()
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.github-failure.2026-05-12",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toMatchObject({
+      result: {
+        updateId: "update.github-failure.2026-05-12",
+        status: "pr_create_failed"
+      },
+      error: {
+        code: "github_request_failed"
+      }
+    });
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getSkillUpdateRecord("update.github-failure.2026-05-12")).resolves.toMatchObject({
+      status: "pr_create_failed"
+    });
+  });
+
+  it("GET /api/skills returns names-only rows without raw folder content", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/skills",
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      items: expect.arrayContaining([
+        {
+          displayName: "Lead_Qualification_Skill",
+          agentSkillName: "lead-qualification-skill",
+          status: "updated_from_pr",
+          repoFullName: "skilllayer-synthetic/private-skills",
+          prNumber: 42,
+          latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
+          updatedAt: expect.any(String)
+        }
+      ])
+    });
+    expect(response.body).not.toContain("files");
+    expect(response.body).not.toContain("diff");
+    expect(response.body).not.toContain("SKILL.md");
+    expect(response.body).not.toContain("lead-qualification-policy");
+  });
+
+  it("POST /api/github/webhooks updates latest PR head SHA and duplicate deliveries are idempotent", async () => {
+    const payload = {
+      action: "synchronize",
+      repository: { full_name: "skilllayer-synthetic/private-skills" },
+      pull_request: {
+        number: 42,
+        head: { sha: "3333333333333333333333333333333333333333" }
+      }
+    };
+    const headers = {
+      "x-github-event": "pull_request",
+      "x-github-delivery": "delivery.synthetic.pr.42.sync",
+      "x-hub-signature-256": githubSignature(payload)
+    };
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers,
+      payload
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers,
+      payload
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ ok: true, updated: true });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual({ ok: true, idempotent: true });
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+      status: "pr_updated",
+      latestObservedPrHeadSha: "3333333333333333333333333333333333333333"
+    });
+  });
+
+  it("POST /api/github/webhooks rejects invalid signatures and stores no delivery", async () => {
+    const payload = {
+      action: "synchronize",
+      repository: { full_name: "skilllayer-synthetic/private-skills" },
+      pull_request: {
+        number: 42,
+        head: { sha: "5555555555555555555555555555555555555555" }
+      }
+    };
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers: {
+        "x-github-event": "pull_request",
+        "x-github-delivery": "delivery.synthetic.invalid-signature",
+        "x-hub-signature-256": "sha256=bad"
+      },
+      payload
+    });
+
+    expect(response.statusCode).toBe(401);
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getGithubWebhookDelivery("delivery.synthetic.invalid-signature")).resolves.toBeUndefined();
+    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+      latestObservedPrHeadSha: "2222222222222222222222222222222222222222"
+    });
+  });
+
+  it("POST /api/github/webhooks ignores unknown repos without storing a delivery", async () => {
+    const payload = {
+      action: "synchronize",
+      repository: { full_name: "unknown-org/private-skills" },
+      pull_request: {
+        number: 42,
+        head: { sha: "6666666666666666666666666666666666666666" }
+      }
+    };
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers: {
+        "x-github-event": "pull_request",
+        "x-github-delivery": "delivery.synthetic.unknown-repo",
+        "x-hub-signature-256": githubSignature(payload)
+      },
+      payload
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, ignored: true });
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getGithubWebhookDelivery("delivery.synthetic.unknown-repo")).resolves.toBeUndefined();
   });
 });

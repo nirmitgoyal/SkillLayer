@@ -2,16 +2,23 @@ import cors from "@fastify/cors";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 
 import { verifyLocalSession } from "./auth/local-session.js";
+import { FakeSkillRepoAdapter } from "./github/fake-skill-repo-adapter.js";
+import type { SkillRepoAdapter } from "./github/skill-repo-adapter.js";
 import { registerAdminRoutes } from "./routes/admin.js";
+import { registerGithubWebhookRoutes } from "./routes/github-webhooks.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerMeRoutes } from "./routes/me.js";
 import { registerReviewRoutes } from "./routes/reviews.js";
+import { registerSkillsRoutes } from "./routes/skills.js";
+import { registerSkillUpdateRoutes } from "./routes/skill-updates.js";
 import { createLocalJsonStore, resetLocalJsonStore } from "./store/local-json-store.js";
 
 export type BuildServerOptions = {
   storeRoot: string;
   resetOnStart?: boolean;
   allowedOrigins?: readonly string[];
+  skillRepoAdapter?: SkillRepoAdapter;
+  githubWebhookSecret?: string;
 };
 
 const defaultAllowedOrigins = ["http://127.0.0.1:5173", "http://localhost:5173"] as const;
@@ -20,10 +27,17 @@ function isApiRoute(url: string): boolean {
   return url === "/api" || url.startsWith("/api/");
 }
 
+function isGithubWebhookRoute(url: string): boolean {
+  return url === "/api/github/webhooks";
+}
+
 export async function buildServer(options: BuildServerOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const store = createLocalJsonStore({ root: options.storeRoot });
   const allowedOrigins = new Set(options.allowedOrigins ?? defaultAllowedOrigins);
+  const skillRepoAdapter = options.skillRepoAdapter ?? new FakeSkillRepoAdapter();
+  const githubWebhookSecret =
+    options.githubWebhookSecret ?? process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET ?? "local-synthetic-webhook-secret";
 
   if (options.resetOnStart ?? true) {
     await resetLocalJsonStore(store);
@@ -56,7 +70,11 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.setNotFoundHandler((request, reply) => {
-    if (isApiRoute(request.url) && verifyLocalSession(request.headers.authorization) === undefined) {
+    if (
+      isApiRoute(request.url) &&
+      !isGithubWebhookRoute(request.url) &&
+      verifyLocalSession(request.headers.authorization) === undefined
+    ) {
       reply.status(401).send({ code: "Unauthenticated", message: "Authentication is required." });
       return;
     }
@@ -65,7 +83,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   });
 
   app.addHook("preHandler", async (request, reply) => {
-    if (!isApiRoute(request.url)) {
+    if (!isApiRoute(request.url) || isGithubWebhookRoute(request.url)) {
       return;
     }
 
@@ -82,6 +100,11 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   registerMeRoutes(app, { store });
   registerReviewRoutes(app, { store });
   registerAdminRoutes(app, { store });
+  registerSkillUpdateRoutes(app, { store, skillRepoAdapter });
+  registerSkillsRoutes(app, { store });
+  await app.register(async (webhookApp) => {
+    registerGithubWebhookRoutes(webhookApp, { store, githubWebhookSecret });
+  });
 
   return app;
 }

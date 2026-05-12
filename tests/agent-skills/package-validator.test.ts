@@ -28,6 +28,19 @@ describe("agent skill package validator", () => {
     expect(JSON.stringify(result)).not.toContain("Updates and validates University Living");
   });
 
+  it("fails an existing empty folder because SKILL.md is required at the root", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agent-skill-empty-"));
+    cleanupPaths.push(root);
+    const folder = join(root, "empty-skill");
+    await mkdir(folder);
+
+    const result = await validateAgentSkillFolder(folder);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "MissingSkillMd" && issue.check_id === "skill_md")).toBe(true);
+    expect(result.checks.find((check) => check.check_id === "skill_md")?.status).toBe("failed");
+  });
+
   it("returns spec warnings for legacy Lead_Qualification_Skill outside strict mode", async () => {
     const result = await validateAgentSkillFolder("fixtures/agent-skills/legacy/Lead_Qualification_Skill");
 
@@ -65,7 +78,7 @@ describe("agent skill package validator", () => {
 
   it("passes ZIP archives that contain the skill folder root", () => {
     const zip = createStoredZip([
-      { path: "lead-qualification-skill/SKILL.md", content: "synthetic skill metadata\n" },
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
       { path: "lead-qualification-skill/resources/lead-qualification-policy.md", content: "synthetic policy\n" }
     ]);
 
@@ -79,6 +92,45 @@ describe("agent skill package validator", () => {
       file_count: 2,
       directory_count: 0
     });
+  });
+
+  it("fails ZIP archives when SKILL.md frontmatter is invalid", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: "synthetic skill metadata\n" },
+      { path: "lead-qualification-skill/resources/lead-qualification-policy.md", content: "synthetic policy\n" }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "MissingSkillMdFrontmatter" && issue.check_id === "frontmatter")).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("synthetic skill metadata");
+  });
+
+  it("fails ZIP archives with unsupported entries inside the skill folder", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/raw-notes.md", content: "synthetic notes in an unsupported root file\n" }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "UnexpectedPackageEntry" && issue.check_id === "allowed_entries")).toBe(true);
+  });
+
+  it("blocks raw customer data patterns in ZIP text entries without echoing content", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/resources/lead-qualification-policy.md", content: "Contact test.student@example.com for raw follow-up.\n" }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+    const serialized = JSON.stringify(result);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "UnsafeCustomerData" && issue.check_id === "pii_scan")).toBe(true);
+    expect(serialized).not.toContain("test.student@example.com");
   });
 
   it("blocks raw customer data patterns without echoing content", async () => {
@@ -107,6 +159,18 @@ describe("agent skill package validator", () => {
     expect(serialized).not.toContain("test.student@example.com");
   });
 });
+
+function validSkillMd(): string {
+  return [
+    "---",
+    "name: lead-qualification-skill",
+    "description: Updates and validates University Living lead qualification behavior for skill-compatible agents. Use when reviewing lead qualification policy, routing, budget, handoff, or scenario changes.",
+    "---",
+    "",
+    "# Lead Qualification Skill",
+    ""
+  ].join("\n");
+}
 
 type ZipInputEntry = {
   path: string;

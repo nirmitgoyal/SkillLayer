@@ -1,16 +1,22 @@
+import { inflateRawSync } from "node:zlib";
+
 export type ZipEntrySummary = {
   path: string;
   isDirectory: boolean;
   compressedSize: number;
   uncompressedSize: number;
+  compressionMethod: number;
+  localHeaderOffset: number;
 };
 
 export type ZipStructure = {
   entries: ZipEntrySummary[];
+  readEntryBytes: (entry: ZipEntrySummary) => Buffer;
 };
 
 const endOfCentralDirectorySignature = 0x06054b50;
 const centralDirectoryFileHeaderSignature = 0x02014b50;
+const localFileHeaderSignature = 0x04034b50;
 const maxEndOfCentralDirectorySearchBytes = 65_535 + 22;
 
 export function readZipStructure(input: Uint8Array): ZipStructure {
@@ -39,9 +45,11 @@ export function readZipStructure(input: Uint8Array): ZipStructure {
 
     const compressedSize = buffer.readUInt32LE(offset + 20);
     const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const compressionMethod = buffer.readUInt16LE(offset + 10);
     const fileNameLength = buffer.readUInt16LE(offset + 28);
     const extraFieldLength = buffer.readUInt16LE(offset + 30);
     const fileCommentLength = buffer.readUInt16LE(offset + 32);
+    const localHeaderOffset = buffer.readUInt32LE(offset + 42);
     const fileNameStart = offset + 46;
     const fileNameEnd = fileNameStart + fileNameLength;
 
@@ -55,13 +63,55 @@ export function readZipStructure(input: Uint8Array): ZipStructure {
       path,
       isDirectory: path.endsWith("/"),
       compressedSize,
-      uncompressedSize
+      uncompressedSize,
+      compressionMethod,
+      localHeaderOffset
     });
 
     offset = fileNameEnd + extraFieldLength + fileCommentLength;
   }
 
-  return { entries };
+  return {
+    entries,
+    readEntryBytes: (entry) => readEntryBytes(buffer, entry)
+  };
+}
+
+function readEntryBytes(buffer: Buffer, entry: ZipEntrySummary): Buffer {
+  if (entry.isDirectory) {
+    return Buffer.alloc(0);
+  }
+
+  const offset = entry.localHeaderOffset;
+  if (offset + 30 > buffer.length || buffer.readUInt32LE(offset) !== localFileHeaderSignature) {
+    throw new Error("ZIP local file header is invalid.");
+  }
+
+  const localNameLength = buffer.readUInt16LE(offset + 26);
+  const localExtraLength = buffer.readUInt16LE(offset + 28);
+  const dataStart = offset + 30 + localNameLength + localExtraLength;
+  const dataEnd = dataStart + entry.compressedSize;
+  if (dataStart > buffer.length || dataEnd > buffer.length) {
+    throw new Error("ZIP local file data exceeds archive bounds.");
+  }
+
+  const compressed = buffer.subarray(dataStart, dataEnd);
+  if (entry.compressionMethod === 0) {
+    if (compressed.length !== entry.uncompressedSize) {
+      throw new Error("ZIP stored entry size does not match the central directory.");
+    }
+    return compressed;
+  }
+
+  if (entry.compressionMethod === 8) {
+    const inflated = inflateRawSync(compressed);
+    if (inflated.length !== entry.uncompressedSize) {
+      throw new Error("ZIP deflated entry size does not match the central directory.");
+    }
+    return inflated;
+  }
+
+  throw new Error("ZIP entry uses an unsupported compression method.");
 }
 
 function findEndOfCentralDirectory(buffer: Buffer): number {

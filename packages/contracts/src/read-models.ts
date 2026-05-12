@@ -71,9 +71,6 @@ export type ReviewDetail = {
 export const skillListItemStatuses = [
   "update_pending",
   "update_received",
-  "validation_pending",
-  "validation_failed",
-  "sync_failed",
   "update_accepted",
   "update_closed"
 ] as const;

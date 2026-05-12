@@ -123,7 +123,7 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
         </p>
       ) : null}
 
-      <section className="skills-list" aria-label="Updated skills" aria-busy={isLoading ? "true" : "false"}>
+      <section className="skills-list" aria-label="Updated skills" aria-busy={isLoading ? "true" : "false"} aria-live="polite" aria-atomic="true">
         {isLoading && skills.length === 0 ? <p className="muted-text">Loading skills...</p> : null}
         {!isLoading && skills.length === 0 ? <p className="empty-state">No updated skills.</p> : null}
         {skills.length > 0 ? (

@@ -123,18 +123,38 @@ export function registerGithubWebhookRoutes(
     const prState = publicPrState({ state: pullRequest.state, merged: pullRequest.merged === true });
     const configs = await options.store.listCompanyRepoConfigs();
     const matchingConfig = configs.find((config) => config.active && config.repoFullName === repoFullName);
+    const now = new Date().toISOString();
 
     if (matchingConfig === undefined) {
+      await options.store.recordGithubWebhookDelivery({
+        deliveryId,
+        event: "pull_request",
+        repoFullName,
+        prNumber,
+        action: payload.data.action,
+        headSha,
+        prState,
+        receivedAt: now
+      });
       return { ok: true, ignored: true };
     }
 
     const records = await options.store.listSkillUpdateRecords(matchingConfig.companyId);
     const record = findMatchingRecord(records, repoFullName, prNumber);
     if (record === undefined) {
+      await options.store.recordGithubWebhookDelivery({
+        deliveryId,
+        event: "pull_request",
+        repoFullName,
+        prNumber,
+        action: payload.data.action,
+        headSha,
+        prState,
+        receivedAt: now
+      });
       return { ok: true, ignored: true };
     }
 
-    const now = new Date().toISOString();
     const result = await options.store.recordGithubWebhookDeliveryAndUpdateSkillRecord({
       delivery: {
         deliveryId,

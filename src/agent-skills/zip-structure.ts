@@ -155,6 +155,9 @@ function findEndOfCentralDirectory(buffer: Buffer): number {
 }
 
 function normalizeZipPath(path: string): string {
+  // Detect if the original path ended with a slash
+  const hadTrailingSlash = path.endsWith("/");
+
   // Convert backslashes to forward slashes
   let normalized = path.replace(/\\/g, "/");
 
@@ -182,5 +185,7 @@ function normalizeZipPath(path: string): string {
     }
   }
 
-  return segments.join("/");
+  // Join segments and restore trailing slash if it was present
+  const result = segments.join("/");
+  return hadTrailingSlash && result.length > 0 ? `${result}/` : result;
 }

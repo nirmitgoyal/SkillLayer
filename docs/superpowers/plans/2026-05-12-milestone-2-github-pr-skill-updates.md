@@ -292,7 +292,7 @@ Primary view:
 
 - Header: `Skills`
 - Table or dense list of skill names.
-- Status column: `Update pending`, `Update received`, `Validation pending`, `Validation failed`, or `Sync failed`.
+- Status column: `Update pending`, `Update received`, `Update accepted`, or `Update closed`.
 - Updated timestamp.
 - Do not display PR number, repo name, PR body, diff, branch file paths, SHAs, or folder contents.
 

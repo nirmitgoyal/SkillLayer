@@ -2,17 +2,20 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("impact review docs", () => {
-  it("documents the local design contract for the fixture-first prototype", () => {
+  it("documents the active Skills tab design contract", () => {
     const text = readFileSync("docs/impact-review-design.md", "utf8");
 
-    expect(text).toContain("dark operator workspace");
-    expect(text).toContain("Approval blocked");
-    expect(text).toContain("Read-only handoff target");
-    expect(text).toContain("Do not display raw CRM records");
-    expect(text).toContain("isImpactApprovalActionEnabled(review, issues)");
-    expect(text).toContain("mapping warnings");
-    expect(text).toContain("Affected rule rows");
-    expect(text).toContain("non-blocking states");
+    expect(text).toContain("replaces the old Impact Review And Handoff Workspace design contract");
+    expect(text).toContain("Show updated skill names and safe update status in the Skills tab");
+    expect(text).toContain("The Skills tab shows names and status only");
+    expect(text).toContain("raw Agent Skills folder contents");
+    expect(text).toContain("raw folder diffs");
+    expect(text).toContain("User review, edits, commits, and pushes happen outside SkillLayer");
+    expect(text).toContain("skilllayer-synthetic/private-skills");
+    expect(text).toContain("At mobile width, each row becomes a single-column item with skill name before status");
+    expect(text).toContain("The UI must not expose an in-product folder editor, diff viewer, approve/request-change flow");
+    expect(text).not.toContain("isImpactApprovalActionEnabled(review, issues)");
+    expect(text).not.toContain("Approve for handoff");
   });
 
   it("documents the responsive and accessibility QA path for the Skills tab", () => {

@@ -2,7 +2,9 @@
 
 # Milestone 2 GitHub PR-Backed Skill Updates Implementation Plan
 
-**Status:** AUTOPLAN_REVISED
+**Status:** AUTOPLAN_APPROVED_AS_IS
+
+**Approved:** 2026-05-12. User accepted the final gate as-is.
 
 **Goal:** Replace the local approval/export loop with a GitHub PR-backed skill update loop. SkillLayer creates and tracks pull requests in each company's private skill repository, then shows updated skill names in the product Skills tab.
 
@@ -737,6 +739,8 @@ Then open the local web app and view the Skills tab seeded with `Lead_Qualificat
 
 ## Final Gate
 
+**Decision:** APPROVED_AS_IS on 2026-05-12.
+
 ### Auto-Decided
 
 - GitHub PR-backed flow replaces the Manager approval/export plan.
@@ -749,9 +753,13 @@ Then open the local web app and view the Skills tab seeded with `Lead_Qualificat
 
 **Canonical folder name:** The existing display label `Lead_Qualification_Skill` conflicts with the open Agent Skills naming rule. This plan keeps the display label but uses `lead-qualification-skill` as the package folder and `SKILL.md` name. Your original label stays visible to users; the repo package becomes compatible with Agent Skills clients.
 
+**Approved resolution:** Use `Lead_Qualification_Skill` as the product display label and `lead-qualification-skill` as the canonical Agent Skills package folder/name.
+
 ### Taste Choice
 
 **Meaning of "PR updated":** I recommend `updated_from_pr` = "SkillLayer observed a new PR head SHA." This is precise and avoids implying merge, approval, deploy, or runtime activation. A looser label like `updated` is shorter but easier to misread.
+
+**Approved resolution:** Use `updated_from_pr` for latest observed PR head SHA. Do not imply merge, deploy, approval, or runtime activation.
 
 ## Definition Of Done
 
@@ -773,4 +781,4 @@ Then open the local web app and view the Skills tab seeded with `Lead_Qualificat
 | Design | REVISED | Review workspace replaced by focused Skills tab. |
 | Engineering | REVISED | GitHub adapter, package validator, webhook sync, and no-content read models added. |
 | DX | REVISED | Fake-GitHub local path required before real private repo setup. |
-| Final Gate | PENDING_USER_CONFIRMATION | One challenge remains: canonical Agent Skills folder naming vs legacy display label. |
+| Final Gate | APPROVED_AS_IS | User accepted canonical Agent Skills folder naming plus legacy product display label. |

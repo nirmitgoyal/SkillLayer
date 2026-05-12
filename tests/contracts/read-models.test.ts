@@ -147,7 +147,7 @@ describe("PR-backed skills tab read model contracts", () => {
     displayName: "Lead_Qualification_Skill",
     agentSkillName: "lead-qualification-skill",
     status: "updated_from_pr",
-    repoFullName: "university-living/private-skills",
+    repoFullName: "skilllayer-synthetic/private-skills",
     prNumber: 42,
     latestObservedPrHeadSha: "abc1234def5678",
     updatedAt: "2026-05-12T04:05:00.000Z"

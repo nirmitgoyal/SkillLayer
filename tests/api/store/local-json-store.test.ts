@@ -36,6 +36,155 @@ describe("local JSON review store", () => {
     expect(reviews[0]?.currentVersionId).toBeTruthy();
   });
 
+  it("reset seeds deterministic PR-backed skill update store records", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual({
+      companyId: "org.synthetic",
+      repoProvider: "github",
+      repoFullName: "university-living/private-skills",
+      defaultBranch: "main",
+      skillsRoot: "skills",
+      installationId: "installation.synthetic.university-living",
+      active: true
+    });
+
+    expect(await store.getSkillUpdateRecord("update.budget.2026-05-11")).toEqual({
+      updateId: "update.budget.2026-05-11",
+      companyId: "org.synthetic",
+      status: "pr_created",
+      changedSkills: [
+        {
+          displayName: "Lead_Qualification_Skill",
+          agentSkillName: "lead-qualification-skill",
+          relativePath: "skills/lead-qualification-skill"
+        }
+      ],
+      validationSummaryHash: "sha256:33b18e1b80043d69ff8f916c84c97a27b81a1733d3627fabd7dcac5d1a6e7070",
+      repoFullName: "university-living/private-skills",
+      prNumber: 42,
+      prUrl: "https://github.com/university-living/private-skills/pull/42",
+      branchName: "skilllayer/update-budget-2026-05-11",
+      headSha: "1111111111111111111111111111111111111111",
+      latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
+      createdAt: "2026-05-11T04:00:00.000Z",
+      updatedAt: "2026-05-11T04:01:00.000Z",
+      lastSyncedAt: "2026-05-11T04:01:00.000Z"
+    });
+
+    expect(await store.getGithubWebhookDelivery("delivery.synthetic.pr.42.opened")).toEqual({
+      deliveryId: "delivery.synthetic.pr.42.opened",
+      event: "pull_request",
+      repoFullName: "university-living/private-skills",
+      prNumber: 42,
+      action: "opened",
+      headSha: "2222222222222222222222222222222222222222",
+      receivedAt: "2026-05-11T04:01:00.000Z"
+    });
+  });
+
+  it("upserts company repo configs by company ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const updated = await store.upsertCompanyRepoConfig({
+      companyId: "org.synthetic",
+      repoProvider: "github",
+      repoFullName: "university-living/private-skills-v2",
+      defaultBranch: "trunk",
+      skillsRoot: "skills",
+      active: false
+    });
+
+    expect(updated.repoFullName).toBe("university-living/private-skills-v2");
+    expect(updated.defaultBranch).toBe("trunk");
+    expect(await store.listCompanyRepoConfigs("org.synthetic")).toHaveLength(1);
+    expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual(updated);
+  });
+
+  it("upserts one skill update record per update ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const first = (await store.getSkillUpdateRecord("update.budget.2026-05-11"))!;
+    const updated = await store.upsertSkillUpdateRecord({
+      ...first,
+      status: "pr_updated",
+      latestObservedPrHeadSha: "3333333333333333333333333333333333333333",
+      updatedAt: "2026-05-11T04:02:00.000Z",
+      lastSyncedAt: "2026-05-11T04:02:00.000Z"
+    });
+
+    expect(updated.status).toBe("pr_updated");
+    expect(await store.listSkillUpdateRecords("org.synthetic")).toHaveLength(1);
+    expect((await store.getSkillUpdateRecord("update.budget.2026-05-11"))?.latestObservedPrHeadSha).toBe(
+      "3333333333333333333333333333333333333333"
+    );
+
+    await expect(
+      store.upsertSkillUpdateRecord({
+        ...updated,
+        companyId: "org.other"
+      })
+    ).rejects.toThrow("Skill update identity cannot change");
+  });
+
+  it("returns defensive copies from skill update store getters", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const config = (await store.getCompanyRepoConfig("org.synthetic"))!;
+    config.repoFullName = "mutated/private-skills";
+    expect((await store.getCompanyRepoConfig("org.synthetic"))?.repoFullName).toBe(
+      "university-living/private-skills"
+    );
+
+    const update = (await store.getSkillUpdateRecord("update.budget.2026-05-11"))!;
+    update.changedSkills[0]!.relativePath = "skills/mutated";
+    expect((await store.getSkillUpdateRecord("update.budget.2026-05-11"))?.changedSkills[0]?.relativePath).toBe(
+      "skills/lead-qualification-skill"
+    );
+  });
+
+  it("records GitHub webhook deliveries idempotently for replay protection", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const replay = await store.recordGithubWebhookDelivery({
+      deliveryId: "delivery.synthetic.pr.42.opened",
+      event: "pull_request",
+      repoFullName: "university-living/private-skills",
+      prNumber: 42,
+      action: "synchronize",
+      headSha: "3333333333333333333333333333333333333333",
+      receivedAt: "2026-05-11T04:02:00.000Z"
+    });
+
+    expect(replay).toMatchObject({ created: false });
+    expect(replay.delivery.action).toBe("opened");
+
+    const created = await store.recordGithubWebhookDelivery({
+      deliveryId: "delivery.synthetic.pr.42.synchronize",
+      event: "pull_request",
+      repoFullName: "university-living/private-skills",
+      prNumber: 42,
+      action: "synchronize",
+      headSha: "3333333333333333333333333333333333333333",
+      receivedAt: "2026-05-11T04:02:00.000Z"
+    });
+
+    expect(created).toMatchObject({ created: true });
+    expect((await store.getGithubWebhookDelivery("delivery.synthetic.pr.42.synchronize"))?.action).toBe(
+      "synchronize"
+    );
+  });
+
   it("rejects duplicate review IDs inside one org", async () => {
     const store = createLocalJsonStore({ root });
 

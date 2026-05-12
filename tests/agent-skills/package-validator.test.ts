@@ -119,6 +119,30 @@ describe("agent skill package validator", () => {
     expect(result.issues.some((issue) => issue.code === "UnexpectedPackageEntry" && issue.check_id === "allowed_entries")).toBe(true);
   });
 
+  it("fails ZIP archives with path traversal inside an allowed directory", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/resources/../../outside.md", content: "synthetic escaped notes\n" }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "UnsafeZipEntryPath" && issue.check_id === "zip_structure")).toBe(true);
+  });
+
+  it("passes ZIP archives with binary-looking files in allowed asset directories", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/assets/logo.bin", content: Buffer.from([0, 1, 2, 3]) }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("passed");
+    expect(result.issues).toEqual([]);
+  });
+
   it("blocks raw customer data patterns in ZIP text entries without echoing content", () => {
     const zip = createStoredZip([
       { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
@@ -174,7 +198,7 @@ function validSkillMd(): string {
 
 type ZipInputEntry = {
   path: string;
-  content: string;
+  content: string | Buffer;
 };
 
 function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
@@ -184,7 +208,7 @@ function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
 
   for (const entry of entries) {
     const name = Buffer.from(entry.path, "utf8");
-    const content = Buffer.from(entry.content, "utf8");
+    const content = typeof entry.content === "string" ? Buffer.from(entry.content, "utf8") : entry.content;
     const localHeader = Buffer.alloc(30 + name.length);
     localHeader.writeUInt32LE(0x04034b50, 0);
     localHeader.writeUInt16LE(20, 4);

@@ -133,6 +133,7 @@ export function validateAgentSkillZip(
   }
 
   if (entries.length > 0) {
+    validateZipEntryPaths(entries, issues);
     const rootResult = validateZipRoot(entries, strict, issues);
     skillFolderName = rootResult.skillFolderName;
     if (skillFolderName !== undefined && structure !== undefined) {
@@ -406,7 +407,8 @@ function validateZipRoot(
   strict: boolean,
   issues: AgentSkillPackageIssue[]
 ): { skillFolderName: string | undefined } {
-  const looseRootFiles = entries.filter((entry) => !entry.isDirectory && !entry.path.includes("/"));
+  const safeEntries = entries.filter((entry) => isSafeZipPath(entry.path));
+  const looseRootFiles = safeEntries.filter((entry) => !entry.isDirectory && !entry.path.includes("/"));
   for (const entry of looseRootFiles) {
     issues.push(
       issue({
@@ -422,7 +424,7 @@ function validateZipRoot(
   }
 
   const rootFolders = new Set<string>();
-  for (const entry of entries) {
+  for (const entry of safeEntries) {
     const [root] = entry.path.split("/");
     if (root !== undefined && root !== "") {
       rootFolders.add(root);
@@ -449,7 +451,7 @@ function validateZipRoot(
   }
   validateSkillRootName(skillFolderName, strict, issues);
 
-  if (!entries.some((entry) => !entry.isDirectory && entry.path === `${skillFolderName}/SKILL.md`)) {
+  if (!safeEntries.some((entry) => !entry.isDirectory && entry.path === `${skillFolderName}/SKILL.md`)) {
     issues.push(
       issue({
         code: "MissingZipSkillMd",
@@ -472,13 +474,15 @@ function validateZipSkillPackage(
   strict: boolean,
   issues: AgentSkillPackageIssue[]
 ): void {
-  const packageEntries = structure.entries.filter((entry) => entry.path === `${skillFolderName}/` || entry.path.startsWith(`${skillFolderName}/`));
+  const packageEntries = structure.entries.filter(
+    (entry) => isSafeZipPath(entry.path) && (entry.path === `${skillFolderName}/` || entry.path.startsWith(`${skillFolderName}/`))
+  );
   validateAllowedZipEntries(packageEntries, skillFolderName, issues);
 
   const skillMdPath = `${skillFolderName}/SKILL.md`;
   const skillMdEntry = packageEntries.find((entry) => !entry.isDirectory && entry.path === skillMdPath);
   if (skillMdEntry !== undefined) {
-    const text = readZipTextEntry(structure, skillMdEntry, issues);
+    const text = readZipTextEntry(structure, skillMdEntry, issues, { requiredText: true });
     if (text !== undefined) {
       validateSkillMdText(text, skillFolderName, strict, skillMdPath, issues);
     }
@@ -488,7 +492,10 @@ function validateZipSkillPackage(
     if (entry.isDirectory) {
       continue;
     }
-    const text = readZipTextEntry(structure, entry, issues);
+    if (entry.path === skillMdPath) {
+      continue;
+    }
+    const text = readZipTextEntry(structure, entry, issues, { requiredText: false });
     if (text === undefined) {
       continue;
     }
@@ -506,6 +513,39 @@ function validateZipSkillPackage(
       );
     }
   }
+}
+
+function validateZipEntryPaths(entries: readonly ZipEntrySummary[], issues: AgentSkillPackageIssue[]): void {
+  for (const entry of entries) {
+    if (isSafeZipPath(entry.path)) {
+      continue;
+    }
+
+    issues.push(
+      issue({
+        code: "UnsafeZipEntryPath",
+        check_id: "zip_structure",
+        severity: "error",
+        file: entry.path,
+        problem: "ZIP entry path is unsafe.",
+        why: "Agent skill ZIP entries must stay inside the single skill folder root and cannot use traversal, absolute paths, backslashes, drive prefixes, or empty path segments.",
+        fix: "Recreate the ZIP with normalized relative paths under the skill folder root."
+      })
+    );
+  }
+}
+
+function isSafeZipPath(path: string): boolean {
+  if (path === "" || path.startsWith("/") || path.startsWith("\\") || path.includes("\\") || /^[A-Za-z]:/.test(path)) {
+    return false;
+  }
+
+  const trimmedPath = path.endsWith("/") ? path.slice(0, -1) : path;
+  if (trimmedPath === "") {
+    return false;
+  }
+
+  return trimmedPath.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
 function validateAllowedZipEntries(entries: readonly ZipEntrySummary[], skillFolderName: string, issues: AgentSkillPackageIssue[]): void {
@@ -540,8 +580,16 @@ function validateAllowedZipEntries(entries: readonly ZipEntrySummary[], skillFol
   }
 }
 
-function readZipTextEntry(structure: ZipStructure, entry: ZipEntrySummary, issues: AgentSkillPackageIssue[]): string | undefined {
+function readZipTextEntry(
+  structure: ZipStructure,
+  entry: ZipEntrySummary,
+  issues: AgentSkillPackageIssue[],
+  options: { requiredText: boolean }
+): string | undefined {
   if (entry.uncompressedSize > maxZipTextEntryBytes) {
+    if (!options.requiredText) {
+      return undefined;
+    }
     issues.push(
       issue({
         code: "ZipEntryTooLarge",
@@ -559,15 +607,18 @@ function readZipTextEntry(structure: ZipStructure, entry: ZipEntrySummary, issue
   try {
     const bytes = structure.readEntryBytes(entry);
     if (bytes.includes(0)) {
+      if (!options.requiredText) {
+        return undefined;
+      }
       issues.push(
         issue({
           code: "BinaryZipEntry",
-          check_id: "pii_scan",
+          check_id: "skill_md",
           severity: "error",
           file: entry.path,
-          problem: "ZIP entry is binary or non-text.",
-          why: "The validator scans text entries so raw customer data cannot be hidden in package fixtures.",
-          fix: "Remove binary content or keep it outside package validation fixtures."
+          problem: "SKILL.md is binary or non-text.",
+          why: "Agent Skills packages require SKILL.md to be readable text with YAML frontmatter.",
+          fix: "Replace SKILL.md with a UTF-8 text file containing valid frontmatter."
         })
       );
       return undefined;

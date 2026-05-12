@@ -127,5 +127,5 @@ function findEndOfCentralDirectory(buffer: Buffer): number {
 }
 
 function normalizeZipPath(path: string): string {
-  return path.replaceAll("\\", "/").replace(/^\/+/, "");
+  return path;
 }

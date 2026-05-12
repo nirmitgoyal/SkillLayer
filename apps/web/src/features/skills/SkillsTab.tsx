@@ -6,44 +6,32 @@ import { SkillStatusPill } from "./SkillStatusPill";
 
 type SkillsTabProps = {
   token: SessionToken;
-  onLoaded?: () => void;
   onError?: (message: string) => void;
 };
 
 const refreshIntervalMs = 3_000;
 
-function formatUpdatedAt(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(date);
-}
-
-function shortSha(value: string): string {
-  return value.slice(0, 7);
-}
-
 function skillIdentity(skill: SkillListItem): string {
   return `${skill.repoFullName}#${skill.prNumber}:${skill.agentSkillName}`;
 }
 
-export function SkillsTab({ token, onLoaded, onError }: SkillsTabProps) {
+export function SkillsTab({ token, onError }: SkillsTabProps) {
   const [skills, setSkills] = useState<SkillListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const requestGeneration = useRef(0);
+  const inFlight = useRef(false);
+  const pollTimeout = useRef<number | undefined>(undefined);
 
   const refresh = useCallback(
     async (options: { showLoading: boolean }) => {
+      if (inFlight.current) {
+        return;
+      }
+
       const generation = requestGeneration.current + 1;
       requestGeneration.current = generation;
+      inFlight.current = true;
 
       if (options.showLoading) {
         setIsLoading(true);
@@ -57,7 +45,6 @@ export function SkillsTab({ token, onLoaded, onError }: SkillsTabProps) {
         }
 
         setSkills(response.items);
-        onLoaded?.();
       } catch (loadError) {
         if (requestGeneration.current !== generation) {
           return;
@@ -68,20 +55,36 @@ export function SkillsTab({ token, onLoaded, onError }: SkillsTabProps) {
         onError?.(message);
       } finally {
         if (requestGeneration.current === generation) {
+          inFlight.current = false;
+        }
+
+        if (requestGeneration.current === generation) {
           setIsLoading(false);
         }
       }
     },
-    [onError, onLoaded, token]
+    [onError, token]
   );
 
   useEffect(() => {
-    void refresh({ showLoading: true });
-    const intervalId = window.setInterval(() => void refresh({ showLoading: false }), refreshIntervalMs);
+    let cancelled = false;
+
+    async function poll(showLoading: boolean): Promise<void> {
+      await refresh({ showLoading });
+      if (!cancelled) {
+        pollTimeout.current = window.setTimeout(() => void poll(false), refreshIntervalMs);
+      }
+    }
+
+    void poll(true);
 
     return () => {
-      window.clearInterval(intervalId);
+      cancelled = true;
+      if (pollTimeout.current !== undefined) {
+        window.clearTimeout(pollTimeout.current);
+      }
       requestGeneration.current += 1;
+      inFlight.current = false;
     };
   }, [refresh]);
 
@@ -110,16 +113,9 @@ export function SkillsTab({ token, onLoaded, onError }: SkillsTabProps) {
           <div className="skills-row" key={skillIdentity(skill)}>
             <div className="skills-row__name">
               <span className="skills-row__display-name">{skill.displayName}</span>
-              <span className="skills-row__agent-name">{skill.agentSkillName}</span>
             </div>
             <div className="skills-row__status">
               <SkillStatusPill status={skill.status} />
-            </div>
-            <div className="skills-row__meta" aria-label={`${skill.displayName} PR metadata`}>
-              <span>{skill.repoFullName}</span>
-              <span>PR #{skill.prNumber}</span>
-              <span>{shortSha(skill.latestObservedPrHeadSha)}</span>
-              <time dateTime={skill.updatedAt}>{formatUpdatedAt(skill.updatedAt)}</time>
             </div>
           </div>
         ))}

@@ -7,8 +7,10 @@ const apiBaseUrl = process.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
 const localDevAuth = { authorization: "Bearer local-dev" };
 const webhookSecret = process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET ?? "local-dev-synthetic-webhook-secret";
 const skillName = "Lead_Qualification_Skill";
+const agentSkillName = "lead-qualification-skill";
+const repoFullName = "skilllayer-synthetic/private-skills";
 const forbiddenUiCopy =
-  /SKILL\.md|skill_contract\.json|approval\.md|Diff|File content|Approve|Request changes|Export approved artifact|raw CRM|raw payload/i;
+  /SKILL\.md|skill_contract\.json|approval\.md|Diff|File content|Approve|Request changes|Export approved artifact|raw CRM|raw payload|PR #\d+/i;
 
 async function resetSyntheticState(request: APIRequestContext) {
   const response = await request.post(`${apiBaseUrl}/api/reviews/import`, { headers: localDevAuth });
@@ -23,7 +25,7 @@ async function createPrOpenSkillUpdate(request: APIRequestContext, updateId: str
       changedSkills: [
         {
           displayName: skillName,
-          agentSkillName: "lead-qualification-skill",
+          agentSkillName,
           relativePath: "skills/lead-qualification-skill"
         }
       ],
@@ -63,6 +65,12 @@ async function openSkillsTab(page: Page) {
   await expect(page.getByRole("heading", { name: "Skills", exact: true })).toBeVisible();
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolveDelay) => {
+    setTimeout(resolveDelay, ms);
+  });
+}
+
 test.beforeEach(async ({ request }) => {
   await resetSyntheticState(request);
 });
@@ -71,7 +79,11 @@ test("Skills tab shows names-only rows without review workspace controls", async
   await openSkillsTab(page);
 
   await expect(page.getByText(skillName).first()).toBeVisible();
+  await expect(page.getByText("Updated from PR").first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText(forbiddenUiCopy);
+  await expect(page.locator("body")).not.toContainText(agentSkillName);
+  await expect(page.locator("body")).not.toContainText(repoFullName);
+  await expect(page.locator("body")).not.toContainText(/[a-f0-9]{40}/i);
   await expect(page.locator("textarea")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /approve|request changes|export approved artifact/i })).toHaveCount(0);
 });
@@ -81,9 +93,12 @@ test("Skills tab polls PR status from PR open to Updated from PR", async ({ page
 
   await openSkillsTab(page);
 
-  const row = page.locator(".skills-row").filter({ hasText: `PR #${update.result.prNumber}` });
+  const row = page.locator(".skills-row").first();
   await expect(row).toContainText(skillName);
   await expect(row).toContainText("PR open");
+  await expect(row).not.toContainText(agentSkillName);
+  await expect(row).not.toContainText(update.result.repoFullName);
+  await expect(row).not.toContainText(`PR #${update.result.prNumber}`);
 
   await sendPullRequestWebhook(request, {
     repoFullName: update.result.repoFullName,
@@ -92,6 +107,36 @@ test("Skills tab polls PR status from PR open to Updated from PR", async ({ page
   });
 
   await expect(row).toContainText("Updated from PR", { timeout: 6_000 });
+});
+
+test("Skills tab does not overlap polling when /api/skills is slow", async ({ page }) => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let requestCount = 0;
+
+  await openSkillsTab(page);
+  await expect(page.getByText(skillName).first()).toBeVisible();
+
+  await page.route("**/api/skills", async (route) => {
+    inFlight++;
+    requestCount++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+
+    try {
+      await delay(3_500);
+      const response = await route.fetch();
+      await route.fulfill({ response });
+    } finally {
+      inFlight--;
+    }
+  });
+
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText(skillName).first()).toBeVisible({ timeout: 8_000 });
+  await delay(4_000);
+
+  expect(requestCount).toBeGreaterThan(0);
+  expect(maxInFlight).toBe(1);
 });
 
 test("mobile keeps skill name and status visible without horizontal scrolling", async ({ page }, testInfo) => {

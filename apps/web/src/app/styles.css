@@ -153,7 +153,7 @@ h2 {
   display: grid;
   min-width: 0;
   min-height: 72px;
-  grid-template-columns: minmax(180px, 1.15fr) minmax(128px, auto) minmax(260px, 1.25fr);
+  grid-template-columns: minmax(180px, 1fr) minmax(128px, auto);
   gap: 12px;
   align-items: center;
   border-bottom: 1px solid #202b38;
@@ -164,8 +164,7 @@ h2 {
   border-bottom: 0;
 }
 
-.skills-row__name,
-.skills-row__meta {
+.skills-row__name {
   display: grid;
   min-width: 0;
   gap: 3px;
@@ -177,23 +176,10 @@ h2 {
   font-weight: 700;
 }
 
-.skills-row__agent-name,
-.skills-row__meta {
-  color: #aab8c8;
-  font-size: 0.9rem;
-}
-
-.skills-row__agent-name,
-.skills-row__meta span,
-.skills-row__meta time {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .skills-row__status {
   display: flex;
   min-width: 0;
-  justify-content: flex-start;
+  justify-content: flex-end;
 }
 
 .section-heading {
@@ -727,6 +713,7 @@ h2 {
 
   .skills-row {
     gap: 8px;
+    align-items: start;
   }
 
   .artifact-editor__textarea,

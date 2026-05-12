@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Login } from "../features/auth/Login";
 import { SkillsTab } from "../features/skills/SkillsTab";
@@ -11,6 +11,7 @@ export function App() {
   const [user, setUser] = useState<LocalUser | undefined>(undefined);
   const [notice, setNotice] = useState("");
   const requestGeneration = useRef(0);
+  const handleSkillsError = useCallback((message: string) => setNotice(message), []);
 
   useEffect(() => {
     const generation = requestGeneration.current + 1;
@@ -40,7 +41,7 @@ export function App() {
           <span>{user?.roles.join(", ") ?? "dev"}</span>
         </div>
       </header>
-      <SkillsTab token={token} onError={(message) => setNotice(message)} />
+      <SkillsTab token={token} onError={handleSkillsError} />
       <div className="live-region" role="status" aria-live="polite">
         {notice}
       </div>

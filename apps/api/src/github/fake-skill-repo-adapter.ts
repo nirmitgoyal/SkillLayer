@@ -1,4 +1,9 @@
-import type { SkillRepoAdapter, SkillRepoPr, SkillRepoPrInput } from "./skill-repo-adapter.js";
+import {
+  getSkillRepoUpdateBranchName,
+  type SkillRepoAdapter,
+  type SkillRepoPr,
+  type SkillRepoPrInput
+} from "./skill-repo-adapter.js";
 import { SkillRepoAdapterError } from "./skill-repo-adapter.js";
 
 const syntheticHeadSha = "1111111111111111111111111111111111111111";
@@ -9,20 +14,21 @@ export class FakeSkillRepoAdapter implements SkillRepoAdapter {
 
   async createOrUpdateSkillPr(input: SkillRepoPrInput): Promise<SkillRepoPr> {
     const repoFullName = `${input.repo.owner}/${input.repo.name}`;
-    const identity = `${input.companyId}:${repoFullName}:${input.updateId}:${input.branchName}`;
+    const branchName = getSkillRepoUpdateBranchName(input.updateId);
+    const identity = `${input.companyId}:${repoFullName}:${input.updateId}`;
     const existing = this.prsByIdentity.get(identity);
 
     if (existing) {
       return { ...existing };
     }
 
-    const prNumber = deterministicPrNumber(input.updateId, input.branchName);
+    const prNumber = deterministicPrNumber(input.updateId);
     const pr: SkillRepoPr = {
       provider: "github",
       repoFullName,
       prNumber,
       prUrl: `https://github.com/${repoFullName}/pull/${prNumber}`,
-      branchName: input.branchName,
+      branchName,
       baseBranch: input.repo.defaultBranch,
       headSha: syntheticHeadSha,
       state: "open"
@@ -48,15 +54,14 @@ function prIdentity(repoFullName: string, prNumber: number): string {
   return `${repoFullName}#${prNumber}`;
 }
 
-function deterministicPrNumber(updateId: string, branchName: string): number {
-  if (updateId === "update.budget.2026-05-11" && branchName === "skilllayer/update-budget-2026-05-11") {
+function deterministicPrNumber(updateId: string): number {
+  if (updateId === "update.budget.2026-05-11") {
     return 42;
   }
 
-  const source = `${updateId}:${branchName}`;
   let hash = 0;
 
-  for (const character of source) {
+  for (const character of updateId) {
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   }
 

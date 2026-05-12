@@ -1,5 +1,9 @@
 import type { SkillRepoAdapter, SkillRepoPr, SkillRepoPrInput } from "./skill-repo-adapter.js";
-import { SkillRepoAdapterError, type SkillRepoAdapterErrorCode } from "./skill-repo-adapter.js";
+import {
+  getSkillRepoUpdateBranchName,
+  SkillRepoAdapterError,
+  type SkillRepoAdapterErrorCode
+} from "./skill-repo-adapter.js";
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -53,10 +57,11 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
   }
 
   async createOrUpdateSkillPr(input: SkillRepoPrInput): Promise<SkillRepoPr> {
-    const existingPr = await this.findOpenPullRequest(input);
+    const branchName = getSkillRepoUpdateBranchName(input.updateId);
+    const existingPr = await this.findOpenPullRequest(input, branchName);
 
-    await this.ensureBranch(input, existingPr !== undefined);
-    await this.putSkillFiles(input);
+    await this.ensureBranch(input, branchName, existingPr !== undefined);
+    await this.putSkillFiles(input, branchName);
 
     if (existingPr) {
       const updated = await this.requestJson<GitHubPullRequestResponse>(
@@ -77,7 +82,7 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
       {
         title: input.summary.title,
         body: input.summary.body,
-        head: input.branchName,
+        head: branchName,
         base: input.repo.defaultBranch,
         maintainer_can_modify: false
       }
@@ -96,10 +101,13 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     return toSkillRepoPr(repoFullName, pr);
   }
 
-  private async findOpenPullRequest(input: SkillRepoPrInput): Promise<GitHubPullRequestResponse | undefined> {
+  private async findOpenPullRequest(
+    input: SkillRepoPrInput,
+    branchName: string
+  ): Promise<GitHubPullRequestResponse | undefined> {
     const path =
       `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/pulls` +
-      `?head=${encodeURIComponent(`${input.repo.owner}:${input.branchName}`)}&state=open`;
+      `?head=${encodeURIComponent(`${input.repo.owner}:${branchName}`)}&state=open`;
     const prs = await this.requestJson<GitHubPullRequestResponse[]>("GET", path);
 
     if (!Array.isArray(prs)) {
@@ -109,7 +117,11 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     return prs[0];
   }
 
-  private async ensureBranch(input: SkillRepoPrInput, branchAlreadyHasOpenPr: boolean): Promise<void> {
+  private async ensureBranch(
+    input: SkillRepoPrInput,
+    branchName: string,
+    branchAlreadyHasOpenPr: boolean
+  ): Promise<void> {
     if (branchAlreadyHasOpenPr) {
       return;
     }
@@ -130,7 +142,7 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
         "POST",
         `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/git/refs`,
         {
-          ref: `refs/heads/${input.branchName}`,
+          ref: `refs/heads/${branchName}`,
           sha: baseRef.object.sha
         }
       );
@@ -143,13 +155,13 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     }
   }
 
-  private async putSkillFiles(input: SkillRepoPrInput): Promise<void> {
+  private async putSkillFiles(input: SkillRepoPrInput, branchName: string): Promise<void> {
     for (const file of input.skillFolders.flatMap((folder) => folder.files)) {
-      const sha = await this.getExistingFileSha(input, file.path);
+      const sha = await this.getExistingFileSha(input, branchName, file.path);
       const body: { message: string; content: string; branch: string; sha?: string } = {
         message: `SkillLayer update ${input.updateId}: ${file.path}`,
         content: Buffer.from(file.content, "utf8").toString("base64"),
-        branch: input.branchName
+        branch: branchName
       };
 
       if (sha) {
@@ -166,13 +178,17 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     }
   }
 
-  private async getExistingFileSha(input: SkillRepoPrInput, path: string): Promise<string | undefined> {
+  private async getExistingFileSha(
+    input: SkillRepoPrInput,
+    branchName: string,
+    path: string
+  ): Promise<string | undefined> {
     try {
       const existing = await this.requestJson<GitHubContentResponse>(
         "GET",
         `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/contents/${encodePath(
           path
-        )}?ref=${encodeURIComponent(input.branchName)}`
+        )}?ref=${encodeURIComponent(branchName)}`
       );
 
       if (!isGitHubContentResponse(existing)) {

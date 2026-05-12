@@ -41,7 +41,7 @@ describe("fake skill repo adapter", () => {
       repoFullName: "skilllayer-synthetic/private-skills",
       prNumber: 42,
       prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
-      branchName: "skilllayer/update-budget-2026-05-11",
+      branchName: "skilllayer/update-update.budget.2026-05-11",
       baseBranch: "main",
       headSha: "1111111111111111111111111111111111111111",
       state: "open"
@@ -54,6 +54,7 @@ describe("fake skill repo adapter", () => {
     const first = await adapter.createOrUpdateSkillPr(input);
     const second = await adapter.createOrUpdateSkillPr({
       ...input,
+      branchName: "caller/supplied-different-branch",
       summary: {
         ...input.summary,
         body: "Updated synthetic summary."

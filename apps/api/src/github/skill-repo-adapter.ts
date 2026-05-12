@@ -39,6 +39,21 @@ export interface SkillRepoAdapter {
   getPullRequest(repoFullName: string, prNumber: number): Promise<SkillRepoPr>;
 }
 
+export function getSkillRepoUpdateBranchName(updateId: string): string {
+  const normalizedUpdateId = updateId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .replace(/-{2,}/g, "-");
+
+  if (normalizedUpdateId === "") {
+    throw new SkillRepoAdapterError("github_invalid_response", "Skill update ID cannot produce a branch name.");
+  }
+
+  return `skilllayer/update-${normalizedUpdateId}`;
+}
+
 export const skillRepoAdapterErrorCodes = [
   "github_config_missing",
   "github_request_failed",

@@ -64,7 +64,7 @@ describe("GitHub skill repo adapter contract", () => {
     const pr = prResponse();
     let pullListCalls = 0;
     const fetch = createFetchMock((url, init) => {
-      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-budget-2026-05-11&state=open")) {
+      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-update.budget.2026-05-11&state=open")) {
         pullListCalls += 1;
         return jsonResponse(pullListCalls === 1 ? [] : [pr]);
       }
@@ -74,7 +74,7 @@ describe("GitHub skill repo adapter contract", () => {
       }
 
       if (url.endsWith("/git/refs") && init.method === "POST") {
-        return jsonResponse({ ref: "refs/heads/skilllayer/update-budget-2026-05-11" }, 201);
+        return jsonResponse({ ref: "refs/heads/skilllayer/update-update.budget.2026-05-11" }, 201);
       }
 
       if (url.includes("/contents/skills/lead-qualification-skill/SKILL.md?ref=")) {
@@ -102,8 +102,14 @@ describe("GitHub skill repo adapter contract", () => {
       allowInTests: true
     });
 
-    const first = await adapter.createOrUpdateSkillPr(input);
-    const second = await adapter.createOrUpdateSkillPr(input);
+    const first = await adapter.createOrUpdateSkillPr({
+      ...input,
+      branchName: "caller/supplied-branch"
+    });
+    const second = await adapter.createOrUpdateSkillPr({
+      ...input,
+      branchName: "caller/supplied-different-branch"
+    });
 
     expect(second).toEqual(first);
     expect(first).toEqual({
@@ -111,7 +117,7 @@ describe("GitHub skill repo adapter contract", () => {
       repoFullName: "skilllayer-synthetic/private-skills",
       prNumber: 42,
       prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
-      branchName: "skilllayer/update-budget-2026-05-11",
+      branchName: "skilllayer/update-update.budget.2026-05-11",
       baseBranch: "main",
       headSha: "2222222222222222222222222222222222222222",
       state: "open"
@@ -119,6 +125,9 @@ describe("GitHub skill repo adapter contract", () => {
     expect(fetch.calls.filter((call) => call.url.endsWith("/pulls") && call.init.method === "POST")).toHaveLength(1);
     expect(fetch.calls.filter((call) => call.url.endsWith("/git/refs") && call.init.method === "POST")).toHaveLength(1);
     expect(fetch.calls.filter((call) => call.url.endsWith("/pulls/42") && call.init.method === "PATCH")).toHaveLength(1);
+    expect(fetch.calls.some((call) => call.url.includes("caller") || String(call.init.body ?? "").includes("caller"))).toBe(
+      false
+    );
     expect(fetch.calls.every((call) => call.init.headers.authorization === "Bearer token")).toBe(true);
   });
 
@@ -175,7 +184,7 @@ function prResponse() {
     state: "open",
     base: { ref: "main" },
     head: {
-      ref: "skilllayer/update-budget-2026-05-11",
+      ref: "skilllayer/update-update.budget.2026-05-11",
       sha: "2222222222222222222222222222222222222222"
     }
   };

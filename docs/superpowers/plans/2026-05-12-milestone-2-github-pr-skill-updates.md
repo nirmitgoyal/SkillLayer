@@ -1,4 +1,4 @@
-<!-- /autoplan restore point: /Users/nirmit/.gstack/projects/parthgupta812-SkillLayer/main-autoplan-restore-20260512-134344.md -->
+<!-- autoplan restore point: omitted -->
 
 # Milestone 2 GitHub PR-Backed Skill Updates Implementation Plan
 

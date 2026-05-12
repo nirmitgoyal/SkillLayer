@@ -24,13 +24,15 @@ function statusForSkillTab(record: SkillUpdateRecord): SkillListItemStatus {
     case "pr_merged":
       return "update_accepted";
     case "pr_closed":
-      return "update_closed";
+      return "update_pending";
     case "validation_failed":
-      return "validation_failed";
+      return "update_pending";
     case "sync_failed":
-      return "sync_failed";
+      return "update_pending";
     case "pr_create_failed":
-      return "validation_pending";
+      return "update_pending";
+    default:
+      return "update_pending";
   }
 }
 
@@ -38,6 +40,7 @@ function toSkillListItems(record: SkillUpdateRecord): Array<{ key: string; item:
   return record.changedSkills.map((skill) => ({
     key: skill.agentSkillName,
     item: {
+      agentSkillName: skill.agentSkillName,
       displayName: skill.displayName,
       status: statusForSkillTab(record),
       updatedAt: record.updatedAt

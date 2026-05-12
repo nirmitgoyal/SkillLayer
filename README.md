@@ -126,8 +126,11 @@ http://127.0.0.1:5173
 Create a synthetic fake-GitHub skill update:
 
 ```bash
+# Set your token in the environment (for local dev, use "local-dev")
+export DEV_TOKEN="local-dev"
+
 curl -sS -X POST http://127.0.0.1:4173/api/skill-updates \
-  -H 'authorization: Bearer local-dev' \
+  -H "authorization: Bearer ${DEV_TOKEN}" \
   -H 'content-type: application/json' \
   -d '{
     "updateId": "update.readme-smoke.2026-05-12",

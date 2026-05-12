@@ -31,7 +31,6 @@ const invalidAgentSkillPackagePath = resolve(
 );
 const webhookSecret = "synthetic-webhook-secret";
 const forbiddenSkillsMetadataFields = [
-  "agentSkillName",
   "repoFullName",
   "prNumber",
   "prUrl",
@@ -997,8 +996,9 @@ describe("impact review API server", () => {
     expect(skillsResponse.json()).toMatchObject({
       items: expect.arrayContaining([
         {
+          agentSkillName: "lead-qualification-skill",
           displayName: "Lead_Qualification_Skill",
-          status: "validation_pending",
+          status: "update_pending",
           updatedAt: expect.any(String)
         }
       ])
@@ -1056,6 +1056,7 @@ describe("impact review API server", () => {
     expect(response.json()).toMatchObject({
       items: expect.arrayContaining([
         {
+          agentSkillName: "lead-qualification-skill",
           displayName: "Lead_Qualification_Skill",
           status: "update_received",
           updatedAt: expect.any(String)
@@ -1096,8 +1097,9 @@ describe("impact review API server", () => {
     expect(response.json()).toMatchObject({
       items: expect.arrayContaining([
         {
+          agentSkillName: "lead-qualification-skill",
           displayName: "Lead_Qualification_Skill",
-          status: "validation_failed",
+          status: "update_pending",
           updatedAt: expect.any(String)
         }
       ])

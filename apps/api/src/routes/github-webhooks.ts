@@ -34,6 +34,9 @@ function safeHeaderValue(value: string | string[] | undefined): string | undefin
 }
 
 function payloadBytes(body: unknown): Buffer {
+  if (body === undefined || body === null) {
+    return Buffer.from("", "utf8");
+  }
   return Buffer.from(typeof body === "string" ? body : JSON.stringify(body), "utf8");
 }
 

@@ -831,16 +831,19 @@ function addBinaryZipEntryIssue(
 }
 
 function parseSkillMdFrontmatter(text: string): SkillMdFrontmatter | null {
-  if (!text.startsWith("---\n")) {
+  // Normalize CRLF to LF for cross-platform compatibility
+  const normalizedText = text.replace(/\r\n/g, "\n");
+
+  if (!normalizedText.startsWith("---\n")) {
     return null;
   }
 
-  const end = text.indexOf("\n---", 4);
+  const end = normalizedText.indexOf("\n---", 4);
   if (end === -1) {
     return null;
   }
 
-  const frontmatterText = text.slice(4, end);
+  const frontmatterText = normalizedText.slice(4, end);
   const frontmatter: SkillMdFrontmatter = {};
 
   for (const line of frontmatterText.split("\n")) {

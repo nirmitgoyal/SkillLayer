@@ -129,6 +129,24 @@ function findEndOfCentralDirectory(buffer: Buffer): number {
 
   for (let offset = buffer.length - 22; offset >= start; offset -= 1) {
     if (buffer.readUInt32LE(offset) === endOfCentralDirectorySignature) {
+      // Validate that the EOCD record fits within the buffer
+      if (offset + 22 > buffer.length) {
+        continue;
+      }
+
+      // Read the comment length from the EOCD record
+      const commentLength = buffer.readUInt16LE(offset + 20);
+
+      // Ensure the entire EOCD record (including comment) fits in the buffer
+      if (offset + 22 + commentLength > buffer.length) {
+        continue;
+      }
+
+      // Optionally check that comment length is within search bounds
+      if (commentLength > maxEndOfCentralDirectorySearchBytes) {
+        continue;
+      }
+
       return offset;
     }
   }
@@ -137,5 +155,32 @@ function findEndOfCentralDirectory(buffer: Buffer): number {
 }
 
 function normalizeZipPath(path: string): string {
-  return path;
+  // Convert backslashes to forward slashes
+  let normalized = path.replace(/\\/g, "/");
+
+  // Collapse duplicate slashes
+  normalized = normalized.replace(/\/+/g, "/");
+
+  // Remove leading slashes to ensure relative paths
+  normalized = normalized.replace(/^\/+/, "");
+
+  // Split into segments and filter out empty segments and "." segments
+  // Keep ".." segments so they can be validated by isSafeZipPath
+  const segments = normalized.split("/").filter((segment) => segment !== "" && segment !== ".");
+
+  // Reject paths that would escape above the root
+  // This happens when we have leading ".." segments after filtering
+  let depth = 0;
+  for (const segment of segments) {
+    if (segment === "..") {
+      depth--;
+      if (depth < 0) {
+        throw new Error(`Unsafe ZIP path: ${path} attempts to traverse above archive root`);
+      }
+    } else {
+      depth++;
+    }
+  }
+
+  return segments.join("/");
 }

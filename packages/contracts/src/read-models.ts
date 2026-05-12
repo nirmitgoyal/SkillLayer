@@ -80,6 +80,7 @@ export const skillListItemStatuses = [
 
 export const skillListItemSchema = z
   .object({
+    agentSkillName: skillUpdatePrFieldSchemas.agentSkillName,
     displayName: skillUpdatePrFieldSchemas.displayName,
     status: z.enum(skillListItemStatuses),
     updatedAt: z.iso.datetime({ offset: true })

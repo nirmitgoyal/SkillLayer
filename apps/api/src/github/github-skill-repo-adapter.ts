@@ -13,6 +13,7 @@ export interface GitHubSkillRepoAdapterConfig {
   apiBaseUrl?: string;
   env?: Record<string, string | undefined>;
   allowInTests?: boolean;
+  requestTimeoutMs?: number;
 }
 
 interface GitHubPullRequestResponse {
@@ -51,6 +52,7 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
   private readonly fetch: FetchLike;
   private readonly tokenProvider: () => Promise<string>;
   private readonly apiBaseUrl: string;
+  private readonly requestTimeoutMs: number;
 
   constructor(config: GitHubSkillRepoAdapterConfig) {
     const env = config.env ?? process.env;
@@ -69,6 +71,7 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     this.fetch = config.fetch;
     this.tokenProvider = config.tokenProvider;
     this.apiBaseUrl = (config.apiBaseUrl ?? "https://api.github.com").replace(/\/+$/, "");
+    this.requestTimeoutMs = config.requestTimeoutMs ?? 15000;
   }
 
   async createOrUpdateSkillPr(input: SkillRepoPrInput): Promise<SkillRepoPr> {
@@ -295,6 +298,9 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
 
     let response: Response;
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+
     const request: RequestInit = {
       method,
       headers: {
@@ -302,7 +308,8 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
         "x-github-api-version": "2022-11-28"
-      }
+      },
+      signal: controller.signal
     };
 
     if (body !== undefined) {
@@ -311,7 +318,12 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
 
     try {
       response = await this.fetch(`${this.apiBaseUrl}${path}`, request);
+      clearTimeout(timeoutId);
     } catch (error) {
+      clearTimeout(timeoutId);
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new SkillRepoAdapterError("github_request_timeout", "GitHub request timed out.", { cause: error });
+      }
       throw new SkillRepoAdapterError("github_request_failed", "GitHub request failed.", { cause: error });
     }
 

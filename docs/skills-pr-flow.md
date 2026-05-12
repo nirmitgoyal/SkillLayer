@@ -106,8 +106,11 @@ http://127.0.0.1:5173
 Create a synthetic PR-backed skill update:
 
 ```bash
+# Set your token in the environment (for local dev, use "local-dev")
+export SKILL_UPDATES_TOKEN="local-dev"
+
 curl -sS -X POST http://127.0.0.1:4173/api/skill-updates \
-  -H 'authorization: Bearer local-dev' \
+  -H "authorization: Bearer ${SKILL_UPDATES_TOKEN}" \
   -H 'content-type: application/json' \
   -d '{
     "updateId": "update.docs-smoke.2026-05-12",

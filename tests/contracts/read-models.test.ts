@@ -144,6 +144,7 @@ describe("impact review read model contracts", () => {
 
 describe("PR-backed skills tab read model contracts", () => {
   const skillListItem = {
+    agentSkillName: "lead-qualification-skill",
     displayName: "Lead_Qualification_Skill",
     status: "update_received",
     updatedAt: "2026-05-12T04:05:00.000Z"
@@ -156,14 +157,6 @@ describe("PR-backed skills tab read model contracts", () => {
   });
 
   it("keeps PR metadata out of Skills tab responses", () => {
-    expect(() =>
-      parseSkillListItem({
-        ...skillListItem,
-        agentSkillName: "lead-qualification-skill",
-        repoFullName: "skilllayer-synthetic/private-skills"
-      })
-    ).toThrow();
-
     expect(() =>
       parseSkillListItem({
         ...skillListItem,

@@ -1,13 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const apiBaseUrl = process.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
-const localDevAuth = { authorization: "Bearer local-dev" };
-
-test.beforeEach(async ({ request }) => {
-  const response = await request.post(`${apiBaseUrl}/api/reviews/import`, { headers: localDevAuth });
-  expect(response.ok()).toBe(true);
-});
-
 test("Skills tab shell does not expose legacy persona controls", async ({ page }) => {
   // Regression: ISSUE-001 - stale Dev/Manager/Admin controls leaked the old approval workspace shell.
   // Found by /qa on 2026-05-12

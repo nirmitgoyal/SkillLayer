@@ -35,8 +35,24 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   const app = Fastify({ logger: false });
   const store = createLocalJsonStore({ root: options.storeRoot });
   const allowedOrigins = new Set(options.allowedOrigins ?? defaultAllowedOrigins);
-  const skillRepoAdapter = options.skillRepoAdapter ?? new FakeSkillRepoAdapter();
+  const nodeEnv = process.env.NODE_ENV;
+  const isProduction = nodeEnv === "production";
+  const isLocalDev = nodeEnv === "development" || nodeEnv === "test" || process.env.LOCAL_DEV === "true" || !nodeEnv;
+
+  let skillRepoAdapter: SkillRepoAdapter;
+  if (options.skillRepoAdapter !== undefined) {
+    skillRepoAdapter = options.skillRepoAdapter;
+  } else if (isLocalDev) {
+    skillRepoAdapter = new FakeSkillRepoAdapter();
+  } else {
+    throw new Error("skillRepoAdapter is required in production environments. Set NODE_ENV=development or LOCAL_DEV=true for local development with FakeSkillRepoAdapter.");
+  }
+
   const githubWebhookSecret = options.githubWebhookSecret ?? process.env.SKILLLAYER_GITHUB_WEBHOOK_SECRET;
+
+  if (isProduction && !githubWebhookSecret) {
+    throw new Error("githubWebhookSecret is required in production environments. Set SKILLLAYER_GITHUB_WEBHOOK_SECRET or pass it in options.");
+  }
 
   if (options.resetOnStart ?? true) {
     await resetLocalJsonStore(store);

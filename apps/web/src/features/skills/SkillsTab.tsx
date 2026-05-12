@@ -16,7 +16,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 function skillIdentity(skill: SkillListItem): string {
-  return skill.displayName;
+  return skill.agentSkillName;
 }
 
 export function SkillsTab({ token, onError }: SkillsTabProps) {

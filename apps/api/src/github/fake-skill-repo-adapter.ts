@@ -35,23 +35,25 @@ export class FakeSkillRepoAdapter implements SkillRepoAdapter {
     };
 
     this.prsByIdentity.set(identity, pr);
-    this.prsByNumber.set(prIdentity(repoFullName, pr.prNumber), pr);
+    this.prsByNumber.set(prIdentity(repoFullName, pr.prNumber, input.updateId), pr);
     return { ...pr };
   }
 
   async getPullRequest(repoFullName: string, prNumber: number): Promise<SkillRepoPr> {
-    const pr = this.prsByNumber.get(prIdentity(repoFullName, prNumber));
-
-    if (!pr) {
-      throw new SkillRepoAdapterError("github_not_found", "Pull request was not found.");
+    // For getPullRequest, we need to search since we don't have the updateId
+    // This is acceptable for the fake adapter used in testing
+    for (const [key, pr] of this.prsByNumber.entries()) {
+      if (pr.repoFullName === repoFullName && pr.prNumber === prNumber) {
+        return { ...pr };
+      }
     }
 
-    return { ...pr };
+    throw new SkillRepoAdapterError("github_not_found", "Pull request was not found.");
   }
 }
 
-function prIdentity(repoFullName: string, prNumber: number): string {
-  return `${repoFullName}#${prNumber}`;
+function prIdentity(repoFullName: string, prNumber: number, updateId: string): string {
+  return `${repoFullName}#${prNumber}:${updateId}`;
 }
 
 function deterministicPrNumber(updateId: string): number {

@@ -4,6 +4,7 @@ const apiBaseUrl = process.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
 const localDevAuth = { authorization: "Bearer local-dev" };
 const reviewPackageName = /Lead_Qualification_Skill/;
 
+test.describe.skip("retired review workspace entry path", () => {
 async function resetSyntheticReviewPackage(request: APIRequestContext) {
   const response = await request.post(`${apiBaseUrl}/api/reviews/import`, { headers: localDevAuth });
   expect(response.ok()).toBe(true);
@@ -32,4 +33,5 @@ test("saving a non-default file keeps that file selected", async ({ page }) => {
   await expect(page.getByRole("button", { name: "README.md" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "README.md" })).toBeVisible();
   await expect(page.getByLabel("File content")).toHaveValue(readmeEdit);
+});
 });

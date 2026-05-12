@@ -77,6 +77,7 @@ const checkIds: AgentSkillPackageCheckId[] = [
 
 const allowedRootFiles = new Set(["SKILL.md"]);
 const allowedOptionalDirectories = new Set(["resources", "scripts", "references", "assets", "templates"]);
+const textBearingOptionalDirectories = new Set(["resources", "scripts", "references", "templates"]);
 const skillNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const maxZipTextEntryBytes = 1024 * 1024;
 
@@ -128,6 +129,19 @@ export function validateAgentSkillZip(
         problem: "ZIP archive structure could not be read.",
         why: "The validator needs the ZIP central directory to inspect archive paths safely.",
         fix: "Create a valid ZIP archive that contains the skill folder at the archive root."
+      })
+    );
+  }
+
+  if (structure !== undefined && entries.length === 0) {
+    issues.push(
+      issue({
+        code: "EmptyZipArchive",
+        check_id: "skill_root",
+        severity: "error",
+        problem: "ZIP archive is empty.",
+        why: "Agent Skills ZIP archives must contain exactly one skill folder root with SKILL.md.",
+        fix: "Create a ZIP containing the skill folder itself."
       })
     );
   }
@@ -482,7 +496,7 @@ function validateZipSkillPackage(
   const skillMdPath = `${skillFolderName}/SKILL.md`;
   const skillMdEntry = packageEntries.find((entry) => !entry.isDirectory && entry.path === skillMdPath);
   if (skillMdEntry !== undefined) {
-    const text = readZipTextEntry(structure, skillMdEntry, issues, { requiredText: true });
+    const text = readZipTextEntry(structure, skillMdEntry, issues, { binaryPolicy: "fail_skill_md", failOversized: true });
     if (text !== undefined) {
       validateSkillMdText(text, skillFolderName, strict, skillMdPath, issues);
     }
@@ -495,7 +509,7 @@ function validateZipSkillPackage(
     if (entry.path === skillMdPath) {
       continue;
     }
-    const text = readZipTextEntry(structure, entry, issues, { requiredText: false });
+    const text = readZipTextEntry(structure, entry, issues, readPolicyForZipEntry(entry, skillFolderName));
     if (text === undefined) {
       continue;
     }
@@ -513,6 +527,18 @@ function validateZipSkillPackage(
       );
     }
   }
+}
+
+function readPolicyForZipEntry(
+  entry: ZipEntrySummary,
+  skillFolderName: string
+): { binaryPolicy: "fail_text_entry" | "skip_binary"; failOversized: boolean } {
+  const relativePath = entry.path.slice(skillFolderName.length + 1);
+  const [rootEntry] = relativePath.split("/");
+  if (rootEntry !== undefined && textBearingOptionalDirectories.has(rootEntry)) {
+    return { binaryPolicy: "fail_text_entry", failOversized: true };
+  }
+  return { binaryPolicy: "skip_binary", failOversized: false };
 }
 
 function validateZipEntryPaths(entries: readonly ZipEntrySummary[], issues: AgentSkillPackageIssue[]): void {
@@ -584,10 +610,10 @@ function readZipTextEntry(
   structure: ZipStructure,
   entry: ZipEntrySummary,
   issues: AgentSkillPackageIssue[],
-  options: { requiredText: boolean }
+  options: { binaryPolicy: "fail_skill_md" | "fail_text_entry" | "skip_binary"; failOversized: boolean }
 ): string | undefined {
   if (entry.uncompressedSize > maxZipTextEntryBytes) {
-    if (!options.requiredText) {
+    if (!options.failOversized) {
       return undefined;
     }
     issues.push(
@@ -605,26 +631,52 @@ function readZipTextEntry(
   }
 
   try {
-    const bytes = structure.readEntryBytes(entry);
-    if (bytes.includes(0)) {
-      if (!options.requiredText) {
+    const bytes = structure.readEntryBytes(entry, { maxOutputLength: maxZipTextEntryBytes + 1 });
+    if (bytes.length > maxZipTextEntryBytes) {
+      if (!options.failOversized) {
         return undefined;
       }
       issues.push(
         issue({
-          code: "BinaryZipEntry",
-          check_id: "skill_md",
+          code: "ZipEntryTooLarge",
+          check_id: "zip_structure",
           severity: "error",
           file: entry.path,
-          problem: "SKILL.md is binary or non-text.",
-          why: "Agent Skills packages require SKILL.md to be readable text with YAML frontmatter.",
-          fix: "Replace SKILL.md with a UTF-8 text file containing valid frontmatter."
+          problem: "ZIP entry is too large for package validation.",
+          why: "The validator reads text entries to validate metadata and privacy, and caps entry size to avoid unsafe archive expansion.",
+          fix: "Keep package text entries at or below 1 MiB."
+        })
+      );
+      return undefined;
+    }
+
+    if (bytes.includes(0)) {
+      if (options.binaryPolicy === "skip_binary") {
+        return undefined;
+      }
+      const skillMdBinary = options.binaryPolicy === "fail_skill_md";
+      issues.push(
+        issue({
+          code: "BinaryZipEntry",
+          check_id: skillMdBinary ? "skill_md" : "pii_scan",
+          severity: "error",
+          file: entry.path,
+          problem: skillMdBinary ? "SKILL.md is binary or non-text." : "Text-bearing ZIP entry is binary or non-text.",
+          why: skillMdBinary
+            ? "Agent Skills packages require SKILL.md to be readable text with YAML frontmatter."
+            : "Resources, references, scripts, and templates must be readable text so unsafe customer data cannot be hidden.",
+          fix: skillMdBinary
+            ? "Replace SKILL.md with a UTF-8 text file containing valid frontmatter."
+            : "Move binary content into assets/ or replace it with readable text."
         })
       );
       return undefined;
     }
     return bytes.toString("utf8");
   } catch {
+    if (options.binaryPolicy === "skip_binary") {
+      return undefined;
+    }
     issues.push(
       issue({
         code: "UnreadableZipEntry",

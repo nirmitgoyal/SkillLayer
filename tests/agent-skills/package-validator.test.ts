@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { validateAgentSkillFolder, validateAgentSkillZip } from "../../src/agent-skills/package-validator.js";
 
@@ -94,6 +95,13 @@ describe("agent skill package validator", () => {
     });
   });
 
+  it("fails empty ZIP archives", () => {
+    const result = validateAgentSkillZip(createStoredZip([]));
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "EmptyZipArchive" && issue.check_id === "skill_root")).toBe(true);
+  });
+
   it("fails ZIP archives when SKILL.md frontmatter is invalid", () => {
     const zip = createStoredZip([
       { path: "lead-qualification-skill/SKILL.md", content: "synthetic skill metadata\n" },
@@ -141,6 +149,36 @@ describe("agent skill package validator", () => {
 
     expect(result.status).toBe("passed");
     expect(result.issues).toEqual([]);
+  });
+
+  it("fails closed for oversized text-bearing ZIP entries", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/resources/large-policy.md", content: "x".repeat(1024 * 1024 + 1) }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "ZipEntryTooLarge" && issue.check_id === "zip_structure")).toBe(true);
+  });
+
+  it("fails safely when deflated content exceeds the output cap despite understated metadata", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      {
+        path: "lead-qualification-skill/resources/expanded-policy.md",
+        content: "x".repeat(1024 * 1024 + 2),
+        compression: "deflate",
+        centralUncompressedSize: 1
+      }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "UnreadableZipEntry" && issue.check_id === "zip_structure")).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("xxxxx");
   });
 
   it("blocks raw customer data patterns in ZIP text entries without echoing content", () => {
@@ -199,6 +237,8 @@ function validSkillMd(): string {
 type ZipInputEntry = {
   path: string;
   content: string | Buffer;
+  compression?: "stored" | "deflate";
+  centralUncompressedSize?: number;
 };
 
 function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
@@ -209,30 +249,34 @@ function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
   for (const entry of entries) {
     const name = Buffer.from(entry.path, "utf8");
     const content = typeof entry.content === "string" ? Buffer.from(entry.content, "utf8") : entry.content;
+    const compression = entry.compression ?? "stored";
+    const storedContent = compression === "deflate" ? deflateRawSync(content) : content;
+    const compressionMethod = compression === "deflate" ? 8 : 0;
+    const centralUncompressedSize = entry.centralUncompressedSize ?? content.length;
     const localHeader = Buffer.alloc(30 + name.length);
     localHeader.writeUInt32LE(0x04034b50, 0);
     localHeader.writeUInt16LE(20, 4);
     localHeader.writeUInt16LE(0, 6);
-    localHeader.writeUInt16LE(0, 8);
+    localHeader.writeUInt16LE(compressionMethod, 8);
     localHeader.writeUInt32LE(0, 10);
     localHeader.writeUInt32LE(0, 14);
-    localHeader.writeUInt32LE(content.length, 18);
+    localHeader.writeUInt32LE(storedContent.length, 18);
     localHeader.writeUInt32LE(content.length, 22);
     localHeader.writeUInt16LE(name.length, 26);
     localHeader.writeUInt16LE(0, 28);
     name.copy(localHeader, 30);
-    localHeaders.push(localHeader, content);
+    localHeaders.push(localHeader, storedContent);
 
     const centralHeader = Buffer.alloc(46 + name.length);
     centralHeader.writeUInt32LE(0x02014b50, 0);
     centralHeader.writeUInt16LE(20, 4);
     centralHeader.writeUInt16LE(20, 6);
     centralHeader.writeUInt16LE(0, 8);
-    centralHeader.writeUInt16LE(0, 10);
+    centralHeader.writeUInt16LE(compressionMethod, 10);
     centralHeader.writeUInt32LE(0, 12);
     centralHeader.writeUInt32LE(0, 16);
-    centralHeader.writeUInt32LE(content.length, 20);
-    centralHeader.writeUInt32LE(content.length, 24);
+    centralHeader.writeUInt32LE(storedContent.length, 20);
+    centralHeader.writeUInt32LE(centralUncompressedSize, 24);
     centralHeader.writeUInt16LE(name.length, 28);
     centralHeader.writeUInt16LE(0, 30);
     centralHeader.writeUInt16LE(0, 32);
@@ -243,7 +287,7 @@ function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
     name.copy(centralHeader, 46);
     centralHeaders.push(centralHeader);
 
-    offset += localHeader.length + content.length;
+    offset += localHeader.length + storedContent.length;
   }
 
   const centralDirectoryOffset = offset;

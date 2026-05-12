@@ -11,7 +11,7 @@ export type ZipEntrySummary = {
 
 export type ZipStructure = {
   entries: ZipEntrySummary[];
-  readEntryBytes: (entry: ZipEntrySummary) => Buffer;
+  readEntryBytes: (entry: ZipEntrySummary, options?: { maxOutputLength?: number }) => Buffer;
 };
 
 const endOfCentralDirectorySignature = 0x06054b50;
@@ -73,11 +73,11 @@ export function readZipStructure(input: Uint8Array): ZipStructure {
 
   return {
     entries,
-    readEntryBytes: (entry) => readEntryBytes(buffer, entry)
+    readEntryBytes: (entry, options) => readEntryBytes(buffer, entry, options)
   };
 }
 
-function readEntryBytes(buffer: Buffer, entry: ZipEntrySummary): Buffer {
+function readEntryBytes(buffer: Buffer, entry: ZipEntrySummary, options: { maxOutputLength?: number } = {}): Buffer {
   if (entry.isDirectory) {
     return Buffer.alloc(0);
   }
@@ -97,6 +97,9 @@ function readEntryBytes(buffer: Buffer, entry: ZipEntrySummary): Buffer {
 
   const compressed = buffer.subarray(dataStart, dataEnd);
   if (entry.compressionMethod === 0) {
+    if (options.maxOutputLength !== undefined && compressed.length > options.maxOutputLength) {
+      throw new Error("ZIP stored entry exceeds the output limit.");
+    }
     if (compressed.length !== entry.uncompressedSize) {
       throw new Error("ZIP stored entry size does not match the central directory.");
     }
@@ -104,7 +107,7 @@ function readEntryBytes(buffer: Buffer, entry: ZipEntrySummary): Buffer {
   }
 
   if (entry.compressionMethod === 8) {
-    const inflated = inflateRawSync(compressed);
+    const inflated = inflateRawSync(compressed, { maxOutputLength: options.maxOutputLength });
     if (inflated.length !== entry.uncompressedSize) {
       throw new Error("ZIP deflated entry size does not match the central directory.");
     }

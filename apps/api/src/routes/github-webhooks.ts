@@ -98,12 +98,15 @@ export function registerGithubWebhookRoutes(
     const signature = safeHeaderValue(request.headers["x-hub-signature-256"]);
 
     if (
-      event !== "pull_request" ||
       deliveryId === undefined ||
       deliveryId.length === 0 ||
       !verifyGithubSignature(options.githubWebhookSecret, request.body, signature)
     ) {
       return reply.status(401).send({ code: "InvalidSignature", message: "GitHub webhook signature is invalid." });
+    }
+
+    if (event !== "pull_request") {
+      return reply.status(200).send({ ok: true, ignored: true });
     }
 
     const existingDelivery = await options.store.getGithubWebhookDelivery(deliveryId);

@@ -11,9 +11,10 @@ import { createLocalJsonStore, resetLocalJsonStore } from "./store/local-json-st
 export type BuildServerOptions = {
   storeRoot: string;
   resetOnStart?: boolean;
+  allowedOrigins?: readonly string[];
 };
 
-const allowedOrigins = new Set(["http://127.0.0.1:5173", "http://localhost:5173"]);
+const defaultAllowedOrigins = ["http://127.0.0.1:5173", "http://localhost:5173"] as const;
 
 function isApiRoute(url: string): boolean {
   return url === "/api" || url.startsWith("/api/");
@@ -22,6 +23,7 @@ function isApiRoute(url: string): boolean {
 export async function buildServer(options: BuildServerOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const store = createLocalJsonStore({ root: options.storeRoot });
+  const allowedOrigins = new Set(options.allowedOrigins ?? defaultAllowedOrigins);
 
   if (options.resetOnStart ?? true) {
     await resetLocalJsonStore(store);

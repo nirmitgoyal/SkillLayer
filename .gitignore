@@ -14,3 +14,5 @@ playwright-report/
 # Local-only synthetic/anonymized customer artifacts. Never commit real customer data.
 artifacts/customers/
 .gstack/
+.codex/config.toml
+.codex/environments/

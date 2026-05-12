@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-const apiBaseUrl = "http://127.0.0.1:4173";
+const apiBaseUrl = process.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
 const localDevAuth = { authorization: "Bearer local-dev" };
 const reviewId = "review.budget.2026-05-11";
 const reviewPackageName = /Lead_Qualification_Skill/;

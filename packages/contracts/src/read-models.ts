@@ -1,6 +1,9 @@
+import * as z from "zod";
+
 import type { SubmitBlockerCode } from "./blockers.js";
 import type { DownstreamSurfaceSummary } from "./downstream-surfaces.js";
 import type { EditableFolderFile, RequiredFolderFile } from "./folder-files.js";
+import { skillUpdatePrFieldSchemas } from "./skill-update-pr.js";
 import type { ReviewState, SubmitBlocker } from "./workflow.js";
 
 export type FileSnapshot = Record<RequiredFolderFile, string>;
@@ -64,3 +67,37 @@ export type ReviewDetail = {
     | "manage_roles"
   >;
 };
+
+export const skillListItemStatuses = [
+  "update_pending",
+  "update_received",
+  "update_accepted",
+  "update_closed"
+] as const;
+
+export const skillListItemSchema = z
+  .object({
+    agentSkillName: skillUpdatePrFieldSchemas.agentSkillName,
+    displayName: skillUpdatePrFieldSchemas.displayName,
+    status: z.enum(skillListItemStatuses),
+    updatedAt: z.iso.datetime({ offset: true })
+  })
+  .strict();
+
+export const skillsTabResponseSchema = z
+  .object({
+    items: z.array(skillListItemSchema).max(500)
+  })
+  .strict();
+
+export type SkillListItem = z.infer<typeof skillListItemSchema>;
+export type SkillListItemStatus = (typeof skillListItemStatuses)[number];
+export type SkillsTabResponse = z.infer<typeof skillsTabResponseSchema>;
+
+export function parseSkillListItem(input: unknown): SkillListItem {
+  return skillListItemSchema.parse(input);
+}
+
+export function parseSkillsTabResponse(input: unknown): SkillsTabResponse {
+  return skillsTabResponseSchema.parse(input);
+}

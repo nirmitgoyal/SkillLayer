@@ -99,3 +99,38 @@ This file carries sanitized source summaries, not raw transcripts. Scenario `sou
 The content-lock value is a normalized SHA-256 hash. For the `approval.md` self-hash rule, the SHA-256 cell for the `approval.md` row is blanked before hashing so the file can lock itself.
 
 The current proof accepts `Approval state: draft`. Blocked or unknown states block approval until review resolves them.
+
+## Agent Skills Package Wrapper
+
+The five-file `Lead_Qualification_Skill/` contract remains the legacy validation fixture for lead-qualification folder content. Milestone 2 also validates Agent Skills folder and ZIP packages before SkillLayer creates or updates a private GitHub PR.
+
+The Agent Skills-compatible package name is lowercase and hyphenated:
+
+```text
+lead-qualification-skill/
+  SKILL.md
+  resources/
+    lead-qualification-policy.md
+```
+
+The ZIP package must contain exactly that single folder root:
+
+```text
+lead-qualification-skill.zip
+  lead-qualification-skill/
+    SKILL.md
+    resources/
+      lead-qualification-policy.md
+```
+
+`SKILL.md` frontmatter must use `name: lead-qualification-skill`. SkillLayer may still display `Lead_Qualification_Skill` as the user-facing name in the Skills tab.
+
+In the private repo, packages live under `skills/`:
+
+```text
+skills/lead-qualification-skill/
+```
+
+Each company has one private skills repo. This repo uses only the synthetic local example `skilllayer-synthetic/private-skills`; real customer repo names and real customer packages stay outside tracked source by default.
+
+User review, edits, commits, and pushes happen in the private GitHub repo or local Git tooling outside SkillLayer. SkillLayer does not render raw package contents, diffs, or folder editor controls in the Milestone 2 Skills tab.

@@ -11,5 +11,10 @@
     "tsBuildInfoFile": "../../.cache/apps-api.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../../packages/contracts/src/**/*.ts", "../../src/lead-qualification/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "../../packages/contracts/src/**/*.ts",
+    "../../src/agent-skills/**/*.ts",
+    "../../src/lead-qualification/**/*.ts"
+  ]
 }

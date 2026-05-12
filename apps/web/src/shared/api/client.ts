@@ -1,4 +1,10 @@
-import type { ReviewDetail, ReviewQueueItem, RoleName, SkillApprovalArtifact } from "@skilllayer/contracts";
+import type {
+  ReviewDetail,
+  ReviewQueueItem,
+  RoleName,
+  SkillApprovalArtifact,
+  SkillsTabResponse
+} from "@skilllayer/contracts";
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
 
@@ -48,6 +54,10 @@ async function request<T>(token: SessionToken, path: string, init: RequestInit =
 
 export function listReviews(token: SessionToken): Promise<{ items: ReviewQueueItem[] }> {
   return request(token, "/api/reviews");
+}
+
+export function listSkills(token: SessionToken, signal?: AbortSignal): Promise<SkillsTabResponse> {
+  return request(token, "/api/skills", signal === undefined ? {} : { signal });
 }
 
 export async function getReview(token: SessionToken, reviewId: string): Promise<ReviewDetail> {

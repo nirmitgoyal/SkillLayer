@@ -53,9 +53,10 @@ const webPort = envPort("SKILLLAYER_WEB_PORT", 5173);
 const webOrigin = `http://${webHost}:${webPort}`;
 const allowedOrigins = Array.from(new Set([webOrigin, `http://localhost:${webPort}`, ...envList("SKILLLAYER_ALLOWED_ORIGINS")]));
 const storeRoot = resolve(process.cwd(), envValue("SKILLLAYER_STORE_ROOT", "tmp/impact-review-app"));
+const githubWebhookSecret = envValue("SKILLLAYER_GITHUB_WEBHOOK_SECRET", "local-dev-synthetic-webhook-secret");
 
 const { buildServer } = await import("./server.js");
-const app = await buildServer({ storeRoot, resetOnStart: true, allowedOrigins });
+const app = await buildServer({ storeRoot, resetOnStart: true, allowedOrigins, githubWebhookSecret });
 
 await app.listen({ host: apiHost, port: apiPort });
 console.log(`Impact Review API listening on http://${apiHost}:${apiPort}`);

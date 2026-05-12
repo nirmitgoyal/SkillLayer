@@ -68,6 +68,55 @@ export type ApprovalArtifactRecord = {
   exportedAt: string;
 };
 
+export interface CompanySkillRepoConfig {
+  companyId: string;
+  repoProvider: "github";
+  repoFullName: string;
+  defaultBranch: string;
+  skillsRoot: "skills";
+  installationId?: string;
+  active: boolean;
+}
+
+export interface SkillUpdateRecord {
+  updateId: string;
+  companyId: string;
+  status:
+    | "validation_failed"
+    | "pr_create_failed"
+    | "pr_created"
+    | "pr_updated"
+    | "pr_merged"
+    | "pr_closed"
+    | "sync_failed";
+  changedSkills: Array<{
+    displayName: string;
+    agentSkillName: string;
+    relativePath: string;
+  }>;
+  validationSummaryHash: string;
+  repoFullName?: string;
+  prNumber?: number;
+  prUrl?: string;
+  branchName?: string;
+  headSha?: string;
+  latestObservedPrHeadSha?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastSyncedAt?: string;
+}
+
+export interface GithubWebhookDelivery {
+  deliveryId: string;
+  event: "pull_request";
+  repoFullName: string;
+  prNumber: number;
+  action: string;
+  headSha: string;
+  prState: "open" | "closed" | "merged";
+  receivedAt: string;
+}
+
 export type ReviewAuditEventInput = ReviewAuditEvent & {
   orgId?: string;
   reviewPackageId?: string;
@@ -112,4 +161,7 @@ export type StoreData = {
   comments: ReviewCommentRecord[];
   auditEvents: ScopedReviewAuditEvent[];
   approvalArtifacts: ApprovalArtifactRecord[];
+  companyRepoConfigs: CompanySkillRepoConfig[];
+  skillUpdates: SkillUpdateRecord[];
+  githubWebhookDeliveries: GithubWebhookDelivery[];
 };

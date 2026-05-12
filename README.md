@@ -1,6 +1,6 @@
 # SkillLayer
 
-SkillLayer validates a customer-readable lead-qualification skill folder before it is handed to chat, voice, or CRM implementation owners.
+SkillLayer validates customer-readable lead-qualification skill folders and synthetic Agent Skills packages before private GitHub PRs hand those updates to implementation owners.
 
 ## Five-Minute Quickstart
 
@@ -38,6 +38,31 @@ Lead_Qualification_Skill/
 
 Real customer folders stay outside this repo by default. The committed folder under `fixtures/lead-qualification/valid` is synthetic and exists only for local verification.
 
+## Agent Skills Package Shape
+
+Milestone 2 uses one private GitHub repo per company for Agent Skills packages. The local synthetic repo name is the only committed example:
+
+```text
+skilllayer-synthetic/private-skills
+  skills/
+    lead-qualification-skill/
+      SKILL.md
+      resources/
+        lead-qualification-policy.md
+```
+
+ZIP packages use the same single-folder root:
+
+```text
+lead-qualification-skill.zip
+  lead-qualification-skill/
+    SKILL.md
+    resources/
+      lead-qualification-policy.md
+```
+
+SkillLayer may show `Lead_Qualification_Skill` as the product display label, but the Agent Skills package folder and `SKILL.md` name are `lead-qualification-skill`.
+
 ## Main Commands
 
 ```bash
@@ -63,17 +88,27 @@ The command prints the output path (defaults to `tmp/fixture-first-prototype.htm
 Verify the contract and UI support docs:
 
 ```bash
-npm test -- tests/impact-review tests/docs/impact-review-docs.test.ts
+npm test -- tests/impact-review tests/docs
 ```
 
-## Impact Review App
+## Skills PR Flow
 
-Milestone 1 is a local synthetic app slice. It does not use real customer folders, hosted auth, hosted database, downstream tool writes, Manager approval, or approved artifact export.
+Milestone 2 is a local fake-GitHub proof for PR-backed skill updates. SkillLayer validates a synthetic Agent Skills folder or ZIP package, creates or updates a deterministic PR in the company private repo, syncs webhook status, and shows names/status only in the Skills tab.
 
-Run the API:
+The User reviews folder content, edits files, commits, and pushes in the private GitHub repo or local Git tooling outside SkillLayer. The Milestone 2 entry path has no in-product folder editor, raw folder content, diffs, approve/request-change controls, Manager/Admin/RBAC flow, or `skill_approval_artifact.v0` export.
+
+Relevant routes:
+
+```text
+POST /api/skill-updates
+GET  /api/skills
+POST /api/github/webhooks
+```
+
+Run the API with an explicit local webhook secret:
 
 ```bash
-npm run dev:api
+SKILLLAYER_GITHUB_WEBHOOK_SECRET=local-dev-synthetic-webhook-secret npm run dev:api
 ```
 
 Run the web app:
@@ -88,11 +123,35 @@ Open:
 http://127.0.0.1:5173
 ```
 
-Local personas:
+Create a synthetic fake-GitHub skill update:
 
-- Dev: can edit supported files, save a draft, and submit only when blockers clear.
-- Manager: can inspect submitted context, without approve or reject actions in Milestone 1.
-- Admin: can inspect seeded users and roles.
+```bash
+# Set your token in the environment (for local dev, use "local-dev")
+export DEV_TOKEN="local-dev"
+
+curl -sS -X POST http://127.0.0.1:4173/api/skill-updates \
+  -H "authorization: Bearer ${DEV_TOKEN}" \
+  -H 'content-type: application/json' \
+  -d '{
+    "updateId": "update.readme-smoke.2026-05-12",
+    "changedSkills": [
+      {
+        "displayName": "Lead_Qualification_Skill",
+        "agentSkillName": "lead-qualification-skill",
+        "relativePath": "skills/lead-qualification-skill"
+      }
+    ],
+    "packagePath": "fixtures/agent-skills/valid/lead-qualification-skill",
+    "packageMetadata": { "revision": "readme-smoke" }
+  }'
+```
+
+Validate docs and the local proof surface:
+
+```bash
+npx vitest run tests/docs
+npm run typecheck
+```
 
 For parallel worktrees, create a local `.env` from `.env.example` and choose unused ports:
 
@@ -114,4 +173,5 @@ The API, Vite dev server, and Playwright config read the repo-root `.env`. Keep 
 - `docs/validator.md`: CLI output, exit codes, report schema, and error codes.
 - `docs/lead-qualification-folder.md`: required five-file folder contract.
 - `docs/schema-migrations.md`: schema-version support and migration policy.
-- `docs/impact-review-app.md`: local Impact Review app architecture, routes, roles, and graduation gates.
+- `docs/skills-pr-flow.md`: local fake-GitHub PR-backed skill update flow.
+- `docs/skills-tab-qa.md`: Skills tab responsive, accessibility, and data-safety QA checklist.

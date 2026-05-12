@@ -120,6 +120,75 @@ h2 {
   gap: 20px;
 }
 
+.skills-tab {
+  display: grid;
+  gap: 16px;
+}
+
+.skills-tab__heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skills-tab__eyebrow {
+  color: #aab8c8;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.skills-list {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #202b38;
+  border-radius: 8px;
+  background: #0d131b;
+}
+
+.skills-list__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skills-row {
+  display: grid;
+  min-width: 0;
+  min-height: 72px;
+  grid-template-columns: minmax(180px, 1fr) minmax(128px, auto);
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid #202b38;
+  padding: 12px 14px;
+}
+
+.skills-row:last-child {
+  border-bottom: 0;
+}
+
+.skills-row__name {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.skills-row__display-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.skills-row__status {
+  display: flex;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
 .section-heading {
   display: flex;
   min-width: 0;
@@ -638,10 +707,20 @@ h2 {
   }
 
   .queue-row,
+  .skills-row,
   .diff-row,
   .handoff-row,
   .user-table__row {
     grid-template-columns: 1fr;
+  }
+
+  .skills-tab__heading {
+    align-items: flex-start;
+  }
+
+  .skills-row {
+    gap: 8px;
+    align-items: start;
   }
 
   .artifact-editor__textarea,

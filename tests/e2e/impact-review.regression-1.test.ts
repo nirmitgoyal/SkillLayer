@@ -1,10 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-const apiBaseUrl = "http://127.0.0.1:4173";
+const apiBaseUrl = process.env.VITE_API_BASE_URL ?? "http://127.0.0.1:4173";
 const localDevAuth = { authorization: "Bearer local-dev" };
 const reviewId = "review.budget.2026-05-11";
 const reviewPackageName = /Lead_Qualification_Skill/;
 
+test.describe.skip("retired review workspace entry path", () => {
 async function resetSyntheticReviewPackage(request: APIRequestContext) {
   const response = await request.post(`${apiBaseUrl}/api/reviews/import`, { headers: localDevAuth });
   expect(response.ok()).toBe(true);
@@ -74,4 +75,5 @@ test("mobile review tabs fit all labels without clipping", async ({ page }, test
       .map((button) => button.textContent?.trim() ?? "")
   );
   expect(clippedLabels).toEqual([]);
+});
 });

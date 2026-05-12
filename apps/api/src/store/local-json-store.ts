@@ -8,6 +8,8 @@ import { sha256NormalizedText } from "../../../../src/lead-qualification/hash.js
 import { buildSyntheticSkillFolderUpdate } from "../seed/synthetic-review-package.js";
 import type {
   ApprovalArtifactRecord,
+  CompanySkillRepoConfig,
+  GithubWebhookDelivery,
   ReviewAuditEventInput,
   ReviewAuditEventQuery,
   ReviewCommentRecord,
@@ -15,6 +17,7 @@ import type {
   ReviewPackageUpdater,
   ReviewVersionRecord,
   ReviewWithCurrentVersion,
+  SkillUpdateRecord,
   StoreData
 } from "./types.js";
 
@@ -85,6 +88,25 @@ export type LocalJsonStore = {
   }): Promise<ManagerTransitionResult>;
   upsertApprovalArtifact(artifact: ApprovalArtifactRecord): Promise<ApprovalArtifactRecord>;
   listApprovalArtifacts(query: { reviewPackageId: string }): Promise<ApprovalArtifactRecord[]>;
+  listCompanyRepoConfigs(companyId?: string): Promise<CompanySkillRepoConfig[]>;
+  getCompanyRepoConfig(companyId: string): Promise<CompanySkillRepoConfig | undefined>;
+  upsertCompanyRepoConfig(config: CompanySkillRepoConfig): Promise<CompanySkillRepoConfig>;
+  listSkillUpdateRecords(companyId: string): Promise<SkillUpdateRecord[]>;
+  getSkillUpdateRecord(companyId: string, updateId: string): Promise<SkillUpdateRecord | undefined>;
+  upsertSkillUpdateRecord(record: SkillUpdateRecord): Promise<SkillUpdateRecord>;
+  getGithubWebhookDelivery(deliveryId: string): Promise<GithubWebhookDelivery | undefined>;
+  recordGithubWebhookDelivery(delivery: GithubWebhookDelivery): Promise<{
+    created: boolean;
+    delivery: GithubWebhookDelivery;
+  }>;
+  recordGithubWebhookDeliveryAndUpdateSkillRecord(input: {
+    delivery: GithubWebhookDelivery;
+    record: SkillUpdateRecord;
+  }): Promise<{
+    created: boolean;
+    delivery: GithubWebhookDelivery;
+    record: SkillUpdateRecord;
+  }>;
   updateVersion(versionId: string, version: ReviewVersionRecord): Promise<void>;
   insertAuditEvent(event: ReviewAuditEventInput): Promise<void>;
   listAuditEvents(query?: ReviewAuditEventQuery): Promise<StoreData["auditEvents"]>;
@@ -139,7 +161,10 @@ function emptyStoreData(): StoreData {
     versions: [],
     comments: [],
     auditEvents: [],
-    approvalArtifacts: []
+    approvalArtifacts: [],
+    companyRepoConfigs: [],
+    skillUpdates: [],
+    githubWebhookDeliveries: []
   };
 }
 
@@ -153,7 +178,7 @@ function isMissingFileError(error: unknown): boolean {
 
 async function readStoreFile(storePath: string): Promise<StoreData> {
   try {
-    return JSON.parse(await readFile(storePath, "utf8")) as StoreData;
+    return { ...emptyStoreData(), ...(JSON.parse(await readFile(storePath, "utf8")) as Partial<StoreData>) };
   } catch (error) {
     if (isMissingFileError(error)) {
       return emptyStoreData();
@@ -234,6 +259,21 @@ function assertReviewCurrentVersionExists(data: StoreData, review: ReviewPackage
 function assertReviewIdentityUnchanged(original: ReviewPackageRecord, updated: ReviewPackageRecord): void {
   if (updated.id !== original.id || updated.orgId !== original.orgId || updated.reviewId !== original.reviewId) {
     throw new Error("Review identity cannot change");
+  }
+}
+
+function assertCompanyRepoConfigIdentityUnchanged(
+  original: CompanySkillRepoConfig,
+  updated: CompanySkillRepoConfig
+): void {
+  if (updated.companyId !== original.companyId || updated.repoProvider !== original.repoProvider) {
+    throw new Error("Company repo config identity cannot change");
+  }
+}
+
+function assertSkillUpdateIdentityUnchanged(original: SkillUpdateRecord, updated: SkillUpdateRecord): void {
+  if (updated.updateId !== original.updateId || updated.companyId !== original.companyId) {
+    throw new Error("Skill update identity cannot change");
   }
 }
 
@@ -709,6 +749,158 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       return clone((await load()).approvalArtifacts.filter((artifact) => artifact.reviewPackageId === query.reviewPackageId));
     },
 
+    async listCompanyRepoConfigs(companyId?: string) {
+      const configs = (await load()).companyRepoConfigs;
+      return clone(companyId === undefined ? configs : configs.filter((config) => config.companyId === companyId));
+    },
+
+    async getCompanyRepoConfig(companyId: string) {
+      return clone((await load()).companyRepoConfigs.find((config) => config.companyId === companyId));
+    },
+
+    async upsertCompanyRepoConfig(config: CompanySkillRepoConfig) {
+      return mutate((data) => {
+        const index = data.companyRepoConfigs.findIndex((candidate) => candidate.companyId === config.companyId);
+        const nextConfig = clone(config);
+
+        if (index === -1) {
+          return {
+            data: {
+              ...data,
+              companyRepoConfigs: [...data.companyRepoConfigs, nextConfig]
+            },
+            result: clone(nextConfig)
+          };
+        }
+
+        assertCompanyRepoConfigIdentityUnchanged(data.companyRepoConfigs[index]!, nextConfig);
+        const companyRepoConfigs = [...data.companyRepoConfigs];
+        companyRepoConfigs[index] = nextConfig;
+
+        return {
+          data: {
+            ...data,
+            companyRepoConfigs
+          },
+          result: clone(nextConfig)
+        };
+      });
+    },
+
+    async listSkillUpdateRecords(companyId: string) {
+      return clone((await load()).skillUpdates.filter((record) => record.companyId === companyId));
+    },
+
+    async getSkillUpdateRecord(companyId: string, updateId: string) {
+      return clone((await load()).skillUpdates.find((record) => record.companyId === companyId && record.updateId === updateId));
+    },
+
+    async upsertSkillUpdateRecord(record: SkillUpdateRecord) {
+      return mutate((data) => {
+        const index = data.skillUpdates.findIndex(
+          (candidate) => candidate.companyId === record.companyId && candidate.updateId === record.updateId
+        );
+        const nextRecord = clone(record);
+
+        if (index === -1) {
+          return {
+            data: {
+              ...data,
+              skillUpdates: [...data.skillUpdates, nextRecord]
+            },
+            result: clone(nextRecord)
+          };
+        }
+
+        assertSkillUpdateIdentityUnchanged(data.skillUpdates[index]!, nextRecord);
+        const skillUpdates = [...data.skillUpdates];
+        skillUpdates[index] = nextRecord;
+
+        return {
+          data: {
+            ...data,
+            skillUpdates
+          },
+          result: clone(nextRecord)
+        };
+      });
+    },
+
+    async getGithubWebhookDelivery(deliveryId: string) {
+      return clone((await load()).githubWebhookDeliveries.find((delivery) => delivery.deliveryId === deliveryId));
+    },
+
+    async recordGithubWebhookDelivery(delivery: GithubWebhookDelivery) {
+      return mutate((data) => {
+        const existing = data.githubWebhookDeliveries.find(
+          (candidate) => candidate.deliveryId === delivery.deliveryId
+        );
+
+        if (existing !== undefined) {
+          return {
+            data,
+            result: { created: false, delivery: clone(existing) }
+          };
+        }
+
+        const nextDelivery = clone(delivery);
+        return {
+          data: {
+            ...data,
+            githubWebhookDeliveries: [...data.githubWebhookDeliveries, nextDelivery]
+          },
+          result: { created: true, delivery: clone(nextDelivery) }
+        };
+      });
+    },
+
+    async recordGithubWebhookDeliveryAndUpdateSkillRecord(input: { delivery: GithubWebhookDelivery; record: SkillUpdateRecord }) {
+      return mutate((data) => {
+        const existingDelivery = data.githubWebhookDeliveries.find(
+          (candidate) => candidate.deliveryId === input.delivery.deliveryId
+        );
+        const recordIndex = data.skillUpdates.findIndex(
+          (candidate) => candidate.companyId === input.record.companyId && candidate.updateId === input.record.updateId
+        );
+
+        if (recordIndex === -1) {
+          throw new Error("Skill update record not found");
+        }
+
+        if (existingDelivery !== undefined) {
+          return {
+            data,
+            result: {
+              created: false,
+              delivery: clone(existingDelivery),
+              record: clone(data.skillUpdates[recordIndex]!)
+            }
+          };
+        }
+
+        const existingRecord = data.skillUpdates[recordIndex]!;
+        const nextRecord = clone(input.record);
+        assertSkillUpdateIdentityUnchanged(existingRecord, nextRecord);
+
+        const skillUpdates = [...data.skillUpdates];
+        skillUpdates[recordIndex] = nextRecord;
+        const nextDelivery = clone(input.delivery);
+
+        return {
+          data: {
+            ...data,
+            skillUpdates,
+            githubWebhookDeliveries: [...data.githubWebhookDeliveries, nextDelivery]
+          },
+          result: {
+            created: true,
+            delivery: clone(nextDelivery),
+            record: clone(nextRecord)
+          }
+        };
+      });
+    },
+
     async updateVersion(_versionId: string, _version: ReviewVersionRecord) {
       throw new Error("Review versions are immutable");
     },
@@ -859,6 +1051,55 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string
     ],
     comments: [],
     approvalArtifacts: [],
+    companyRepoConfigs: [
+      {
+        companyId: packageSnapshot.org_id,
+        repoProvider: "github",
+        repoFullName: "skilllayer-synthetic/private-skills",
+        defaultBranch: "main",
+        skillsRoot: "skills",
+        installationId: "installation.synthetic.skilllayer",
+        active: true
+      }
+    ],
+    skillUpdates: [
+      {
+        updateId: "update.budget.2026-05-11",
+        companyId: packageSnapshot.org_id,
+        status: "pr_created",
+        changedSkills: [
+          {
+            displayName: "Lead_Qualification_Skill",
+            agentSkillName: "lead-qualification-skill",
+            relativePath: "skills/lead-qualification-skill"
+          }
+        ],
+        validationSummaryHash: sha256NormalizedText(
+          "org.synthetic:lead-qualification-skill:budget.monthly_gbp:validation_failed"
+        ),
+        repoFullName: "skilllayer-synthetic/private-skills",
+        prNumber: 42,
+        prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
+        branchName: "skilllayer/update-budget-2026-05-11",
+        headSha: "1111111111111111111111111111111111111111",
+        latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
+        createdAt,
+        updatedAt: "2026-05-11T04:01:00.000Z",
+        lastSyncedAt: "2026-05-11T04:01:00.000Z"
+      }
+    ],
+    githubWebhookDeliveries: [
+      {
+        deliveryId: "delivery.synthetic.pr.42.opened",
+        event: "pull_request",
+        repoFullName: "skilllayer-synthetic/private-skills",
+        prNumber: 42,
+        action: "opened",
+        headSha: "2222222222222222222222222222222222222222",
+        prState: "open",
+        receivedAt: "2026-05-11T04:01:00.000Z"
+      }
+    ],
     auditEvents: [
       {
         id: "audit.import.budget.2026-05-11",

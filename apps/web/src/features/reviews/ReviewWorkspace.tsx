@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RequiredFolderFile, ReviewDetail } from "@skilllayer/contracts";
 
 import {
@@ -45,6 +45,8 @@ function hasUnsafeRequestChangesComment(value: string): boolean {
 
 export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspaceProps) {
   const [selectedFile, setSelectedFile] = useState<RequiredFolderFile>(detail.selectedFile);
+  const selectedFileRef = useRef<RequiredFolderFile>(detail.selectedFile);
+  const reviewIdRef = useRef(detail.reviewId);
   const [activeMobileTab, setActiveMobileTab] = useState<MobileReviewTab>("Files");
   const [content, setContent] = useState(detail.files[detail.selectedFile]);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -62,8 +64,14 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
   const canSave = detail.allowedActions.includes("save_draft") && editableFiles.has(selectedFile);
 
   useEffect(() => {
-    setSelectedFile(detail.selectedFile);
-    setContent(detail.files[detail.selectedFile]);
+    const isSameReview = reviewIdRef.current === detail.reviewId;
+    const nextSelectedFile =
+      isSameReview && detail.files[selectedFileRef.current] !== undefined ? selectedFileRef.current : detail.selectedFile;
+
+    reviewIdRef.current = detail.reviewId;
+    selectedFileRef.current = nextSelectedFile;
+    setSelectedFile(nextSelectedFile);
+    setContent(detail.files[nextSelectedFile]);
     setSaveState("idle");
     setCommentState("idle");
     setSubmitState("idle");
@@ -89,6 +97,7 @@ export function ReviewWorkspace({ token, detail, onRefresh }: ReviewWorkspacePro
   }
 
   function selectFile(file: RequiredFolderFile) {
+    selectedFileRef.current = file;
     setSelectedFile(file);
     setContent(detail.files[file]);
     setSaveState("idle");

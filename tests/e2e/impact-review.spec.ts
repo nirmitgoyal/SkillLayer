@@ -6,6 +6,7 @@ const reviewId = "review.budget.2026-05-11";
 const reviewPackageName = /Lead_Qualification_Skill/;
 const forbiddenUiCopy = /n8n|ElevenLabs|raw CRM|raw payload|sync to|write to workflow|assign owner|due date|verified live/i;
 
+test.describe.skip("retired review workspace entry path", () => {
 async function resetSyntheticReviewPackage(request: APIRequestContext) {
   const response = await request.post(`${apiBaseUrl}/api/reviews/import`, { headers: localDevAuth });
   expect(response.ok()).toBe(true);
@@ -126,4 +127,5 @@ test("approval readiness stays visible on mobile tabs", async ({ page }, testInf
   await page.getByRole("button", { name: "Handoff" }).click();
   await expect(pinnedReadiness).toBeVisible();
   await expect(pinnedReadiness).toContainText("Approval readiness");
+});
 });

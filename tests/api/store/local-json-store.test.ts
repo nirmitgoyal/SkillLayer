@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,6 +34,203 @@ describe("local JSON review store", () => {
     expect(reviews).toHaveLength(1);
     expect(reviews[0]?.state).toBe("updated");
     expect(reviews[0]?.currentVersionId).toBeTruthy();
+  });
+
+  it("reset seeds deterministic PR-backed skill update store records", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual({
+      companyId: "org.synthetic",
+      repoProvider: "github",
+      repoFullName: "skilllayer-synthetic/private-skills",
+      defaultBranch: "main",
+      skillsRoot: "skills",
+      installationId: "installation.synthetic.skilllayer",
+      active: true
+    });
+
+    expect(await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11")).toEqual({
+      updateId: "update.budget.2026-05-11",
+      companyId: "org.synthetic",
+      status: "pr_created",
+      changedSkills: [
+        {
+          displayName: "Lead_Qualification_Skill",
+          agentSkillName: "lead-qualification-skill",
+          relativePath: "skills/lead-qualification-skill"
+        }
+      ],
+      validationSummaryHash: "sha256:33b18e1b80043d69ff8f916c84c97a27b81a1733d3627fabd7dcac5d1a6e7070",
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      prUrl: "https://github.com/skilllayer-synthetic/private-skills/pull/42",
+      branchName: "skilllayer/update-budget-2026-05-11",
+      headSha: "1111111111111111111111111111111111111111",
+      latestObservedPrHeadSha: "2222222222222222222222222222222222222222",
+      createdAt: "2026-05-11T04:00:00.000Z",
+      updatedAt: "2026-05-11T04:01:00.000Z",
+      lastSyncedAt: "2026-05-11T04:01:00.000Z"
+    });
+
+    expect(await store.getGithubWebhookDelivery("delivery.synthetic.pr.42.opened")).toEqual({
+      deliveryId: "delivery.synthetic.pr.42.opened",
+      event: "pull_request",
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      action: "opened",
+      headSha: "2222222222222222222222222222222222222222",
+      prState: "open" as const,
+      receivedAt: "2026-05-11T04:01:00.000Z"
+    });
+  });
+
+  it("upserts company repo configs by company ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const updated = await store.upsertCompanyRepoConfig({
+      companyId: "org.synthetic",
+      repoProvider: "github",
+      repoFullName: "skilllayer-synthetic/private-skills-v2",
+      defaultBranch: "trunk",
+      skillsRoot: "skills",
+      active: false
+    });
+
+    expect(updated.repoFullName).toBe("skilllayer-synthetic/private-skills-v2");
+    expect(updated.defaultBranch).toBe("trunk");
+    expect(await store.listCompanyRepoConfigs("org.synthetic")).toHaveLength(1);
+    expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual(updated);
+  });
+
+  it("upserts one skill update record per company and update ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const first = (await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))!;
+    const updated = await store.upsertSkillUpdateRecord({
+      ...first,
+      status: "pr_updated",
+      latestObservedPrHeadSha: "3333333333333333333333333333333333333333",
+      updatedAt: "2026-05-11T04:02:00.000Z",
+      lastSyncedAt: "2026-05-11T04:02:00.000Z"
+    });
+
+    expect(updated.status).toBe("pr_updated");
+    expect(await store.listSkillUpdateRecords("org.synthetic")).toHaveLength(1);
+    expect((await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))?.latestObservedPrHeadSha).toBe(
+      "3333333333333333333333333333333333333333"
+    );
+
+    expect(await store.getSkillUpdateRecord("org.other", "update.budget.2026-05-11")).toBeUndefined();
+  });
+
+  it("scopes skill update records by company ID and update ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+    const first = (await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))!;
+    const other = await store.upsertSkillUpdateRecord({
+      ...first,
+      companyId: "org.other",
+      status: "validation_failed",
+      updatedAt: "2026-05-11T04:05:00.000Z"
+    });
+
+    expect(other.companyId).toBe("org.other");
+    expect(await store.listSkillUpdateRecords("org.synthetic")).toHaveLength(1);
+    expect(await store.listSkillUpdateRecords("org.other")).toHaveLength(1);
+    expect((await store.getSkillUpdateRecord("org.synthetic", first.updateId))?.status).toBe("pr_created");
+    expect((await store.getSkillUpdateRecord("org.other", first.updateId))?.status).toBe("validation_failed");
+  });
+
+  it("returns defensive copies from skill update store getters", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const config = (await store.getCompanyRepoConfig("org.synthetic"))!;
+    config.repoFullName = "mutated/private-skills";
+    expect((await store.getCompanyRepoConfig("org.synthetic"))?.repoFullName).toBe(
+      "skilllayer-synthetic/private-skills"
+    );
+
+    const update = (await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))!;
+    update.changedSkills[0]!.relativePath = "skills/mutated";
+    expect((await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))?.changedSkills[0]?.relativePath).toBe(
+      "skills/lead-qualification-skill"
+    );
+  });
+
+  it("records GitHub webhook deliveries idempotently for replay protection", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const replay = await store.recordGithubWebhookDelivery({
+      deliveryId: "delivery.synthetic.pr.42.opened",
+      event: "pull_request",
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      action: "synchronize",
+      headSha: "3333333333333333333333333333333333333333",
+      prState: "open" as const,
+      receivedAt: "2026-05-11T04:02:00.000Z"
+    });
+
+    expect(replay).toMatchObject({ created: false });
+    expect(replay.delivery.action).toBe("opened");
+
+    const created = await store.recordGithubWebhookDelivery({
+      deliveryId: "delivery.synthetic.pr.42.synchronize",
+      event: "pull_request",
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      action: "synchronize",
+      headSha: "3333333333333333333333333333333333333333",
+      prState: "open",
+      receivedAt: "2026-05-11T04:02:00.000Z"
+    });
+
+    expect(created).toMatchObject({ created: true });
+    expect((await store.getGithubWebhookDelivery("delivery.synthetic.pr.42.synchronize"))?.action).toBe(
+      "synchronize"
+    );
+  });
+
+  it("serializes concurrent duplicate GitHub webhook deliveries without appending twice", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+
+    const delivery = {
+      deliveryId: "delivery.synthetic.pr.42.concurrent",
+      event: "pull_request" as const,
+      repoFullName: "skilllayer-synthetic/private-skills",
+      prNumber: 42,
+      action: "synchronize",
+      headSha: "4444444444444444444444444444444444444444",
+      prState: "open" as const,
+      receivedAt: "2026-05-11T04:03:00.000Z"
+    };
+
+    const results = await Promise.all([
+      store.recordGithubWebhookDelivery(delivery),
+      store.recordGithubWebhookDelivery(delivery)
+    ]);
+
+    expect(results.map((result) => result.created).sort()).toEqual([false, true]);
+
+    const persisted = JSON.parse(await readFile(join(root, "store.json"), "utf8")) as {
+      githubWebhookDeliveries: Array<{ deliveryId: string }>;
+    };
+    expect(
+      persisted.githubWebhookDeliveries.filter((candidate) => candidate.deliveryId === delivery.deliveryId)
+    ).toHaveLength(1);
   });
 
   it("rejects duplicate review IDs inside one org", async () => {

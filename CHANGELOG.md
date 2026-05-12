@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.3.0] - 2026-05-12
+
+### Added
+
+- Added the PR-backed skill update contract, synthetic package fixture, fake GitHub adapter, local API routes, webhook sync, and names-only Skills tab proof.
+- Added ZIP and folder validation coverage for duplicate paths, local-header path mismatches, malformed UTF-8, binary folder text, tenant-scoped update IDs, and public Skills read-model privacy.
+
+### Changed
+
+- Replaced the active Milestone 2 approval/export surface with a local fake-GitHub flow where SkillLayer validates the package, creates or updates a deterministic PR, and shows only safe skill names/status.
+- Changed public Skills tab copy from PR-specific wording to product-safe update states such as `Update pending`, `Update received`, and `Update accepted`.
+
+### Fixed
+
+- Scoped skill update submissions to the authenticated organization instead of trusting client-supplied company IDs.
+- Rejected non-canonical update IDs before branch creation so two logical updates cannot collapse onto the same PR branch.
+- Made webhook delivery recording and skill record updates atomic, and mapped closed/merged pull-request lifecycle states explicitly.
+- Removed stale skill-folder files from reused PR branches before writing the newly validated package.
+- Prevented public Skills tab responses from exposing Agent Skills package names or private repo metadata.
+
 ## [0.1.2.0] - 2026-05-10
 
 ### Added

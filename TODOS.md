@@ -2,77 +2,29 @@
 
 ## Lead Qualification
 
-### Impact Review Contract Fixture And Prototype
+### Skills Tab Design System Contract
 
-**What:** Add a repo-owned `skilllayer_impact_review.v0.1` Zod schema, one synthetic budget-rule impact fixture, schema/cross-reference tests, and a clean gstack HTML prototype embedded inside the approved C.B workspace shell.
+**What:** Promote the Skills tab design rules into a repo root `DESIGN.md` contract before visual QA.
 
-**Why:** The Impact Review And Handoff Workspace needs a tested data contract before the buyer-facing prototype can be trusted.
+**Why:** The implementation plan now depends on precise status language, names-only privacy rules, responsive behavior, and copy restrictions that should not live only inside one reviewed plan.
 
-**Context:** Keep this fixture-first. The prototype may show synthetic workflow approval states, but the folder validator remains `draft`-only until the approval ladder is implemented. The fixture must derive validation status from the existing validator report shape, avoid raw CRM data, and keep n8n/ElevenLabs as read-only handoff targets.
-
-**Effort:** M
-**Priority:** P1
-**Depends on:** Existing lead-qualification validator and approved C.B workspace shell.
-
-### Impact Review Design System Contract
-
-**What:** Promote the Phase 3 role-gated app design rules into a repo root `DESIGN.md` contract before visual QA.
-
-**Why:** The implementation plan now depends on a specific approved C.B shell, app-level state language, role-based screen hierarchy, responsive behavior, and copy restrictions that should not live only inside one reviewed plan.
-
-**Context:** Keep the dark operator workspace, deterministic status language, visible blockers, non-color-only states, 44px touch targets, restrained downstream-surface language, mobile review tabs, and the rule that the UI never renders raw CRM or tool-specific downstream names. The older `docs/impact-review-design.md` remains useful for fixture-prototype lineage but is not sufficient for the full role-gated app.
+**Context:** Keep the dark operator workspace if it still fits, but the first screen is now a focused Skills tab: skill name first, update status second, safe failure/retry states only when needed. The UI must never render raw CRM data, raw skill files, raw diffs, private repo names, PR numbers, branch names, SHAs, or tool-specific downstream names.
 
 **Effort:** S
 **Priority:** P1
-**Depends on:** Approved C.B shell and `/plan-design-review` Phase 3 app decisions.
-
-### Impact Review Responsive And Accessibility QA Checklist
-
-**What:** Add a QA checklist for desktop, tablet, mobile, keyboard order, screen-reader status announcements, contrast, and touch-target behavior for the Impact Review prototype.
-
-**Why:** Approval blockers must remain visible and recoverable across viewports and assistive technology paths.
-
-**Context:** The first prototype may stay as a gstack HTML artifact, but `/qa` still needs a concrete artifact path and viewport checklist. Handoff targets may collapse on mobile; approval blockers must not hide behind tabs.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** First fixture-driven Impact Review HTML prototype.
-
-### Impact Review Hosted Approval Product Graduation Criteria
-
-**What:** Define when the local role-gated Impact Review app graduates into hosted auth/database, artifact retention, customer access, and customer-demo deployment.
-
-**Why:** Milestone 2 completes local Manager approval/export only. Hosted persistence, production access, deployment, and long-term artifact retention still add security, migration, and ownership concerns that should wait for proof that the Dev and Manager review workflow is useful.
-
-**Context:** Reopen this after a Dev and Manager can use the local app to open an automatically updated skill folder, inspect diffs, edit supported files, request changes, approve a versioned draft, and export the local locked artifact. The next gate should choose hosted auth/database, row-access policy, deployment target, production approval authority, artifact retention, and customer-demo owner.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** Milestone 1 Dev review app slice, buyer feedback, and implementation owner decision.
+**Depends on:** SkillLayer workspace shell and the PR-backed Skills tab plan.
 
 ### Broaden PII And Input-Bound Fixtures
 
 **What:** Add planned unsafe-data and input-bound fixtures for passport, visa, application IDs, WhatsApp handles, invalid UTF-8, line length, JSON depth, and broader false-positive cases.
 
-**Why:** The current scanner covers the obvious high-risk patterns, but approval workflows need representative regression fixtures for the remaining planned customer-data classes.
+**Why:** The current scanner covers the obvious high-risk patterns, but private PR workflows need representative regression fixtures for the remaining planned customer-data classes.
 
 **Context:** Add these as synthetic fixtures and tests only. Do not introduce real customer samples.
 
 **Effort:** M
 **Priority:** P1
 **Depends on:** None
-
-### Approval Status Ladder
-
-**What:** Decide and implement the post-draft approval states, including `needs_customer_review` and `artifact_approved` semantics.
-
-**Why:** The current validator intentionally accepts only `draft`. The next approval workflow needs explicit state transitions before real approval handoff.
-
-**Context:** Keep draft-only behavior until the customer review flow is agreed. New accepted states should come with content-lock and handoff tests.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** Customer review workflow decision.
 
 ### CLI Help And Output Flags
 
@@ -88,27 +40,27 @@
 
 ### University Living Callable API Adapter Graduation Criteria
 
-**What:** Define the post-approval path for graduating `Lead_Qualification_Skill_v0.1` from a validated private folder into a callable API adapter.
+**What:** Define the post-PR path for graduating `lead-qualification-skill` from a validated private folder into a callable API adapter.
 
-**Why:** The University Living v0.1 proof stays folder-first, but the runtime enforcement path should be reopened only when there is approved artifact proof and explicit buyer pull.
+**Why:** The University Living v0.1 proof stays folder-first, but the runtime enforcement path should be reopened only when there is private-repo PR proof and explicit buyer pull.
 
-**Context:** Keep v0.1 centered on customer approval, validation, measurement, and implementation handoff. Reopen the callable API adapter only if the folder reaches `artifact_approved`, University Living identifies an implementation owner, chat/voice platform access is confirmed, and Shailendra asks for runtime enforcement or a pilot implementation path.
+**Context:** Keep v0.1 centered on private-repo skill updates, validation, measurement, and implementation handoff. Reopen the callable API adapter only if the private PR flow is used successfully, University Living identifies an implementation owner, chat/voice platform access is confirmed, and Shailendra asks for runtime enforcement or a pilot implementation path.
 
 **Effort:** M
 **Priority:** P2
-**Depends on:** Approved `Lead_Qualification_Skill_v0.1`, confirmed chat/voice platform access, implementation owner, and explicit buyer request for runtime enforcement.
+**Depends on:** Updated `lead-qualification-skill` private repo PR, confirmed chat/voice platform access, implementation owner, and explicit buyer request for runtime enforcement.
 
 ### In-Place Budget Update Graduation Criteria
 
 **What:** Define when the budget-change compiler may graduate from staging-only output to an explicit `--in-place` write mode.
 
-**Why:** The Phase 2 engineering review intentionally kept the first compiler pass staging-only so customer folders are never mutated before the staged diff, validator status, and approval workflow are trusted.
+**Why:** The Phase 2 engineering review intentionally kept the first compiler pass staging-only so customer folders are never mutated before the staged diff, validator status, and private PR workflow are trusted.
 
-**Context:** Reopen this only after the staging compiler can produce deterministic summaries, OS-temp staged folders, refreshed content locks, no PII leaks, and a clear owner decision for replacing `skill_contract.json`, `scenarios.json`, and `approval.md` in private customer folders.
+**Context:** Reopen this only after the staging compiler can produce deterministic summaries, OS-temp staged folders, refreshed content locks, no PII leaks, and a clear private-repo owner decision for replacing `skill_contract.json`, `scenarios.json`, and `approval.md` through a PR.
 
 **Effort:** M
 **Priority:** P2
-**Depends on:** Staging-only budget-change compiler, customer review owner, and repeated clean staged-folder validation.
+**Depends on:** Staging-only budget-change compiler, private repo owner, and repeated clean staged-folder validation.
 
 ### Scenario Prose Mutation Graduation Criteria
 
@@ -123,6 +75,56 @@
 **Depends on:** Staging-only budget-change compiler and buyer feedback on affected-scenario review output.
 
 ## Completed
+
+### Skill PR Update Contract Fixture And Prototype
+
+**What:** Added the repo-owned `skilllayer_skill_update_pr.v0.1` Zod schema, synthetic budget-rule skill update fixture path, package validation tests, and a clean Skills tab prototype showing updated skill names only.
+
+**Why:** The GitHub PR-backed flow needed a tested data contract before SkillLayer could safely create private repo PRs and show update status in-product.
+
+**Context:** The committed proof keeps PR numbers, observed PR head SHAs, package names, repo names, and raw folder contents out of the public Skills tab read model. `Lead_Qualification_Skill` remains the display label and `lead-qualification-skill` remains the Agent Skills-compatible package name.
+
+**Completed:** 2026-05-12
+
+### Skills Tab Responsive And Accessibility QA Checklist
+
+**What:** Added the Skills tab QA checklist and e2e coverage for desktop, tablet, mobile, polling status, slow API loading, and horizontal-scroll avoidance.
+
+**Why:** Updated skill names and update status must remain visible and recoverable across viewports and assistive technology paths.
+
+**Context:** The QA path now has a committed docs checklist plus Playwright coverage for the names-only Skills tab.
+
+**Completed:** 2026-05-12
+
+### Private GitHub PR Integration Graduation Criteria
+
+**What:** Defined when the local fake-GitHub proof graduates into real private GitHub App installation, hosted persistence, customer access, and customer-demo deployment.
+
+**Why:** Milestone 2 proves local private-repo PR creation/status plus a safe Skills tab. Real GitHub credentials, webhook secrets, hosted persistence, and customer access still add security, migration, and ownership concerns.
+
+**Context:** The graduation gates live in the PR-backed skills flow docs and keep the current branch scoped to the fake adapter/local proof.
+
+**Completed:** 2026-05-12
+
+### PR Update Status Ladder
+
+**What:** Implemented PR-backed update states for validation, PR creation, PR updates, sync failure, closed PRs, and merged PRs, with product-safe public labels.
+
+**Why:** The product should say exactly what SkillLayer observed without exposing GitHub mechanics in the Skills tab.
+
+**Context:** Internal records can still store PR lifecycle states. Public Skills rows expose only safe update status labels.
+
+**Completed:** 2026-05-12
+
+### Docs And Smoke Path
+
+**What:** Replaced active Milestone 2 approval/export documentation with the GitHub PR-backed Skills flow, added the names-only Skills tab QA checklist, documented Agent Skills folder/ZIP package shape, and added a local fake-GitHub smoke path.
+
+**Why:** Milestone 2 now proves private-repo PR creation/status plus a safe Skills tab, not in-product Manager approval or `skill_approval_artifact.v0` export.
+
+**Context:** Active docs use one synthetic private repo namespace, `skilllayer-synthetic/private-skills`. User review, edits, commits, and pushes happen outside SkillLayer in GitHub or local Git tooling. SkillLayer shows names/status only in the Skills tab.
+
+**Completed:** 2026-05-12
 
 ### Advanced Path Safety Coverage
 

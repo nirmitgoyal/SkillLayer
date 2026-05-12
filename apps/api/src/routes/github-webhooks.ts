@@ -129,16 +129,6 @@ export function registerGithubWebhookRoutes(
     const now = new Date().toISOString();
 
     if (matchingConfig === undefined) {
-      await options.store.recordGithubWebhookDelivery({
-        deliveryId,
-        event: "pull_request",
-        repoFullName,
-        prNumber,
-        action: payload.data.action,
-        headSha,
-        prState,
-        receivedAt: now
-      });
       return { ok: true, ignored: true };
     }
 

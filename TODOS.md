@@ -2,18 +2,6 @@
 
 ## Lead Qualification
 
-### Skill PR Update Contract Fixture And Prototype
-
-**What:** Add a repo-owned `skilllayer_skill_update_pr.v0.1` Zod schema, one synthetic budget-rule skill update fixture, package validation tests, and a clean Skills tab prototype showing updated skill names only.
-
-**Why:** The GitHub PR-backed flow needs a tested data contract before SkillLayer can safely create private repo PRs and show update status in-product.
-
-**Context:** Keep this fixture-first. The prototype may show the skill name, safe update status, and update timestamp only; fake GitHub PR numbers and observed PR head SHAs stay in server-side records and PR-specific contracts. It must not show raw skill folder contents, raw CRM data, diffs, or downstream tool details. Use `Lead_Qualification_Skill` as the display label and `lead-qualification-skill` as the Agent Skills-compatible package name.
-
-**Effort:** M
-**Priority:** P1
-**Depends on:** Existing lead-qualification validator and SkillLayer workspace shell.
-
 ### Skills Tab Design System Contract
 
 **What:** Promote the Skills tab design rules into a repo root `DESIGN.md` contract before visual QA.
@@ -26,30 +14,6 @@
 **Priority:** P1
 **Depends on:** SkillLayer workspace shell and the PR-backed Skills tab plan.
 
-### Skills Tab Responsive And Accessibility QA Checklist
-
-**What:** Add a QA checklist for desktop, tablet, mobile, keyboard order, screen-reader status announcements, contrast, and touch-target behavior for the Skills tab.
-
-**Why:** Updated skill names and PR sync status must remain visible and recoverable across viewports and assistive technology paths.
-
-**Context:** The first prototype may stay as a gstack HTML artifact, but `/qa` still needs a concrete artifact path and viewport checklist. Mobile rows should keep skill name, update status, and safe failure state visible without horizontal scrolling.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** First fixture-driven Skills tab HTML prototype.
-
-### Private GitHub PR Integration Graduation Criteria
-
-**What:** Define when the local fake-GitHub proof graduates into real private GitHub App installation, hosted persistence, customer access, and customer-demo deployment.
-
-**Why:** Milestone 2 now proves SkillLayer can create/update private repo PRs and show names-only Skills tab status. Real GitHub credentials, webhook secrets, hosted persistence, and customer access still add security, migration, and ownership concerns that should wait for the local fake-adapter proof.
-
-**Context:** Reopen this after SkillLayer can validate a synthetic Agent Skills folder, create or update a deterministic PR through the fake adapter, observe a simulated PR head SHA update, and show `Lead_Qualification_Skill` as updated on the Skills tab without exposing folder contents. The next gate should choose GitHub App ownership, private repo setup, webhook secret handling, hosted persistence, deployment target, and customer-demo owner.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** Milestone 1 local app slice, buyer feedback, and implementation owner decision.
-
 ### Broaden PII And Input-Bound Fixtures
 
 **What:** Add planned unsafe-data and input-bound fixtures for passport, visa, application IDs, WhatsApp handles, invalid UTF-8, line length, JSON depth, and broader false-positive cases.
@@ -61,18 +25,6 @@
 **Effort:** M
 **Priority:** P1
 **Depends on:** None
-
-### PR Update Status Ladder
-
-**What:** Decide and implement PR-backed update states, including `validation_failed`, `pr_created`, `pr_updated`, `sync_failed`, and any later merged/deployed state if needed.
-
-**Why:** The product should say exactly what happened in GitHub instead of implying review, merge, approval, deployment, or runtime activation.
-
-**Context:** Treat `pr_updated` as "SkillLayer observed a new PR head SHA." Do not introduce merged/deployed semantics until the User explicitly asks SkillLayer to track those lifecycle steps.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** PR update lifecycle decision.
 
 ### CLI Help And Output Flags
 
@@ -123,6 +75,46 @@
 **Depends on:** Staging-only budget-change compiler and buyer feedback on affected-scenario review output.
 
 ## Completed
+
+### Skill PR Update Contract Fixture And Prototype
+
+**What:** Added the repo-owned `skilllayer_skill_update_pr.v0.1` Zod schema, synthetic budget-rule skill update fixture path, package validation tests, and a clean Skills tab prototype showing updated skill names only.
+
+**Why:** The GitHub PR-backed flow needed a tested data contract before SkillLayer could safely create private repo PRs and show update status in-product.
+
+**Context:** The committed proof keeps PR numbers, observed PR head SHAs, package names, repo names, and raw folder contents out of the public Skills tab read model. `Lead_Qualification_Skill` remains the display label and `lead-qualification-skill` remains the Agent Skills-compatible package name.
+
+**Completed:** 2026-05-12
+
+### Skills Tab Responsive And Accessibility QA Checklist
+
+**What:** Added the Skills tab QA checklist and e2e coverage for desktop, tablet, mobile, polling status, slow API loading, and horizontal-scroll avoidance.
+
+**Why:** Updated skill names and update status must remain visible and recoverable across viewports and assistive technology paths.
+
+**Context:** The QA path now has a committed docs checklist plus Playwright coverage for the names-only Skills tab.
+
+**Completed:** 2026-05-12
+
+### Private GitHub PR Integration Graduation Criteria
+
+**What:** Defined when the local fake-GitHub proof graduates into real private GitHub App installation, hosted persistence, customer access, and customer-demo deployment.
+
+**Why:** Milestone 2 proves local private-repo PR creation/status plus a safe Skills tab. Real GitHub credentials, webhook secrets, hosted persistence, and customer access still add security, migration, and ownership concerns.
+
+**Context:** The graduation gates live in the PR-backed skills flow docs and keep the current branch scoped to the fake adapter/local proof.
+
+**Completed:** 2026-05-12
+
+### PR Update Status Ladder
+
+**What:** Implemented PR-backed update states for validation, PR creation, PR updates, sync failure, closed PRs, and merged PRs, with product-safe public labels.
+
+**Why:** The product should say exactly what SkillLayer observed without exposing GitHub mechanics in the Skills tab.
+
+**Context:** Internal records can still store PR lifecycle states. Public Skills rows expose only safe update status labels.
+
+**Completed:** 2026-05-12
 
 ### Docs And Smoke Path
 

@@ -221,6 +221,80 @@ describe("GitHub skill repo adapter contract", () => {
     expect(fetch.calls.filter((call) => call.url.endsWith("/pulls/42") && call.init.method === "PATCH")).toHaveLength(1);
   });
 
+  it("rethrows a safe error when pull request creation returns 422 and no PR appears on requery", async () => {
+    const fetch = createFetchMock((url, init) => {
+      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-update.budget.2026-05-11&state=open")) {
+        return jsonResponse([]);
+      }
+
+      if (url.endsWith("/git/ref/heads/main")) {
+        return jsonResponse({ object: { sha: "base-sha" } });
+      }
+
+      if (url.endsWith("/git/refs") && init.method === "POST") {
+        return jsonResponse({ ref: "refs/heads/skilllayer/update-update.budget.2026-05-11" }, 201);
+      }
+
+      if (url.includes("/contents/skills/lead-qualification-skill/SKILL.md?ref=")) {
+        return jsonResponse({ message: "not found" }, 404);
+      }
+
+      if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
+        return jsonResponse({ content: { sha: "new-file-sha" } });
+      }
+
+      if (url.endsWith("/pulls") && init.method === "POST") {
+        return jsonResponse({ message: "Validation Failed" }, 422);
+      }
+
+      return jsonResponse({ unexpected: { url, method: init.method } }, 500);
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.createOrUpdateSkillPr(input)).rejects.toMatchObject({
+      code: "github_request_failed",
+      status: 422
+    });
+    expect(fetch.calls.filter((call) => call.url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-update.budget.2026-05-11&state=open"))).toHaveLength(2);
+  });
+
+  it("allows valid skill folder roots", async () => {
+    const fetch = createFetchMock((url, init) => {
+      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-update.budget.2026-05-11&state=open")) {
+        return jsonResponse([prResponse()]);
+      }
+
+      if (url.includes("/contents/skills/lead-qualification-skill/SKILL.md?ref=")) {
+        return jsonResponse({ sha: "file-sha" });
+      }
+
+      if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
+        return jsonResponse({ content: { sha: "new-file-sha" } });
+      }
+
+      if (url.endsWith("/pulls/42") && init.method === "PATCH") {
+        return jsonResponse(prResponse());
+      }
+
+      return jsonResponse({ unexpected: { url, method: init.method } }, 500);
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.createOrUpdateSkillPr(input)).resolves.toMatchObject({
+      prNumber: 42
+    });
+  });
+
   it("rejects unsafe file paths before making GitHub calls", async () => {
     const fetch = createFetchMock(() => {
       throw new Error("GitHub should not be called for unsafe paths.");
@@ -244,6 +318,99 @@ describe("GitHub skill repo adapter contract", () => {
                 content: "unsafe"
               }
             ]
+          }
+        ]
+      })
+    ).rejects.toMatchObject({
+      code: "github_invalid_input"
+    });
+    expect(fetch.calls).toHaveLength(0);
+  });
+
+  it("rejects malicious skill folder roots before making GitHub calls", async () => {
+    const fetch = createFetchMock(() => {
+      throw new Error("GitHub should not be called for unsafe folder roots.");
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(
+      adapter.createOrUpdateSkillPr({
+        ...input,
+        skillFolders: [
+          {
+            ...input.skillFolders[0]!,
+            relativePath: ".github/workflows/foo",
+            files: [
+              {
+                path: ".github/workflows/foo/ci.yml",
+                content: "unsafe"
+              }
+            ]
+          }
+        ]
+      })
+    ).rejects.toMatchObject({
+      code: "github_invalid_input"
+    });
+    expect(fetch.calls).toHaveLength(0);
+  });
+
+  it("rejects skill folder roots that do not match the agent skill name before making GitHub calls", async () => {
+    const fetch = createFetchMock(() => {
+      throw new Error("GitHub should not be called for mismatched folder roots.");
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(
+      adapter.createOrUpdateSkillPr({
+        ...input,
+        skillFolders: [
+          {
+            ...input.skillFolders[0]!,
+            relativePath: "skills/other-skill",
+            files: [
+              {
+                path: "skills/other-skill/SKILL.md",
+                content: "unsafe"
+              }
+            ]
+          }
+        ]
+      })
+    ).rejects.toMatchObject({
+      code: "github_invalid_input"
+    });
+    expect(fetch.calls).toHaveLength(0);
+  });
+
+  it("rejects invalid agent skill names before making GitHub calls", async () => {
+    const fetch = createFetchMock(() => {
+      throw new Error("GitHub should not be called for invalid agent skill names.");
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(
+      adapter.createOrUpdateSkillPr({
+        ...input,
+        skillFolders: [
+          {
+            ...input.skillFolders[0]!,
+            agentSkillName: "Lead_Qualification_Skill"
           }
         ]
       })

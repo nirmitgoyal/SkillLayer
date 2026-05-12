@@ -351,7 +351,13 @@ function validateSkillFilePaths(input: SkillRepoPrInput): ValidatedSkillFile[] {
   const files: ValidatedSkillFile[] = [];
 
   for (const folder of input.skillFolders) {
+    validateAgentSkillName(folder.agentSkillName);
     const relativePath = validateRelativePath(folder.relativePath, "Skill folder path is invalid.");
+    const expectedRelativePath = `skills/${folder.agentSkillName}`;
+
+    if (relativePath !== expectedRelativePath) {
+      throw new SkillRepoAdapterError("github_invalid_input", "Skill folder path must match its agent skill name.");
+    }
 
     for (const file of folder.files) {
       const filePath = validateRelativePath(file.path, "Skill file path is invalid.");
@@ -368,6 +374,12 @@ function validateSkillFilePaths(input: SkillRepoPrInput): ValidatedSkillFile[] {
   }
 
   return files;
+}
+
+function validateAgentSkillName(agentSkillName: string): void {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(agentSkillName)) {
+    throw new SkillRepoAdapterError("github_invalid_input", "Agent skill name is invalid.");
+  }
 }
 
 function validateRelativePath(path: string, message: string): string {

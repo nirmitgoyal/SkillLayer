@@ -124,6 +124,16 @@
 
 ## Completed
 
+### Docs And Smoke Path
+
+**What:** Replaced active Milestone 2 approval/export documentation with the GitHub PR-backed Skills flow, added the names-only Skills tab QA checklist, documented Agent Skills folder/ZIP package shape, and added a local fake-GitHub smoke path.
+
+**Why:** Milestone 2 now proves private-repo PR creation/status plus a safe Skills tab, not in-product Manager approval or `skill_approval_artifact.v0` export.
+
+**Context:** Active docs use one synthetic private repo namespace, `skilllayer-synthetic/private-skills`. User review, edits, commits, and pushes happen outside SkillLayer in GitHub or local Git tooling. SkillLayer shows names/status only in the Skills tab.
+
+**Completed:** 2026-05-12
+
 ### Advanced Path Safety Coverage
 
 **What:** Add hardlink-specific policy, FIFO/socket/device nonblocking rejection coverage, and deeper path-boundary tests for hostile local filesystem shapes.

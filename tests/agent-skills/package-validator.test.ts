@@ -151,6 +151,30 @@ describe("agent skill package validator", () => {
     expect(result.issues).toEqual([]);
   });
 
+  it("fails text-bearing ZIP entries with malformed UTF-8 bytes", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/resources/malformed-policy.md", content: Buffer.from([0xc3, 0x28]) }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "BinaryZipEntry" && issue.check_id === "pii_scan")).toBe(true);
+  });
+
+  it("skips malformed UTF-8 bytes in allowed asset files", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/assets/logo.bin", content: Buffer.from([0xc3, 0x28]) }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("passed");
+    expect(result.issues).toEqual([]);
+  });
+
   it("fails closed for oversized text-bearing ZIP entries", () => {
     const zip = createStoredZip([
       { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },

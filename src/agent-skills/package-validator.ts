@@ -80,6 +80,7 @@ const allowedOptionalDirectories = new Set(["resources", "scripts", "references"
 const textBearingOptionalDirectories = new Set(["resources", "scripts", "references", "templates"]);
 const skillNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const maxZipTextEntryBytes = 1024 * 1024;
+const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 export async function validateAgentSkillFolder(
   folderPath: string,
@@ -651,28 +652,16 @@ function readZipTextEntry(
     }
 
     if (bytes.includes(0)) {
-      if (options.binaryPolicy === "skip_binary") {
-        return undefined;
-      }
-      const skillMdBinary = options.binaryPolicy === "fail_skill_md";
-      issues.push(
-        issue({
-          code: "BinaryZipEntry",
-          check_id: skillMdBinary ? "skill_md" : "pii_scan",
-          severity: "error",
-          file: entry.path,
-          problem: skillMdBinary ? "SKILL.md is binary or non-text." : "Text-bearing ZIP entry is binary or non-text.",
-          why: skillMdBinary
-            ? "Agent Skills packages require SKILL.md to be readable text with YAML frontmatter."
-            : "Resources, references, scripts, and templates must be readable text so unsafe customer data cannot be hidden.",
-          fix: skillMdBinary
-            ? "Replace SKILL.md with a UTF-8 text file containing valid frontmatter."
-            : "Move binary content into assets/ or replace it with readable text."
-        })
-      );
+      addBinaryZipEntryIssue(entry, issues, options.binaryPolicy);
       return undefined;
     }
-    return bytes.toString("utf8");
+
+    try {
+      return fatalUtf8Decoder.decode(bytes);
+    } catch {
+      addBinaryZipEntryIssue(entry, issues, options.binaryPolicy);
+      return undefined;
+    }
   } catch {
     if (options.binaryPolicy === "skip_binary") {
       return undefined;
@@ -690,6 +679,31 @@ function readZipTextEntry(
     );
     return undefined;
   }
+}
+
+function addBinaryZipEntryIssue(
+  entry: ZipEntrySummary,
+  issues: AgentSkillPackageIssue[],
+  binaryPolicy: "fail_skill_md" | "fail_text_entry" | "skip_binary"
+): void {
+  if (binaryPolicy === "skip_binary") {
+    return;
+  }
+
+  const skillMdBinary = binaryPolicy === "fail_skill_md";
+  issues.push(
+    issue({
+      code: "BinaryZipEntry",
+      check_id: skillMdBinary ? "skill_md" : "pii_scan",
+      severity: "error",
+      file: entry.path,
+      problem: skillMdBinary ? "SKILL.md is binary or non-text." : "Text-bearing ZIP entry is binary or non-text.",
+      why: skillMdBinary
+        ? "Agent Skills packages require SKILL.md to be readable text with YAML frontmatter."
+        : "Resources, references, scripts, and templates must be readable text so unsafe customer data cannot be hidden.",
+      fix: skillMdBinary ? "Replace SKILL.md with a UTF-8 text file containing valid frontmatter." : "Move binary content into assets/ or replace it with readable text."
+    })
+  );
 }
 
 function parseSkillMdFrontmatter(text: string): SkillMdFrontmatter | null {

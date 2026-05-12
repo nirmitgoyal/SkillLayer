@@ -32,9 +32,19 @@ interface GitHubContentResponse {
   sha?: string;
 }
 
+interface GitHubTreeResponse {
+  tree: Array<{
+    path: string;
+    type: string;
+    sha: string;
+  }>;
+  truncated?: boolean;
+}
+
 interface ValidatedSkillFile {
   path: string;
   content: string;
+  contentEncoding: "utf8" | "base64";
 }
 
 export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
@@ -67,6 +77,9 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
     const existingPr = await this.findOpenPullRequest(input, branchName);
 
     await this.ensureBranch(input, branchName, existingPr !== undefined);
+    if (existingPr !== undefined) {
+      await this.deleteRemovedSkillFiles(input, branchName, files);
+    }
     await this.putSkillFiles(input, branchName, files);
 
     if (existingPr) {
@@ -182,7 +195,7 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
       const sha = await this.getExistingFileSha(input, branchName, file.path);
       const body: { message: string; content: string; branch: string; sha?: string } = {
         message: `SkillLayer update ${input.updateId}: ${file.path}`,
-        content: Buffer.from(file.content, "utf8").toString("base64"),
+        content: file.contentEncoding === "base64" ? file.content : Buffer.from(file.content, "utf8").toString("base64"),
         branch: branchName
       };
 
@@ -196,6 +209,46 @@ export class GitHubSkillRepoAdapter implements SkillRepoAdapter {
           file.path
         )}`,
         body
+      );
+    }
+  }
+
+  private async deleteRemovedSkillFiles(
+    input: SkillRepoPrInput,
+    branchName: string,
+    files: ValidatedSkillFile[]
+  ): Promise<void> {
+    const desiredPaths = new Set(files.map((file) => file.path));
+    const skillRoots = input.skillFolders.map((folder) => `${folder.relativePath}/`);
+    const tree = await this.requestJson<GitHubTreeResponse>(
+      "GET",
+      `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/git/trees/${encodeURIComponent(
+        branchName
+      )}?recursive=1`
+    );
+
+    if (!isGitHubTreeResponse(tree) || tree.truncated === true) {
+      throw new SkillRepoAdapterError("github_invalid_response", "GitHub returned an invalid branch tree.");
+    }
+
+    for (const entry of tree.tree) {
+      if (entry.type !== "blob" || desiredPaths.has(entry.path)) {
+        continue;
+      }
+      if (!skillRoots.some((root) => entry.path.startsWith(root))) {
+        continue;
+      }
+
+      await this.requestJson<unknown>(
+        "DELETE",
+        `/repos/${encodeURIComponent(input.repo.owner)}/${encodeURIComponent(input.repo.name)}/contents/${encodePath(
+          entry.path
+        )}`,
+        {
+          message: `SkillLayer update ${input.updateId}: remove ${entry.path}`,
+          branch: branchName,
+          sha: entry.sha
+        }
       );
     }
   }
@@ -368,7 +421,8 @@ function validateSkillFilePaths(input: SkillRepoPrInput): ValidatedSkillFile[] {
 
       files.push({
         path: filePath,
-        content: file.content
+        content: file.content,
+        contentEncoding: file.contentEncoding ?? "utf8"
       });
     }
   }
@@ -427,4 +481,23 @@ function isGitHubContentResponse(value: unknown): value is GitHubContentResponse
   const candidate = value as GitHubContentResponse;
 
   return typeof candidate === "object" && candidate !== null && (candidate.sha === undefined || typeof candidate.sha === "string");
+}
+
+function isGitHubTreeResponse(value: unknown): value is GitHubTreeResponse {
+  const candidate = value as GitHubTreeResponse;
+
+  return (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    Array.isArray(candidate.tree) &&
+    candidate.tree.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.path === "string" &&
+        typeof entry.type === "string" &&
+        typeof entry.sha === "string"
+    ) &&
+    (candidate.truncated === undefined || typeof candidate.truncated === "boolean")
+  );
 }

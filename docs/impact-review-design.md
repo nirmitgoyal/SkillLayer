@@ -31,15 +31,15 @@ The Skills tab shows names and status only. It must not render:
 - Keep rows dense enough for scanning but leave status text readable at desktop, tablet, and mobile widths.
 - Use cards only for repeated skill rows or modal surfaces.
 - Do not put cards inside cards.
-- Use neutral status styling for `PR open`, positive styling for `Updated from PR`, and clear error styling for validation or sync failures.
+- Use neutral status styling for `Update pending`, positive styling for `Update received`, and clear error styling for validation or sync failures.
 - Status color is never the only signal; every state needs visible text.
 
 ## Product Copy
 
 Use precise status language:
 
-- `PR open`
-- `Updated from PR`
+- `Update pending`
+- `Update received`
 - `Validation failed`
 - `Sync failed`
 
@@ -67,8 +67,8 @@ Forbidden active-entry-path surfaces:
 
 ## State Rules
 
-- A skill row can show `PR open` when SkillLayer has created or updated a PR and has not observed a newer PR head SHA.
-- A skill row can show `Updated from PR` only when SkillLayer observes the latest PR head SHA from the private repo PR.
+- A skill row can show `Update pending` when SkillLayer has created or updated a private repo change request and has not observed a newer head.
+- A skill row can show `Update received` only when SkillLayer observes the latest private repo change head.
 - Validation failure state must not echo raw package content, package path internals beyond the safe synthetic fixture path, or webhook payloads.
 - Sync failure state must not echo raw GitHub response bodies or secrets.
 - The UI must not expose an in-product folder editor, diff viewer, approve/request-change flow, Manager/Admin/RBAC controls, or `skill_approval_artifact.v0` export in the Milestone 2 entry path.

@@ -5,23 +5,23 @@ type SkillStatusPillProps = {
 };
 
 const statusLabels: Record<SkillListItem["status"], string> = {
+  update_pending: "Update pending",
+  update_received: "Update received",
   validation_pending: "Validation pending",
   validation_failed: "Validation failed",
-  validation_passed: "Validation passed",
-  pr_open: "PR open",
-  updated_from_pr: "Updated from PR",
-  merged: "Merged",
-  closed: "Closed"
+  sync_failed: "Sync failed",
+  update_accepted: "Update accepted",
+  update_closed: "Update closed"
 };
 
 const statusTones: Record<SkillListItem["status"], "amber" | "green" | "red"> = {
+  update_pending: "amber",
+  update_received: "green",
   validation_pending: "amber",
   validation_failed: "red",
-  validation_passed: "green",
-  pr_open: "amber",
-  updated_from_pr: "green",
-  merged: "green",
-  closed: "red"
+  sync_failed: "red",
+  update_accepted: "green",
+  update_closed: "red"
 };
 
 export function SkillStatusPill({ status }: SkillStatusPillProps) {

@@ -28,7 +28,7 @@
 5. The Skills tab shows the updated skill names only.
 6. The User opens the private repo/PR in GitHub or local Git tooling, reviews/edits the updated folder, and pushes commits to the PR branch. This is outside SkillLayer.
 7. SkillLayer receives a GitHub webhook or polling result for the PR update.
-8. The Skills tab marks those skill names as `Updated from PR` after the server records a PR sync update.
+8. The Skills tab marks those skill names as `Update received` after the server records a private repo sync update.
 
 ## Naming Decision
 
@@ -242,8 +242,9 @@ export interface GithubWebhookDelivery {
 Idempotency means repeated calls for the same logical update return the same open PR instead of creating duplicates.
 
 - Deterministic branch: `skilllayer/update-${updateId}`.
+- `updateId` must already be lowercase branch-safe text using only letters, numbers, `.`, `_`, and `-`; reject lossy forms that would normalize onto another update branch.
 - Deterministic PR title: `SkillLayer update: ${changedSkillNames.join(", ")}`.
-- If an open PR already exists for the update branch, update files and append a short PR body section with the new validation summary hash.
+- If an open PR already exists for the update branch, remove stale files under the skill folder, update current files, and append a short PR body section with the new validation summary hash.
 - If the same `validationSummaryHash` and same `headSha` already exist, return the existing PR metadata with no write.
 
 ### Security And Privacy
@@ -274,8 +275,7 @@ Example `GET /api/skills` response:
   "items": [
     {
       "displayName": "Lead_Qualification_Skill",
-      "agentSkillName": "lead-qualification-skill",
-      "status": "updated_from_pr",
+      "status": "update_received",
       "updatedAt": "2026-05-12T08:00:00Z"
     }
   ]
@@ -292,7 +292,7 @@ Primary view:
 
 - Header: `Skills`
 - Table or dense list of skill names.
-- Status column: `PR open`, `Updated from PR`, `Validation pending`, or `Validation failed`.
+- Status column: `Update pending`, `Update received`, `Validation pending`, `Validation failed`, or `Sync failed`.
 - Updated timestamp.
 - Do not display PR number, repo name, PR body, diff, branch file paths, SHAs, or folder contents.
 
@@ -500,7 +500,7 @@ Required assertions:
 - Skills tab shows `Lead_Qualification_Skill` as a name-only row.
 - Skills tab does not render `SKILL.md` contents.
 - Skills tab does not render folder diff text.
-- Skills tab changes status from `PR open` to `Updated from PR`.
+- Skills tab changes status from `Update pending` to `Update received`.
 - Validation failure shows safe category only.
 - Mobile viewport has no overlapping text or hidden status.
 
@@ -541,7 +541,7 @@ The grep may find historical completed-plan files, but the new active plan and a
 | Same update submitted twice | Duplicate PRs clutter private repo. | Use `updateId` and branch lookup before writing. |
 | Webhook delivery duplicated | Status flaps or duplicate audit records. | Store delivery ID and make webhook handling idempotent. |
 | Webhook missed | Skills tab does not show latest PR update. | Poll open PRs on refresh or scheduled sync. |
-| PR edited offline with new head SHA | Product must reflect update. | Store `latestObservedPrHeadSha` and mark `updated_from_pr`. |
+| PR edited offline with new head SHA | Product must reflect update. | Store `latestObservedPrHeadSha` and show `Update received`. |
 | User expects product editor | User looks for controls that no longer exist. | UI copy and docs make GitHub/local review boundary explicit. |
 | Legacy folder name violates Agent Skills spec | Cross-platform package fails. | Use spec-compliant `agentSkillName` and display legacy label separately. |
 | ZIP root is wrong | Agent clients cannot import skill. | Package validator rejects loose-root ZIPs. |
@@ -558,7 +558,7 @@ The grep may find historical completed-plan files, but the new active plan and a
 | Roles/RBAC are not needed for the wedge. | Accepted. They added surface area before buyer proof. | Remove from Milestone 2. |
 | Skills tab should show names only. | Accepted. This is a privacy and trust constraint. | Raw folders/diffs stay in private GitHub. |
 | Agent Skills spec compatibility matters now. | Accepted. User explicitly referenced agentskills.io and a public skill example. | Add package validation and spec-compliant folder naming. |
-| PR updated means product updated. | Needs precision. It means latest PR head SHA observed, not merged/deployed. | Use `updated_from_pr` status and keep merge/deploy out of scope. |
+| PR updated means product updated. | Needs precision. It means latest PR head SHA observed, not deployed or runtime-active. | Use product-safe `Update received` copy and keep deployment/runtime activation out of scope. |
 
 ### Dream State Delta
 
@@ -609,7 +609,7 @@ Do not lead with evidence packets, raw validation JSON, folder diffs, or downstr
 
 | Dimension | Score | Finding | Decision |
 |---|---:|---|---|
-| Clarity | 8/10 | Names-only list is clear if status labels are precise. | Use `PR open` and `Updated from PR`. |
+| Clarity | 8/10 | Names-only list is clear if status labels are precise. | Use `Update pending` and `Update received`. |
 | Privacy | 9/10 | Names-only constraint is strong. | Add no-content tests. |
 | Empty/error states | 7/10 | Needs safe error copy. | Define validation, PR failure, and sync failure states. |
 | Responsiveness | 7/10 | Table can break on mobile. | Use stacked mobile rows. |
@@ -671,8 +671,8 @@ PR sync
   unknown repo -> ignore
 
 Skills tab
-  PR open -> name visible
-  PR updated -> status updated
+  Update pending -> name visible
+  Update received -> status updated
   validation failed -> safe category
   raw content -> absent
 ```
@@ -755,9 +755,9 @@ Then open the local web app and view the Skills tab seeded with `Lead_Qualificat
 
 ### Taste Choice
 
-**Meaning of "PR updated":** I recommend `updated_from_pr` = "SkillLayer observed a new PR head SHA." This is precise and avoids implying merge, approval, deploy, or runtime activation. A looser label like `updated` is shorter but easier to misread.
+**Meaning of "PR updated":** I recommend internal `pr_updated` = "SkillLayer observed a new PR head SHA" and public copy `Update received`. This is precise while keeping private repo mechanics out of the Skills tab.
 
-**Approved resolution:** Use `updated_from_pr` for latest observed PR head SHA. Do not imply merge, deploy, approval, or runtime activation.
+**Approved resolution:** Use product-safe `Update received` copy for latest observed PR head SHA. Do not imply deploy, approval, or runtime activation.
 
 ## Definition Of Done
 

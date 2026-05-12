@@ -89,10 +89,17 @@ function readEntryBytes(buffer: Buffer, entry: ZipEntrySummary, options: { maxOu
 
   const localNameLength = buffer.readUInt16LE(offset + 26);
   const localExtraLength = buffer.readUInt16LE(offset + 28);
-  const dataStart = offset + 30 + localNameLength + localExtraLength;
+  const localNameStart = offset + 30;
+  const localNameEnd = localNameStart + localNameLength;
+  const dataStart = localNameEnd + localExtraLength;
   const dataEnd = dataStart + entry.compressedSize;
-  if (dataStart > buffer.length || dataEnd > buffer.length) {
+  if (localNameEnd > buffer.length || dataStart > buffer.length || dataEnd > buffer.length) {
     throw new Error("ZIP local file data exceeds archive bounds.");
+  }
+
+  const localPath = normalizeZipPath(buffer.toString("utf8", localNameStart, localNameEnd));
+  if (localPath !== entry.path) {
+    throw new Error("ZIP local file path does not match the central directory.");
   }
 
   const compressed = buffer.subarray(dataStart, dataEnd);

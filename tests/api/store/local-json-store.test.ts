@@ -51,7 +51,7 @@ describe("local JSON review store", () => {
       active: true
     });
 
-    expect(await store.getSkillUpdateRecord("update.budget.2026-05-11")).toEqual({
+    expect(await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11")).toEqual({
       updateId: "update.budget.2026-05-11",
       companyId: "org.synthetic",
       status: "pr_created",
@@ -81,6 +81,7 @@ describe("local JSON review store", () => {
       prNumber: 42,
       action: "opened",
       headSha: "2222222222222222222222222222222222222222",
+      prState: "open" as const,
       receivedAt: "2026-05-11T04:01:00.000Z"
     });
   });
@@ -105,12 +106,12 @@ describe("local JSON review store", () => {
     expect(await store.getCompanyRepoConfig("org.synthetic")).toEqual(updated);
   });
 
-  it("upserts one skill update record per update ID", async () => {
+  it("upserts one skill update record per company and update ID", async () => {
     const store = createLocalJsonStore({ root });
 
     await resetLocalJsonStore(store);
 
-    const first = (await store.getSkillUpdateRecord("update.budget.2026-05-11"))!;
+    const first = (await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))!;
     const updated = await store.upsertSkillUpdateRecord({
       ...first,
       status: "pr_updated",
@@ -121,16 +122,30 @@ describe("local JSON review store", () => {
 
     expect(updated.status).toBe("pr_updated");
     expect(await store.listSkillUpdateRecords("org.synthetic")).toHaveLength(1);
-    expect((await store.getSkillUpdateRecord("update.budget.2026-05-11"))?.latestObservedPrHeadSha).toBe(
+    expect((await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))?.latestObservedPrHeadSha).toBe(
       "3333333333333333333333333333333333333333"
     );
 
-    await expect(
-      store.upsertSkillUpdateRecord({
-        ...updated,
-        companyId: "org.other"
-      })
-    ).rejects.toThrow("Skill update identity cannot change");
+    expect(await store.getSkillUpdateRecord("org.other", "update.budget.2026-05-11")).toBeUndefined();
+  });
+
+  it("scopes skill update records by company ID and update ID", async () => {
+    const store = createLocalJsonStore({ root });
+
+    await resetLocalJsonStore(store);
+    const first = (await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))!;
+    const other = await store.upsertSkillUpdateRecord({
+      ...first,
+      companyId: "org.other",
+      status: "validation_failed",
+      updatedAt: "2026-05-11T04:05:00.000Z"
+    });
+
+    expect(other.companyId).toBe("org.other");
+    expect(await store.listSkillUpdateRecords("org.synthetic")).toHaveLength(1);
+    expect(await store.listSkillUpdateRecords("org.other")).toHaveLength(1);
+    expect((await store.getSkillUpdateRecord("org.synthetic", first.updateId))?.status).toBe("pr_created");
+    expect((await store.getSkillUpdateRecord("org.other", first.updateId))?.status).toBe("validation_failed");
   });
 
   it("returns defensive copies from skill update store getters", async () => {
@@ -144,9 +159,9 @@ describe("local JSON review store", () => {
       "skilllayer-synthetic/private-skills"
     );
 
-    const update = (await store.getSkillUpdateRecord("update.budget.2026-05-11"))!;
+    const update = (await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))!;
     update.changedSkills[0]!.relativePath = "skills/mutated";
-    expect((await store.getSkillUpdateRecord("update.budget.2026-05-11"))?.changedSkills[0]?.relativePath).toBe(
+    expect((await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11"))?.changedSkills[0]?.relativePath).toBe(
       "skills/lead-qualification-skill"
     );
   });
@@ -163,6 +178,7 @@ describe("local JSON review store", () => {
       prNumber: 42,
       action: "synchronize",
       headSha: "3333333333333333333333333333333333333333",
+      prState: "open" as const,
       receivedAt: "2026-05-11T04:02:00.000Z"
     });
 
@@ -176,6 +192,7 @@ describe("local JSON review store", () => {
       prNumber: 42,
       action: "synchronize",
       headSha: "3333333333333333333333333333333333333333",
+      prState: "open",
       receivedAt: "2026-05-11T04:02:00.000Z"
     });
 
@@ -197,6 +214,7 @@ describe("local JSON review store", () => {
       prNumber: 42,
       action: "synchronize",
       headSha: "4444444444444444444444444444444444444444",
+      prState: "open" as const,
       receivedAt: "2026-05-11T04:03:00.000Z"
     };
 

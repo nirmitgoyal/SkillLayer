@@ -79,7 +79,7 @@ const allowedRootFiles = new Set(["SKILL.md"]);
 const allowedOptionalDirectories = new Set(["resources", "scripts", "references", "assets", "templates"]);
 const textBearingOptionalDirectories = new Set(["resources", "scripts", "references", "templates"]);
 const skillNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const maxZipTextEntryBytes = 1024 * 1024;
+const maxPackageTextEntryBytes = 1024 * 1024;
 const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 export async function validateAgentSkillFolder(
@@ -149,6 +149,7 @@ export function validateAgentSkillZip(
 
   if (entries.length > 0) {
     validateZipEntryPaths(entries, issues);
+    validateUniqueZipEntryPaths(entries, issues);
     const rootResult = validateZipRoot(entries, strict, issues);
     skillFolderName = rootResult.skillFolderName;
     if (skillFolderName !== undefined && structure !== undefined) {
@@ -226,25 +227,109 @@ async function validateFolderSkillMd(
   strict: boolean,
   issues: AgentSkillPackageIssue[]
 ): Promise<void> {
-  let text: string;
-  try {
-    text = await readFile(join(folderPath, "SKILL.md"), "utf8");
-  } catch {
-    issues.push(
-      issue({
-        code: "MissingSkillMd",
-        check_id: "skill_md",
-        severity: "error",
-        file: "SKILL.md",
-        problem: "SKILL.md is missing from the skill folder root.",
-        why: "Agent Skills packages require SKILL.md at the skill folder root.",
-        fix: "Add SKILL.md at the skill folder root."
-      })
-    );
+  const text = await readFolderTextEntry(folderPath, "SKILL.md", issues, {
+    binaryPolicy: "fail_skill_md",
+    failOversized: true,
+    missingSkillMd: true
+  });
+  if (text === undefined) {
     return;
   }
 
   validateSkillMdText(text, folderName, strict, "SKILL.md", issues);
+}
+
+async function readFolderTextEntry(
+  folderPath: string,
+  relativePath: string,
+  issues: AgentSkillPackageIssue[],
+  options: {
+    binaryPolicy: "fail_skill_md" | "fail_text_entry" | "skip_binary";
+    failOversized: boolean;
+    missingSkillMd?: boolean;
+  }
+): Promise<string | undefined> {
+  try {
+    const fullPath = join(folderPath, relativePath);
+    const stat = await lstat(fullPath);
+    if (!stat.isFile()) {
+      addBinaryFolderEntryIssue(relativePath, issues, options.binaryPolicy);
+      return undefined;
+    }
+
+    if (stat.size > maxPackageTextEntryBytes) {
+      if (!options.failOversized) {
+        return undefined;
+      }
+      issues.push(
+        issue({
+          code: "FolderEntryTooLarge",
+          check_id: relativePath === "SKILL.md" ? "skill_md" : "pii_scan",
+          severity: "error",
+          file: relativePath,
+          problem: "Folder entry is too large for package validation.",
+          why: "The validator reads text entries to validate metadata and privacy, and caps entry size to avoid unsafe package expansion.",
+          fix: "Keep package text entries at or below 1 MiB."
+        })
+      );
+      return undefined;
+    }
+
+    const bytes = await readFile(fullPath);
+    if (bytes.includes(0)) {
+      addBinaryFolderEntryIssue(relativePath, issues, options.binaryPolicy);
+      return undefined;
+    }
+
+    try {
+      return fatalUtf8Decoder.decode(bytes);
+    } catch {
+      addBinaryFolderEntryIssue(relativePath, issues, options.binaryPolicy);
+      return undefined;
+    }
+  } catch {
+    if (options.missingSkillMd === true) {
+      issues.push(
+        issue({
+          code: "MissingSkillMd",
+          check_id: "skill_md",
+          severity: "error",
+          file: "SKILL.md",
+          problem: "SKILL.md is missing from the skill folder root.",
+          why: "Agent Skills packages require SKILL.md at the skill folder root.",
+          fix: "Add SKILL.md at the skill folder root."
+        })
+      );
+    }
+    return undefined;
+  }
+}
+
+function addBinaryFolderEntryIssue(
+  relativePath: string,
+  issues: AgentSkillPackageIssue[],
+  binaryPolicy: "fail_skill_md" | "fail_text_entry" | "skip_binary"
+): void {
+  if (binaryPolicy === "skip_binary") {
+    return;
+  }
+
+  const skillMdBinary = binaryPolicy === "fail_skill_md";
+  issues.push(
+    issue({
+      code: "BinaryFolderEntry",
+      check_id: skillMdBinary ? "skill_md" : "pii_scan",
+      severity: "error",
+      file: relativePath,
+      problem: skillMdBinary ? "SKILL.md is binary or non-text." : "Text-bearing folder entry is binary or non-text.",
+      why: skillMdBinary
+        ? "Agent Skills packages require SKILL.md to be readable UTF-8 text with YAML frontmatter."
+        : "Resources, references, scripts, and templates must be readable UTF-8 text so unsafe customer data cannot be hidden.",
+      fix: skillMdBinary
+        ? "Replace SKILL.md with a UTF-8 text file containing valid frontmatter."
+        : "Move binary content into assets/ or replace it with readable text."
+    })
+  );
 }
 
 function validateSkillMdText(
@@ -389,10 +474,8 @@ async function scanFolderText(folderPath: string, entries: readonly FolderEntry[
 
   await Promise.all(
     files.map(async (entry) => {
-      let text: string;
-      try {
-        text = await readFile(join(folderPath, entry.relativePath), "utf8");
-      } catch {
+      const text = await readFolderTextEntry(folderPath, entry.relativePath, issues, readPolicyForFolderEntry(entry.relativePath));
+      if (text === undefined) {
         return;
       }
 
@@ -411,6 +494,21 @@ async function scanFolderText(folderPath: string, entries: readonly FolderEntry[
       }
     })
   );
+}
+
+function readPolicyForFolderEntry(
+  relativePath: string
+): { binaryPolicy: "fail_skill_md" | "fail_text_entry" | "skip_binary"; failOversized: boolean } {
+  if (relativePath === "SKILL.md") {
+    return { binaryPolicy: "fail_skill_md", failOversized: true };
+  }
+
+  const [rootEntry] = relativePath.split("/");
+  if (rootEntry !== undefined && textBearingOptionalDirectories.has(rootEntry)) {
+    return { binaryPolicy: "fail_text_entry", failOversized: true };
+  }
+
+  return { binaryPolicy: "skip_binary", failOversized: false };
 }
 
 function textForUnsafeCustomerDataScan(text: string): string {
@@ -562,6 +660,32 @@ function validateZipEntryPaths(entries: readonly ZipEntrySummary[], issues: Agen
   }
 }
 
+function validateUniqueZipEntryPaths(entries: readonly ZipEntrySummary[], issues: AgentSkillPackageIssue[]): void {
+  const seen = new Set<string>();
+
+  for (const entry of entries) {
+    if (!isSafeZipPath(entry.path)) {
+      continue;
+    }
+    if (!seen.has(entry.path)) {
+      seen.add(entry.path);
+      continue;
+    }
+
+    issues.push(
+      issue({
+        code: "DuplicateZipEntryPath",
+        check_id: "zip_structure",
+        severity: "error",
+        file: entry.path,
+        problem: "ZIP archive contains duplicate entry paths.",
+        why: "Duplicate paths let one entry pass validation while another entry is used by extractors or downstream tools.",
+        fix: "Create a ZIP with each package path appearing exactly once."
+      })
+    );
+  }
+}
+
 function isSafeZipPath(path: string): boolean {
   if (path === "" || path.startsWith("/") || path.startsWith("\\") || path.includes("\\") || /^[A-Za-z]:/.test(path)) {
     return false;
@@ -613,7 +737,7 @@ function readZipTextEntry(
   issues: AgentSkillPackageIssue[],
   options: { binaryPolicy: "fail_skill_md" | "fail_text_entry" | "skip_binary"; failOversized: boolean }
 ): string | undefined {
-  if (entry.uncompressedSize > maxZipTextEntryBytes) {
+  if (entry.uncompressedSize > maxPackageTextEntryBytes) {
     if (!options.failOversized) {
       return undefined;
     }
@@ -632,8 +756,8 @@ function readZipTextEntry(
   }
 
   try {
-    const bytes = structure.readEntryBytes(entry, { maxOutputLength: maxZipTextEntryBytes + 1 });
-    if (bytes.length > maxZipTextEntryBytes) {
+    const bytes = structure.readEntryBytes(entry, { maxOutputLength: maxPackageTextEntryBytes + 1 });
+    if (bytes.length > maxPackageTextEntryBytes) {
       if (!options.failOversized) {
         return undefined;
       }

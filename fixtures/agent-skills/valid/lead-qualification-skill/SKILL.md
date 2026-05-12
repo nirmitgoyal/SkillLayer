@@ -1,6 +1,6 @@
 ---
 name: lead-qualification-skill
-description: Updates and validates University Living lead qualification behavior for skill-compatible agents. Use when reviewing lead qualification policy, routing, budget, handoff, or scenario changes.
+description: Updates and validates synthetic lead qualification behavior for skill-compatible agents. Use when reviewing lead qualification policy, routing, budget, handoff, or scenario changes.
 ---
 
 # Lead Qualification Skill

@@ -92,12 +92,20 @@ export type LocalJsonStore = {
   getCompanyRepoConfig(companyId: string): Promise<CompanySkillRepoConfig | undefined>;
   upsertCompanyRepoConfig(config: CompanySkillRepoConfig): Promise<CompanySkillRepoConfig>;
   listSkillUpdateRecords(companyId: string): Promise<SkillUpdateRecord[]>;
-  getSkillUpdateRecord(updateId: string): Promise<SkillUpdateRecord | undefined>;
+  getSkillUpdateRecord(companyId: string, updateId: string): Promise<SkillUpdateRecord | undefined>;
   upsertSkillUpdateRecord(record: SkillUpdateRecord): Promise<SkillUpdateRecord>;
   getGithubWebhookDelivery(deliveryId: string): Promise<GithubWebhookDelivery | undefined>;
   recordGithubWebhookDelivery(delivery: GithubWebhookDelivery): Promise<{
     created: boolean;
     delivery: GithubWebhookDelivery;
+  }>;
+  recordGithubWebhookDeliveryAndUpdateSkillRecord(input: {
+    delivery: GithubWebhookDelivery;
+    record: SkillUpdateRecord;
+  }): Promise<{
+    created: boolean;
+    delivery: GithubWebhookDelivery;
+    record: SkillUpdateRecord;
   }>;
   updateVersion(versionId: string, version: ReviewVersionRecord): Promise<void>;
   insertAuditEvent(event: ReviewAuditEventInput): Promise<void>;
@@ -783,13 +791,15 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
       return clone((await load()).skillUpdates.filter((record) => record.companyId === companyId));
     },
 
-    async getSkillUpdateRecord(updateId: string) {
-      return clone((await load()).skillUpdates.find((record) => record.updateId === updateId));
+    async getSkillUpdateRecord(companyId: string, updateId: string) {
+      return clone((await load()).skillUpdates.find((record) => record.companyId === companyId && record.updateId === updateId));
     },
 
     async upsertSkillUpdateRecord(record: SkillUpdateRecord) {
       return mutate((data) => {
-        const index = data.skillUpdates.findIndex((candidate) => candidate.updateId === record.updateId);
+        const index = data.skillUpdates.findIndex(
+          (candidate) => candidate.companyId === record.companyId && candidate.updateId === record.updateId
+        );
         const nextRecord = clone(record);
 
         if (index === -1) {
@@ -840,6 +850,53 @@ export function createLocalJsonStore({ root }: { root: string }): LocalJsonStore
             githubWebhookDeliveries: [...data.githubWebhookDeliveries, nextDelivery]
           },
           result: { created: true, delivery: clone(nextDelivery) }
+        };
+      });
+    },
+
+    async recordGithubWebhookDeliveryAndUpdateSkillRecord(input: { delivery: GithubWebhookDelivery; record: SkillUpdateRecord }) {
+      return mutate((data) => {
+        const existingDelivery = data.githubWebhookDeliveries.find(
+          (candidate) => candidate.deliveryId === input.delivery.deliveryId
+        );
+        const recordIndex = data.skillUpdates.findIndex(
+          (candidate) => candidate.companyId === input.record.companyId && candidate.updateId === input.record.updateId
+        );
+
+        if (recordIndex === -1) {
+          throw new Error("Skill update record not found");
+        }
+
+        if (existingDelivery !== undefined) {
+          return {
+            data,
+            result: {
+              created: false,
+              delivery: clone(existingDelivery),
+              record: clone(data.skillUpdates[recordIndex]!)
+            }
+          };
+        }
+
+        const existingRecord = data.skillUpdates[recordIndex]!;
+        const nextRecord = clone(input.record);
+        assertSkillUpdateIdentityUnchanged(existingRecord, nextRecord);
+
+        const skillUpdates = [...data.skillUpdates];
+        skillUpdates[recordIndex] = nextRecord;
+        const nextDelivery = clone(input.delivery);
+
+        return {
+          data: {
+            ...data,
+            skillUpdates,
+            githubWebhookDeliveries: [...data.githubWebhookDeliveries, nextDelivery]
+          },
+          result: {
+            created: true,
+            delivery: clone(nextDelivery),
+            record: clone(nextRecord)
+          }
         };
       });
     },
@@ -1039,6 +1096,7 @@ export async function resetLocalJsonStore(store: LocalJsonStore): Promise<string
         prNumber: 42,
         action: "opened",
         headSha: "2222222222222222222222222222222222222222",
+        prState: "open",
         receivedAt: "2026-05-11T04:01:00.000Z"
       }
     ],

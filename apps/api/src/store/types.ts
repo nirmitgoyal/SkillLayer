@@ -81,7 +81,14 @@ export interface CompanySkillRepoConfig {
 export interface SkillUpdateRecord {
   updateId: string;
   companyId: string;
-  status: "validation_failed" | "pr_create_failed" | "pr_created" | "pr_updated" | "sync_failed";
+  status:
+    | "validation_failed"
+    | "pr_create_failed"
+    | "pr_created"
+    | "pr_updated"
+    | "pr_merged"
+    | "pr_closed"
+    | "sync_failed";
   changedSkills: Array<{
     displayName: string;
     agentSkillName: string;
@@ -106,6 +113,7 @@ export interface GithubWebhookDelivery {
   prNumber: number;
   action: string;
   headSha: string;
+  prState: "open" | "closed" | "merged";
   receivedAt: string;
 }
 

@@ -10,7 +10,7 @@ const skillName = "Lead_Qualification_Skill";
 const agentSkillName = "lead-qualification-skill";
 const repoFullName = "skilllayer-synthetic/private-skills";
 const forbiddenUiCopy =
-  /SKILL\.md|skill_contract\.json|approval\.md|Diff|File content|Approve|Request changes|Export approved artifact|raw CRM|raw payload|PR #\d+/i;
+  /SKILL\.md|skill_contract\.json|approval\.md|Diff|File content|Approve|Request changes|Export approved artifact|raw CRM|raw payload|PR|pull request|GitHub/i;
 
 async function resetSyntheticState(request: APIRequestContext) {
   const response = await request.post(`${apiBaseUrl}/api/reviews/import`, { headers: localDevAuth });
@@ -44,6 +44,7 @@ async function sendPullRequestWebhook(request: APIRequestContext, input: { repoF
     repository: { full_name: input.repoFullName },
     pull_request: {
       number: input.prNumber,
+      state: "open",
       head: { sha: input.headSha }
     }
   };
@@ -79,7 +80,7 @@ test("Skills tab shows names-only rows without review workspace controls", async
   await openSkillsTab(page);
 
   await expect(page.getByText(skillName).first()).toBeVisible();
-  await expect(page.getByText("Updated from PR").first()).toBeVisible();
+  await expect(page.getByText("Update received").first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText(forbiddenUiCopy);
   await expect(page.locator("body")).not.toContainText(agentSkillName);
   await expect(page.locator("body")).not.toContainText(repoFullName);
@@ -88,14 +89,14 @@ test("Skills tab shows names-only rows without review workspace controls", async
   await expect(page.getByRole("button", { name: /approve|request changes|export approved artifact/i })).toHaveCount(0);
 });
 
-test("Skills tab polls PR status from PR open to Updated from PR", async ({ page, request }) => {
+test("Skills tab polls update status from pending to received", async ({ page, request }) => {
   const update = await createPrOpenSkillUpdate(request, "update.e2e.skills-tab");
 
   await openSkillsTab(page);
 
   const row = page.locator(".skills-row").first();
   await expect(row).toContainText(skillName);
-  await expect(row).toContainText("PR open");
+  await expect(row).toContainText("Update pending");
   await expect(row).not.toContainText(agentSkillName);
   await expect(row).not.toContainText(update.result.repoFullName);
   await expect(row).not.toContainText(`PR #${update.result.prNumber}`);
@@ -106,7 +107,7 @@ test("Skills tab polls PR status from PR open to Updated from PR", async ({ page
     headSha: "4444444444444444444444444444444444444444"
   });
 
-  await expect(row).toContainText("Updated from PR", { timeout: 6_000 });
+  await expect(row).toContainText("Update received", { timeout: 6_000 });
 });
 
 test("Skills tab does not overlap polling when /api/skills is slow", async ({ page }) => {
@@ -145,7 +146,7 @@ test("mobile keeps skill name and status visible without horizontal scrolling", 
   await openSkillsTab(page);
 
   await expect(page.getByText(skillName).first()).toBeVisible();
-  await expect(page.getByText("Updated from PR").first()).toBeVisible();
+  await expect(page.getByText("Update received").first()).toBeVisible();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);

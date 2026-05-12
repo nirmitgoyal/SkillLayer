@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -20,13 +20,39 @@ const changedSkillSchema = z
     agentSkillName: z.string().min(1).max(120).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
     relativePath: z.string().min(1).max(240).regex(/^skills\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-zA-Z0-9_.-]+)*$/)
   })
+  .refine((skill) => skill.relativePath === `skills/${skill.agentSkillName}`, {
+    message: "Skill relative path must match the agent skill name."
+  })
   .strict();
+
+const maxPrPackageFileBytes = 1_048_576;
+const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
+class PackageFileCollectionError extends Error {
+  readonly code: "PackageFileTooLarge" | "PackageFileUnreadable";
+  readonly packagePath: string;
+
+  constructor(code: "PackageFileTooLarge" | "PackageFileUnreadable", packagePath: string) {
+    super("Package file could not be prepared for PR creation.");
+    this.name = "PackageFileCollectionError";
+    this.code = code;
+    this.packagePath = packagePath;
+  }
+}
+
+const updateIdSchema = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/)
+  .refine((value) => !value.includes("..") && !value.endsWith(".lock"), {
+    message: "Update ID must be canonical and safe for branch creation."
+  });
 
 const skillUpdateBodySchema = z
   .object({
-    updateId: z.string().min(1).max(160).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/),
-    companyId: z.string().min(1).max(160).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/).optional(),
-    changedSkills: z.array(changedSkillSchema).min(1).max(20),
+    updateId: updateIdSchema,
+    changedSkills: z.array(changedSkillSchema).length(1),
     packagePath: z.string().min(1).max(1_000),
     packageMetadata: z
       .object({
@@ -47,6 +73,7 @@ type SafeValidationSummary = {
 type PackageFile = {
   path: string;
   content: string;
+  contentEncoding?: "utf8" | "base64";
 };
 
 function sendUnauthenticated(reply: FastifyReply): FastifyReply {
@@ -72,6 +99,20 @@ function validationSummaryHash(summary: SafeValidationSummary): string {
   return sha256NormalizedText(JSON.stringify(summary));
 }
 
+function packageCollectionFailureSummary(error: PackageFileCollectionError): SafeValidationSummary {
+  return {
+    status: "failed",
+    summary: {
+      kind: "folder",
+      file_count: 0,
+      directory_count: 0,
+      validation_check_ids: ["allowed_entries"]
+    },
+    checks: [{ check_id: "allowed_entries", status: "failed" }],
+    errors: [{ code: error.code, check_id: "allowed_entries", severity: "error" }]
+  };
+}
+
 function submissionSummaryHash(input: {
   validation: SafeValidationSummary;
   changedSkills: z.infer<typeof changedSkillSchema>[];
@@ -89,6 +130,7 @@ function submissionSummaryHash(input: {
       packageMetadata: input.packageMetadata ?? {},
       files: input.files.map((file) => ({
         path: file.path,
+        contentEncoding: file.contentEncoding ?? "utf8",
         contentHash: sha256NormalizedText(file.content)
       }))
     })
@@ -115,14 +157,33 @@ async function collectPackageFiles(root: string, skillRelativePath: string, curr
       items.push(...(await collectPackageFiles(root, skillRelativePath, fullPath)));
     } else if (dirent.isFile()) {
       const fileRelativePath = relative(root, fullPath).replaceAll("\\", "/");
+      const fileStat = await stat(fullPath);
+      if (fileStat.size > maxPrPackageFileBytes) {
+        throw new PackageFileCollectionError("PackageFileTooLarge", fileRelativePath);
+      }
+      const content = await readFile(fullPath);
+      const text = decodeUtf8(content);
       items.push({
         path: `${skillRelativePath}/${fileRelativePath}`,
-        content: await readFile(fullPath, "utf8")
+        content: text ?? content.toString("base64"),
+        ...(text === undefined ? { contentEncoding: "base64" as const } : {})
       });
     }
   }
 
   return items.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+function decodeUtf8(content: Buffer): string | undefined {
+  if (content.includes(0)) {
+    return undefined;
+  }
+
+  try {
+    return fatalUtf8Decoder.decode(content);
+  } catch {
+    return undefined;
+  }
 }
 
 function splitRepoFullName(repoFullName: string): { owner: string; name: string } | undefined {
@@ -176,10 +237,10 @@ export function registerSkillUpdateRoutes(
       return invalidInput(reply);
     }
 
-    const companyId = body.data.companyId ?? auth.orgId;
+    const companyId = auth.orgId;
     const now = new Date().toISOString();
     const packagePath = resolveSyntheticPackagePath(body.data.packagePath);
-    const existingRecord = await options.store.getSkillUpdateRecord(body.data.updateId);
+    const existingRecord = await options.store.getSkillUpdateRecord(companyId, body.data.updateId);
 
     if (packagePath === undefined) {
       const summary: SafeValidationSummary = {
@@ -207,7 +268,30 @@ export function registerSkillUpdateRoutes(
 
     const validation = await validateAgentSkillFolder(packagePath, { strict: true });
     const summary = safeValidationSummary(validation);
-    const packageFiles = validation.status === "passed" ? await collectPackageFiles(packagePath, body.data.changedSkills[0]!.relativePath) : [];
+    let packageFiles: PackageFile[] = [];
+
+    if (validation.status === "passed") {
+      try {
+        packageFiles = await collectPackageFiles(packagePath, body.data.changedSkills[0]!.relativePath);
+      } catch (error) {
+        const failure =
+          error instanceof PackageFileCollectionError
+            ? error
+            : new PackageFileCollectionError("PackageFileUnreadable", body.data.changedSkills[0]!.relativePath);
+        const failureSummary = packageCollectionFailureSummary(failure);
+        const record = await options.store.upsertSkillUpdateRecord({
+          updateId: body.data.updateId,
+          companyId,
+          status: "validation_failed",
+          changedSkills: body.data.changedSkills,
+          validationSummaryHash: validationSummaryHash(failureSummary),
+          createdAt: existingRecord?.createdAt ?? now,
+          updatedAt: now
+        });
+        return reply.status(422).send({ result: safeRecord(record), validation: failureSummary });
+      }
+    }
+
     const summaryHash =
       validation.status === "passed"
         ? submissionSummaryHash({

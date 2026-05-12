@@ -81,6 +81,10 @@ describe("GitHub skill repo adapter contract", () => {
         return pullListCalls === 1 ? jsonResponse({ message: "not found" }, 404) : jsonResponse({ sha: "file-sha" });
       }
 
+      if (isBranchTreeUrl(url)) {
+        return treeResponse([{ path: "skills/lead-qualification-skill/SKILL.md", sha: "file-sha" }]);
+      }
+
       if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
         return jsonResponse({ content: { sha: "new-file-sha" } });
       }
@@ -273,6 +277,10 @@ describe("GitHub skill repo adapter contract", () => {
         return jsonResponse({ sha: "file-sha" });
       }
 
+      if (isBranchTreeUrl(url)) {
+        return treeResponse([{ path: "skills/lead-qualification-skill/SKILL.md", sha: "file-sha" }]);
+      }
+
       if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
         return jsonResponse({ content: { sha: "new-file-sha" } });
       }
@@ -292,6 +300,58 @@ describe("GitHub skill repo adapter contract", () => {
 
     await expect(adapter.createOrUpdateSkillPr(input)).resolves.toMatchObject({
       prNumber: 42
+    });
+  });
+
+  it("deletes stale files from a reused PR branch before writing the validated package", async () => {
+    const fetch = createFetchMock((url, init) => {
+      if (url.endsWith("/pulls?head=skilllayer-synthetic%3Askilllayer%2Fupdate-update.budget.2026-05-11&state=open")) {
+        return jsonResponse([prResponse()]);
+      }
+
+      if (isBranchTreeUrl(url)) {
+        return treeResponse([
+          { path: "skills/lead-qualification-skill/SKILL.md", sha: "file-sha" },
+          { path: "skills/lead-qualification-skill/resources/old-policy.md", sha: "old-sha" },
+          { path: "skills/other-skill/SKILL.md", sha: "other-sha" }
+        ]);
+      }
+
+      if (url.endsWith("/contents/skills/lead-qualification-skill/resources/old-policy.md") && init.method === "DELETE") {
+        return jsonResponse({ commit: { sha: "delete-sha" } });
+      }
+
+      if (url.includes("/contents/skills/lead-qualification-skill/SKILL.md?ref=")) {
+        return jsonResponse({ sha: "file-sha" });
+      }
+
+      if (url.endsWith("/contents/skills/lead-qualification-skill/SKILL.md") && init.method === "PUT") {
+        return jsonResponse({ content: { sha: "new-file-sha" } });
+      }
+
+      if (url.endsWith("/pulls/42") && init.method === "PATCH") {
+        return jsonResponse(prResponse());
+      }
+
+      return jsonResponse({ unexpected: { url, method: init.method } }, 500);
+    });
+    const adapter = new GitHubSkillRepoAdapter({
+      fetch,
+      tokenProvider: async () => "token",
+      env,
+      allowInTests: true
+    });
+
+    await expect(adapter.createOrUpdateSkillPr(input)).resolves.toMatchObject({
+      prNumber: 42
+    });
+
+    const deleteCalls = fetch.calls.filter((call) => call.init.method === "DELETE");
+    expect(deleteCalls).toHaveLength(1);
+    expect(deleteCalls[0]!.url).toContain("/contents/skills/lead-qualification-skill/resources/old-policy.md");
+    expect(JSON.parse(String(deleteCalls[0]!.init.body))).toMatchObject({
+      branch: "skilllayer/update-update.budget.2026-05-11",
+      sha: "old-sha"
     });
   });
 
@@ -467,6 +527,17 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
       "content-type": "application/json",
       ...headers
     }
+  });
+}
+
+function isBranchTreeUrl(url: string): boolean {
+  return url.includes("/git/trees/skilllayer%2Fupdate-update.budget.2026-05-11?recursive=1");
+}
+
+function treeResponse(entries: Array<{ path: string; sha: string }>): Response {
+  return jsonResponse({
+    tree: entries.map((entry) => ({ ...entry, type: "blob" })),
+    truncated: false
   });
 }
 

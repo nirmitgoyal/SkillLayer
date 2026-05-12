@@ -95,6 +95,20 @@ describe("agent skill package validator", () => {
     });
   });
 
+  it("fails ZIP archives with duplicate normalized entry paths", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      { path: "lead-qualification-skill/SKILL.md", content: "not the validated skill metadata\n" },
+      { path: "lead-qualification-skill/resources/lead-qualification-policy.md", content: "synthetic policy\n" }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "DuplicateZipEntryPath" && issue.check_id === "zip_structure")).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("not the validated skill metadata");
+  });
+
   it("fails empty ZIP archives", () => {
     const result = validateAgentSkillZip(createStoredZip([]));
 
@@ -137,6 +151,22 @@ describe("agent skill package validator", () => {
 
     expect(result.status).toBe("failed");
     expect(result.issues.some((issue) => issue.code === "UnsafeZipEntryPath" && issue.check_id === "zip_structure")).toBe(true);
+  });
+
+  it("fails ZIP archives when the local header path disagrees with the central directory", () => {
+    const zip = createStoredZip([
+      { path: "lead-qualification-skill/SKILL.md", content: validSkillMd() },
+      {
+        path: "lead-qualification-skill/resources/lead-qualification-policy.md",
+        localPath: "lead-qualification-skill/resources/../../outside.md",
+        content: "synthetic policy\n"
+      }
+    ]);
+
+    const result = validateAgentSkillZip(zip);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "UnreadableZipEntry" && issue.check_id === "zip_structure")).toBe(true);
   });
 
   it("passes ZIP archives with binary-looking files in allowed asset directories", () => {
@@ -244,13 +274,27 @@ describe("agent skill package validator", () => {
     expect(result.issues.some((issue) => issue.code === "UnsafeCustomerData" && issue.check_id === "pii_scan")).toBe(true);
     expect(serialized).not.toContain("test.student@example.com");
   });
+
+  it("fails malformed UTF-8 in folder text entries", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agent-skill-folder-binary-"));
+    cleanupPaths.push(root);
+    const folder = join(root, "lead-qualification-skill");
+    await mkdir(join(folder, "resources"), { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), validSkillMd());
+    await writeFile(join(folder, "resources", "malformed-policy.md"), Buffer.from([0xc3, 0x28]));
+
+    const result = await validateAgentSkillFolder(folder);
+
+    expect(result.status).toBe("failed");
+    expect(result.issues.some((issue) => issue.code === "BinaryFolderEntry" && issue.check_id === "pii_scan")).toBe(true);
+  });
 });
 
 function validSkillMd(): string {
   return [
     "---",
     "name: lead-qualification-skill",
-    "description: Updates and validates University Living lead qualification behavior for skill-compatible agents. Use when reviewing lead qualification policy, routing, budget, handoff, or scenario changes.",
+    "description: Updates and validates synthetic lead qualification behavior for skill-compatible agents. Use when reviewing lead qualification policy, routing, budget, handoff, or scenario changes.",
     "---",
     "",
     "# Lead Qualification Skill",
@@ -260,6 +304,7 @@ function validSkillMd(): string {
 
 type ZipInputEntry = {
   path: string;
+  localPath?: string;
   content: string | Buffer;
   compression?: "stored" | "deflate";
   centralUncompressedSize?: number;
@@ -272,12 +317,13 @@ function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
 
   for (const entry of entries) {
     const name = Buffer.from(entry.path, "utf8");
+    const localName = Buffer.from(entry.localPath ?? entry.path, "utf8");
     const content = typeof entry.content === "string" ? Buffer.from(entry.content, "utf8") : entry.content;
     const compression = entry.compression ?? "stored";
     const storedContent = compression === "deflate" ? deflateRawSync(content) : content;
     const compressionMethod = compression === "deflate" ? 8 : 0;
     const centralUncompressedSize = entry.centralUncompressedSize ?? content.length;
-    const localHeader = Buffer.alloc(30 + name.length);
+    const localHeader = Buffer.alloc(30 + localName.length);
     localHeader.writeUInt32LE(0x04034b50, 0);
     localHeader.writeUInt16LE(20, 4);
     localHeader.writeUInt16LE(0, 6);
@@ -286,9 +332,9 @@ function createStoredZip(entries: ZipInputEntry[]): Uint8Array {
     localHeader.writeUInt32LE(0, 14);
     localHeader.writeUInt32LE(storedContent.length, 18);
     localHeader.writeUInt32LE(content.length, 22);
-    localHeader.writeUInt16LE(name.length, 26);
+    localHeader.writeUInt16LE(localName.length, 26);
     localHeader.writeUInt16LE(0, 28);
-    name.copy(localHeader, 30);
+    localName.copy(localHeader, 30);
     localHeaders.push(localHeader, storedContent);
 
     const centralHeader = Buffer.alloc(46 + name.length);

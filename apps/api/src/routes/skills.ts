@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
-import type { SkillListItem, SkillUpdatePrStatus } from "../../../../packages/contracts/src/index.js";
+import type { SkillListItem, SkillListItemStatus } from "../../../../packages/contracts/src/index.js";
 import type { LocalJsonStore } from "../store/local-json-store.js";
 import type { SkillUpdateRecord } from "../store/types.js";
 
@@ -8,7 +8,7 @@ function sendUnauthenticated(reply: FastifyReply): FastifyReply {
   return reply.status(401).send({ code: "Unauthenticated", message: "Authentication is required." });
 }
 
-function statusForSkillTab(record: SkillUpdateRecord): SkillUpdatePrStatus {
+function statusForSkillTab(record: SkillUpdateRecord): SkillListItemStatus {
   switch (record.status) {
     case "pr_created":
       if (
@@ -16,25 +16,32 @@ function statusForSkillTab(record: SkillUpdateRecord): SkillUpdatePrStatus {
         record.headSha !== undefined &&
         record.latestObservedPrHeadSha !== record.headSha
       ) {
-        return "updated_from_pr";
+        return "update_received";
       }
-      return "pr_open";
+      return "update_pending";
     case "pr_updated":
-      return "updated_from_pr";
+      return "update_received";
+    case "pr_merged":
+      return "update_accepted";
+    case "pr_closed":
+      return "update_closed";
     case "validation_failed":
-    case "sync_failed":
       return "validation_failed";
+    case "sync_failed":
+      return "sync_failed";
     case "pr_create_failed":
       return "validation_pending";
   }
 }
 
-function toSkillListItems(record: SkillUpdateRecord): SkillListItem[] {
+function toSkillListItems(record: SkillUpdateRecord): Array<{ key: string; item: SkillListItem }> {
   return record.changedSkills.map((skill) => ({
-    displayName: skill.displayName,
-    agentSkillName: skill.agentSkillName,
-    status: statusForSkillTab(record),
-    updatedAt: record.updatedAt
+    key: skill.agentSkillName,
+    item: {
+      displayName: skill.displayName,
+      status: statusForSkillTab(record),
+      updatedAt: record.updatedAt
+    }
   }));
 }
 
@@ -42,14 +49,14 @@ function latestSkillListItems(records: SkillUpdateRecord[]): SkillListItem[] {
   const sortedItems = records
     .flatMap(toSkillListItems)
     .sort((left, right) => {
-      const updated = right.updatedAt.localeCompare(left.updatedAt);
-      return updated === 0 ? left.agentSkillName.localeCompare(right.agentSkillName) : updated;
+      const updated = right.item.updatedAt.localeCompare(left.item.updatedAt);
+      return updated === 0 ? left.key.localeCompare(right.key) : updated;
     });
   const itemsByAgentSkillName = new Map<string, SkillListItem>();
 
-  for (const item of sortedItems) {
-    if (!itemsByAgentSkillName.has(item.agentSkillName)) {
-      itemsByAgentSkillName.set(item.agentSkillName, item);
+  for (const { key, item } of sortedItems) {
+    if (!itemsByAgentSkillName.has(key)) {
+      itemsByAgentSkillName.set(key, item);
     }
   }
 

@@ -17,6 +17,8 @@ const pullRequestWebhookSchema = z
     pull_request: z
       .object({
         number: z.number().int().positive(),
+        state: z.enum(["open", "closed"]),
+        merged: z.boolean().optional(),
         head: z
           .object({
             sha: z.string().min(7).max(64).regex(/^[a-f0-9]+$/i)
@@ -61,6 +63,24 @@ function findMatchingRecord(records: SkillUpdateRecord[], repoFullName: string, 
   return records.find((record) => record.repoFullName === repoFullName && record.prNumber === prNumber);
 }
 
+function statusForPullRequestWebhook(payload: { action: string; state: "open" | "closed"; merged?: boolean }): SkillUpdateRecord["status"] {
+  if (payload.merged === true) {
+    return "pr_merged";
+  }
+
+  if (payload.state === "closed" || payload.action === "closed") {
+    return "pr_closed";
+  }
+
+  return "pr_updated";
+}
+
+function publicPrState(payload: { state: "open" | "closed"; merged?: boolean }): GithubWebhookPrState {
+  return payload.merged === true ? "merged" : payload.state;
+}
+
+type GithubWebhookPrState = "open" | "closed" | "merged";
+
 export function registerGithubWebhookRoutes(
   app: FastifyInstance,
   options: { store: LocalJsonStore; githubWebhookSecret: string | undefined }
@@ -95,7 +115,9 @@ export function registerGithubWebhookRoutes(
 
     const repoFullName = payload.data.repository.full_name;
     const prNumber = payload.data.pull_request.number;
-    const headSha = payload.data.pull_request.head.sha;
+    const pullRequest = payload.data.pull_request;
+    const headSha = pullRequest.head.sha;
+    const prState = publicPrState({ state: pullRequest.state, merged: pullRequest.merged === true });
     const configs = await options.store.listCompanyRepoConfigs();
     const matchingConfig = configs.find((config) => config.active && config.repoFullName === repoFullName);
 
@@ -110,27 +132,30 @@ export function registerGithubWebhookRoutes(
     }
 
     const now = new Date().toISOString();
-    const delivery = await options.store.recordGithubWebhookDelivery({
-      deliveryId,
-      event: "pull_request",
-      repoFullName,
-      prNumber,
-      action: payload.data.action,
-      headSha,
-      receivedAt: now
+    const result = await options.store.recordGithubWebhookDeliveryAndUpdateSkillRecord({
+      delivery: {
+        deliveryId,
+        event: "pull_request",
+        repoFullName,
+        prNumber,
+        action: payload.data.action,
+        headSha,
+        prState,
+        receivedAt: now
+      },
+      record: {
+        ...record,
+        status: statusForPullRequestWebhook({
+          action: payload.data.action,
+          state: pullRequest.state,
+          merged: pullRequest.merged === true
+        }),
+        latestObservedPrHeadSha: headSha,
+        lastSyncedAt: now,
+        updatedAt: now
+      }
     });
-    if (!delivery.created) {
-      return { ok: true, idempotent: true };
-    }
 
-    await options.store.upsertSkillUpdateRecord({
-      ...record,
-      status: "pr_updated",
-      latestObservedPrHeadSha: headSha,
-      lastSyncedAt: now,
-      updatedAt: now
-    });
-
-    return { ok: true, updated: true };
+    return result.created ? { ok: true, updated: true } : { ok: true, idempotent: true };
   });
 }

@@ -3,7 +3,7 @@ import * as z from "zod";
 import type { SubmitBlockerCode } from "./blockers.js";
 import type { DownstreamSurfaceSummary } from "./downstream-surfaces.js";
 import type { EditableFolderFile, RequiredFolderFile } from "./folder-files.js";
-import { skillUpdatePrFieldSchemas, skillUpdatePrStatuses } from "./skill-update-pr.js";
+import { skillUpdatePrFieldSchemas } from "./skill-update-pr.js";
 import type { ReviewState, SubmitBlocker } from "./workflow.js";
 
 export type FileSnapshot = Record<RequiredFolderFile, string>;
@@ -68,11 +68,20 @@ export type ReviewDetail = {
   >;
 };
 
+export const skillListItemStatuses = [
+  "update_pending",
+  "update_received",
+  "validation_pending",
+  "validation_failed",
+  "sync_failed",
+  "update_accepted",
+  "update_closed"
+] as const;
+
 export const skillListItemSchema = z
   .object({
     displayName: skillUpdatePrFieldSchemas.displayName,
-    agentSkillName: skillUpdatePrFieldSchemas.agentSkillName,
-    status: z.enum(skillUpdatePrStatuses),
+    status: z.enum(skillListItemStatuses),
     updatedAt: z.iso.datetime({ offset: true })
   })
   .strict();
@@ -84,6 +93,7 @@ export const skillsTabResponseSchema = z
   .strict();
 
 export type SkillListItem = z.infer<typeof skillListItemSchema>;
+export type SkillListItemStatus = (typeof skillListItemStatuses)[number];
 export type SkillsTabResponse = z.infer<typeof skillsTabResponseSchema>;
 
 export function parseSkillListItem(input: unknown): SkillListItem {

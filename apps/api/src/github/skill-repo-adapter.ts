@@ -14,6 +14,7 @@ export interface SkillRepoPrInput {
     files: Array<{
       path: string;
       content: string;
+      contentEncoding?: "utf8" | "base64";
     }>;
   }>;
   summary: {
@@ -40,15 +41,14 @@ export interface SkillRepoAdapter {
 }
 
 export function getSkillRepoUpdateBranchName(updateId: string): string {
-  const normalizedUpdateId = updateId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[.-]+|[.-]+$/g, "")
-    .replace(/-{2,}/g, "-");
+  const normalizedUpdateId = updateId.trim();
 
-  if (normalizedUpdateId === "") {
-    throw new SkillRepoAdapterError("github_invalid_response", "Skill update ID cannot produce a branch name.");
+  if (
+    !/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(normalizedUpdateId) ||
+    normalizedUpdateId.includes("..") ||
+    normalizedUpdateId.endsWith(".lock")
+  ) {
+    throw new SkillRepoAdapterError("github_invalid_input", "Skill update ID cannot produce a safe branch name.");
   }
 
   return `skilllayer/update-${normalizedUpdateId}`;

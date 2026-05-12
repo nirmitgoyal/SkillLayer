@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { FakeSkillRepoAdapter } from "../../../apps/api/src/github/fake-skill-repo-adapter.js";
-import { SkillRepoAdapterError, type SkillRepoPrInput } from "../../../apps/api/src/github/skill-repo-adapter.js";
+import {
+  getSkillRepoUpdateBranchName,
+  SkillRepoAdapterError,
+  type SkillRepoPrInput
+} from "../../../apps/api/src/github/skill-repo-adapter.js";
 
 const input: SkillRepoPrInput = {
   companyId: "org.synthetic",
@@ -71,5 +75,12 @@ describe("fake skill repo adapter", () => {
     await expect(adapter.getPullRequest("skilllayer-synthetic/private-skills", 404)).rejects.toMatchObject({
       code: "github_not_found"
     } satisfies Partial<SkillRepoAdapterError>);
+  });
+
+  it("rejects update IDs that cannot map one-to-one to branch names", () => {
+    expect(() => getSkillRepoUpdateBranchName("update.budget.2026-05-11")).not.toThrow();
+    expect(() => getSkillRepoUpdateBranchName("Update:Budget")).toThrowError(SkillRepoAdapterError);
+    expect(() => getSkillRepoUpdateBranchName("update..budget")).toThrowError(SkillRepoAdapterError);
+    expect(() => getSkillRepoUpdateBranchName("update-budget.lock")).toThrowError(SkillRepoAdapterError);
   });
 });

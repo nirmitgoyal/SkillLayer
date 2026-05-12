@@ -149,6 +149,13 @@ h2 {
   background: #0d131b;
 }
 
+.skills-list__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .skills-row {
   display: grid;
   min-width: 0;

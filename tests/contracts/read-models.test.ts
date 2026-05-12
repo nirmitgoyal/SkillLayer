@@ -9,7 +9,7 @@ import {
   readOnlyFolderFiles,
   requiredFolderFiles,
   reviewStates,
-  skillUpdatePrStatuses,
+  skillListItemStatuses,
   submitBlockerCodes,
   type DownstreamSurfaceSummary,
   type ReviewDetail,
@@ -145,18 +145,25 @@ describe("impact review read model contracts", () => {
 describe("PR-backed skills tab read model contracts", () => {
   const skillListItem = {
     displayName: "Lead_Qualification_Skill",
-    agentSkillName: "lead-qualification-skill",
-    status: "updated_from_pr",
+    status: "update_received",
     updatedAt: "2026-05-12T04:05:00.000Z"
   } satisfies SkillListItem;
 
   it("accepts names-only skill rows with update status", () => {
     expect(parseSkillListItem(skillListItem)).toEqual(skillListItem);
     expect(parseSkillsTabResponse({ items: [skillListItem] })).toEqual({ items: [skillListItem] });
-    expect(skillUpdatePrStatuses).toContain(skillListItem.status);
+    expect(skillListItemStatuses).toContain(skillListItem.status);
   });
 
   it("keeps PR metadata out of Skills tab responses", () => {
+    expect(() =>
+      parseSkillListItem({
+        ...skillListItem,
+        agentSkillName: "lead-qualification-skill",
+        repoFullName: "skilllayer-synthetic/private-skills"
+      })
+    ).toThrow();
+
     expect(() =>
       parseSkillListItem({
         ...skillListItem,

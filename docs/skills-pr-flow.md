@@ -65,9 +65,9 @@ GET  /api/skills
 POST /api/github/webhooks
 ```
 
-`POST /api/skill-updates` validates the package and creates or updates a PR through the local fake GitHub adapter by default. The real adapter is behind explicit environment configuration and is not required for the local proof.
+`POST /api/skill-updates` validates the package and creates or updates a PR through the local fake GitHub adapter by default. The real adapter is behind explicit environment configuration and is not required for the local proof. `updateId` must already be canonical lowercase branch-safe text, using only letters, numbers, `.`, `_`, and `-`, so distinct update IDs cannot collapse onto the same PR branch.
 
-`GET /api/skills` returns the Skills tab read model with skill display names, Agent Skills names, safe status, and update timestamp only. PR identity and sync metadata stay in server-side update records and PR-specific contracts. The Skills tab must not receive or render repo names, PR numbers, PR URLs, branch names, SHAs, raw package files, or diffs.
+`GET /api/skills` returns the Skills tab read model with skill display names, safe status, and update timestamp only. PR identity and sync metadata stay in server-side update records. Agent Skills package names stay in server-side update records or PR-specific contracts. The Skills tab must not receive or render repo names, PR numbers, PR URLs, branch names, SHAs, raw package files, or diffs.
 
 `POST /api/github/webhooks` updates the latest observed PR head SHA. The webhook secret must be explicit in server options or environment. Local development sets a synthetic secret:
 
@@ -123,7 +123,7 @@ curl -sS -X POST http://127.0.0.1:4173/api/skill-updates \
   }'
 ```
 
-Expected local result: validation passes, the response references `skilllayer-synthetic/private-skills`, and the Skills tab at `http://127.0.0.1:5173` shows `Lead_Qualification_Skill` with a safe PR status. It must not render `SKILL.md` contents, package resource text, raw CRM data, diffs, Manager actions, approve/request-change controls, or `skill_approval_artifact.v0`.
+Expected local result: validation passes, the response references `skilllayer-synthetic/private-skills`, and the Skills tab at `http://127.0.0.1:5173` shows `Lead_Qualification_Skill` with a safe update status. It must not render `SKILL.md` contents, package resource text, raw CRM data, diffs, Manager actions, approve/request-change controls, or `skill_approval_artifact.v0`.
 
 ## Graduation Gates
 

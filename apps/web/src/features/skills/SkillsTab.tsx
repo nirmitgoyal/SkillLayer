@@ -16,7 +16,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 function skillIdentity(skill: SkillListItem): string {
-  return skill.agentSkillName;
+  return skill.displayName;
 }
 
 export function SkillsTab({ token, onError }: SkillsTabProps) {
@@ -123,19 +123,23 @@ export function SkillsTab({ token, onError }: SkillsTabProps) {
         </p>
       ) : null}
 
-      <section className="skills-list" aria-label="Updated skills">
+      <section className="skills-list" aria-label="Updated skills" aria-busy={isLoading ? "true" : "false"}>
         {isLoading && skills.length === 0 ? <p className="muted-text">Loading skills...</p> : null}
         {!isLoading && skills.length === 0 ? <p className="empty-state">No updated skills.</p> : null}
-        {skills.map((skill) => (
-          <div className="skills-row" key={skillIdentity(skill)}>
-            <div className="skills-row__name">
-              <span className="skills-row__display-name">{skill.displayName}</span>
-            </div>
-            <div className="skills-row__status">
-              <SkillStatusPill status={skill.status} />
-            </div>
-          </div>
-        ))}
+        {skills.length > 0 ? (
+          <ul className="skills-list__items">
+            {skills.map((skill) => (
+              <li className="skills-row" key={skillIdentity(skill)}>
+                <div className="skills-row__name">
+                  <span className="skills-row__display-name">{skill.displayName}</span>
+                </div>
+                <div className="skills-row__status">
+                  <SkillStatusPill status={skill.status} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </section>
     </main>
   );

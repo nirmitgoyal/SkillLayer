@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -31,6 +31,7 @@ const invalidAgentSkillPackagePath = resolve(
 );
 const webhookSecret = "synthetic-webhook-secret";
 const forbiddenSkillsMetadataFields = [
+  "agentSkillName",
   "repoFullName",
   "prNumber",
   "prUrl",
@@ -100,16 +101,33 @@ function githubRawSignature(payload: string, secret = webhookSecret): string {
 describe("impact review API server", () => {
   let root: string;
   let app: FastifyInstance;
+  let packageRoots: string[] = [];
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "skilllayer-api-"));
+    packageRoots = [];
     app = await buildServer({ storeRoot: root, resetOnStart: true, githubWebhookSecret: webhookSecret });
   });
 
   afterEach(async () => {
     await app.close();
+    await Promise.all(packageRoots.map((packageRoot) => rm(packageRoot, { recursive: true, force: true })));
     await rm(root, { recursive: true, force: true });
   });
+
+  async function createFixturePackage(files: Array<{ path: string; content: string | Buffer }>): Promise<string> {
+    const tempRoot = await mkdtemp(join(process.cwd(), "fixtures", "agent-skills", "tmp-route-package-"));
+    const packageRoot = join(tempRoot, "lead-qualification-skill");
+    packageRoots.push(tempRoot);
+
+    for (const file of files) {
+      const fullPath = join(packageRoot, file.path);
+      await mkdir(dirname(fullPath), { recursive: true });
+      await writeFile(fullPath, file.content);
+    }
+
+    return packageRoot;
+  }
 
   async function makeReadyDraft(): Promise<string> {
     const store = createLocalJsonStore({ root });
@@ -676,11 +694,68 @@ describe("impact review API server", () => {
     expect(response.body).not.toContain("diff");
 
     const store = createLocalJsonStore({ root });
-    await expect(store.getSkillUpdateRecord("update.route.2026-05-12")).resolves.toMatchObject({
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.route.2026-05-12")).resolves.toMatchObject({
       status: "pr_created",
       prNumber: response.json().result.prNumber,
       latestObservedPrHeadSha: "1111111111111111111111111111111111111111"
     });
+  });
+
+  it("POST /api/skill-updates rejects client-supplied company scope", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.cross-tenant.2026-05-12",
+        companyId: "org.other",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+
+    const store = createLocalJsonStore({ root });
+    await expect(store.getSkillUpdateRecord("org.other", "update.cross-tenant.2026-05-12")).resolves.toBeUndefined();
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.cross-tenant.2026-05-12")).resolves.toBeUndefined();
+  });
+
+  it("POST /api/skill-updates rejects update IDs that would collide after branch normalization", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "Update:Budget",
+        changedSkills,
+        packagePath: validAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("POST /api/skill-updates rejects multi-skill submissions until each package is validated separately", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.multi-skill.2026-05-12",
+        changedSkills: [
+          ...changedSkills,
+          {
+            displayName: "Admissions_Routing_Skill",
+            agentSkillName: "admissions-routing-skill",
+            relativePath: "skills/admissions-routing-skill"
+          }
+        ],
+        packagePath: validAgentSkillPackagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
   });
 
   it("POST /api/skill-updates is idempotent for repeated update IDs", async () => {
@@ -758,13 +833,94 @@ describe("impact review API server", () => {
     expect(second.body).not.toContain("files");
 
     const store = createLocalJsonStore({ root });
-    const record = await store.getSkillUpdateRecord("update.changed-submission.2026-05-12");
+    const record = await store.getSkillUpdateRecord("org.synthetic", "update.changed-submission.2026-05-12");
     expect(record).toMatchObject({
       status: "pr_updated",
       prNumber: first.json().result.prNumber,
       headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     });
     expect(record?.validationSummaryHash).not.toBe(first.json().result.validationSummaryHash);
+  });
+
+  it("POST /api/skill-updates preserves binary package assets as base64 for PR creation", async () => {
+    await app.close();
+    const adapter = new CountingSkillRepoAdapter();
+    app = await buildServer({
+      storeRoot: root,
+      resetOnStart: true,
+      githubWebhookSecret: webhookSecret,
+      skillRepoAdapter: adapter
+    });
+    const packagePath = await createFixturePackage([
+      {
+        path: "SKILL.md",
+        content:
+          "---\nname: lead-qualification-skill\ndescription: Synthetic package for safe skill update routing.\n---\n# Lead Qualification Skill\n"
+      },
+      { path: "assets/logo.bin", content: Buffer.from([0, 1, 2, 3]) }
+    ]);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.binary-asset.2026-05-12",
+        changedSkills,
+        packagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(adapter.inputs[0]?.skillFolders[0]?.files).toEqual(
+      expect.arrayContaining([
+        {
+          path: "skills/lead-qualification-skill/assets/logo.bin",
+          content: Buffer.from([0, 1, 2, 3]).toString("base64"),
+          contentEncoding: "base64"
+        }
+      ])
+    );
+  });
+
+  it("POST /api/skill-updates rejects oversized package assets before PR creation", async () => {
+    await app.close();
+    const adapter = new CountingSkillRepoAdapter();
+    app = await buildServer({
+      storeRoot: root,
+      resetOnStart: true,
+      githubWebhookSecret: webhookSecret,
+      skillRepoAdapter: adapter
+    });
+    const packagePath = await createFixturePackage([
+      {
+        path: "SKILL.md",
+        content:
+          "---\nname: lead-qualification-skill\ndescription: Synthetic package for safe skill update routing.\n---\n# Lead Qualification Skill\n"
+      },
+      { path: "assets/huge.bin", content: Buffer.alloc(1_048_577, 1) }
+    ]);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/skill-updates",
+      headers: { authorization: "Bearer local-dev" },
+      payload: {
+        updateId: "update.oversized-asset.2026-05-12",
+        changedSkills,
+        packagePath
+      }
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({
+      result: { status: "validation_failed" },
+      validation: {
+        status: "failed",
+        errors: expect.arrayContaining([expect.objectContaining({ code: "PackageFileTooLarge" })])
+      }
+    });
+    expect(adapter.inputs).toHaveLength(0);
   });
 
   it("POST /api/skill-updates stores validation failures without PR metadata", async () => {
@@ -827,7 +983,7 @@ describe("impact review API server", () => {
     });
 
     const store = createLocalJsonStore({ root });
-    await expect(store.getSkillUpdateRecord("update.github-failure.2026-05-12")).resolves.toMatchObject({
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.github-failure.2026-05-12")).resolves.toMatchObject({
       status: "pr_create_failed"
     });
 
@@ -842,7 +998,6 @@ describe("impact review API server", () => {
       items: expect.arrayContaining([
         {
           displayName: "Lead_Qualification_Skill",
-          agentSkillName: "lead-qualification-skill",
           status: "validation_pending",
           updatedAt: expect.any(String)
         }
@@ -885,7 +1040,7 @@ describe("impact review API server", () => {
         code: "github_config_missing"
       }
     });
-    const record = await store.getSkillUpdateRecord("update.malformed-config.2026-05-12");
+    const record = await store.getSkillUpdateRecord("org.synthetic", "update.malformed-config.2026-05-12");
     expect(record).toMatchObject({ status: "pr_create_failed" });
     expect(record?.prNumber).toBeUndefined();
   });
@@ -902,8 +1057,7 @@ describe("impact review API server", () => {
       items: expect.arrayContaining([
         {
           displayName: "Lead_Qualification_Skill",
-          agentSkillName: "lead-qualification-skill",
-          status: "updated_from_pr",
+          status: "update_received",
           updatedAt: expect.any(String)
         }
       ])
@@ -943,7 +1097,6 @@ describe("impact review API server", () => {
       items: expect.arrayContaining([
         {
           displayName: "Lead_Qualification_Skill",
-          agentSkillName: "lead-qualification-skill",
           status: "validation_failed",
           updatedAt: expect.any(String)
         }
@@ -962,6 +1115,7 @@ describe("impact review API server", () => {
       repository: { full_name: "skilllayer-synthetic/private-skills" },
       pull_request: {
         number: 42,
+        state: "open",
         head: { sha: "3333333333333333333333333333333333333333" }
       }
     };
@@ -990,7 +1144,7 @@ describe("impact review API server", () => {
     expect(second.json()).toEqual({ ok: true, idempotent: true });
 
     const store = createLocalJsonStore({ root });
-    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11")).resolves.toMatchObject({
       status: "pr_updated",
       latestObservedPrHeadSha: "3333333333333333333333333333333333333333"
     });
@@ -1008,6 +1162,7 @@ describe("impact review API server", () => {
         repository: { full_name: "skilllayer-synthetic/private-skills" },
         pull_request: {
           number: 42,
+          state: "open",
           head: { sha: "7777777777777777777777777777777777777777" }
         }
       };
@@ -1039,11 +1194,12 @@ describe("impact review API server", () => {
   it("POST /api/github/webhooks applies concurrent duplicate deliveries at most once", async () => {
     const payload = {
       action: "synchronize",
-      repository: { full_name: "skilllayer-synthetic/private-skills" },
-      pull_request: {
-        number: 42,
-        head: { sha: "8888888888888888888888888888888888888888" }
-      }
+        repository: { full_name: "skilllayer-synthetic/private-skills" },
+        pull_request: {
+          number: 42,
+          state: "open",
+          head: { sha: "8888888888888888888888888888888888888888" }
+        }
     };
     const headers = {
       "x-github-event": "pull_request",
@@ -1062,7 +1218,7 @@ describe("impact review API server", () => {
     );
 
     const store = createLocalJsonStore({ root });
-    const afterConcurrent = await store.getSkillUpdateRecord("update.budget.2026-05-11");
+    const afterConcurrent = await store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11");
     const updatedAt = afterConcurrent?.updatedAt;
     expect(afterConcurrent).toMatchObject({
       status: "pr_updated",
@@ -1075,9 +1231,67 @@ describe("impact review API server", () => {
 
     const duplicate = await app.inject({ method: "POST", url: "/api/github/webhooks", headers, payload });
     expect(duplicate.json()).toEqual({ ok: true, idempotent: true });
-    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11")).resolves.toMatchObject({
       updatedAt,
       latestObservedPrHeadSha: "8888888888888888888888888888888888888888"
+    });
+  });
+
+  it("POST /api/github/webhooks maps closed and merged PR lifecycle states", async () => {
+    const storeRecord = (updateId: string) =>
+      createLocalJsonStore({ root }).getSkillUpdateRecord("org.synthetic", updateId);
+    const closedPayload = {
+      action: "closed",
+      repository: { full_name: "skilllayer-synthetic/private-skills" },
+      pull_request: {
+        number: 42,
+        state: "closed",
+        merged: false,
+        head: { sha: "abababababababababababababababababababab" }
+      }
+    };
+    const closed = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers: {
+        "x-github-event": "pull_request",
+        "x-github-delivery": "delivery.synthetic.pr.42.closed",
+        "x-hub-signature-256": githubSignature(closedPayload)
+      },
+      payload: closedPayload
+    });
+
+    expect(closed.statusCode).toBe(200);
+    await expect(storeRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+      status: "pr_closed",
+      latestObservedPrHeadSha: "abababababababababababababababababababab"
+    });
+
+    const mergedPayload = {
+      action: "closed",
+      repository: { full_name: "skilllayer-synthetic/private-skills" },
+      pull_request: {
+        number: 42,
+        state: "closed",
+        merged: true,
+        head: { sha: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" }
+      }
+    };
+    const merged = await app.inject({
+      method: "POST",
+      url: "/api/github/webhooks",
+      headers: {
+        "x-github-event": "pull_request",
+        "x-github-delivery": "delivery.synthetic.pr.42.merged",
+        "x-hub-signature-256": githubSignature(mergedPayload)
+      },
+      payload: mergedPayload
+    });
+
+    expect(merged.statusCode).toBe(200);
+    await expect(storeRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+      status: "pr_merged",
+      latestObservedPrHeadSha: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
     });
   });
 
@@ -1085,6 +1299,7 @@ describe("impact review API server", () => {
     const rawPayload = `{
   "pull_request": {
     "head": { "sha": "9999999999999999999999999999999999999999" },
+    "state": "open",
     "number": 42
   },
   "repository": { "full_name": "skilllayer-synthetic/private-skills" },
@@ -1107,7 +1322,7 @@ describe("impact review API server", () => {
     expect(response.json()).toEqual({ ok: true, updated: true });
 
     const store = createLocalJsonStore({ root });
-    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11")).resolves.toMatchObject({
       latestObservedPrHeadSha: "9999999999999999999999999999999999999999"
     });
   });
@@ -1118,6 +1333,7 @@ describe("impact review API server", () => {
       repository: { full_name: "skilllayer-synthetic/private-skills" },
       pull_request: {
         number: 42,
+        state: "open",
         head: { sha: "5555555555555555555555555555555555555555" }
       }
     };
@@ -1136,7 +1352,7 @@ describe("impact review API server", () => {
 
     const store = createLocalJsonStore({ root });
     await expect(store.getGithubWebhookDelivery("delivery.synthetic.invalid-signature")).resolves.toBeUndefined();
-    await expect(store.getSkillUpdateRecord("update.budget.2026-05-11")).resolves.toMatchObject({
+    await expect(store.getSkillUpdateRecord("org.synthetic", "update.budget.2026-05-11")).resolves.toMatchObject({
       latestObservedPrHeadSha: "2222222222222222222222222222222222222222"
     });
   });
@@ -1147,6 +1363,7 @@ describe("impact review API server", () => {
       repository: { full_name: "unknown-org/private-skills" },
       pull_request: {
         number: 42,
+        state: "open",
         head: { sha: "6666666666666666666666666666666666666666" }
       }
     };

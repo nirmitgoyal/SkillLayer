@@ -24,7 +24,7 @@ function statusForSkillTab(record: SkillUpdateRecord): SkillListItemStatus {
     case "pr_merged":
       return "update_accepted";
     case "pr_closed":
-      return "update_pending";
+      return "update_closed";
     case "validation_failed":
       return "update_pending";
     case "sync_failed":

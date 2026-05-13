@@ -59,7 +59,7 @@ type SkillMdFrontmatter = {
 
 type FolderEntry = {
   relativePath: string;
-  kind: "file" | "directory" | "unsupported";
+  kind: "file" | "directory" | "symlink" | "unsupported";
 };
 
 const checkIds: AgentSkillPackageCheckId[] = [
@@ -208,7 +208,9 @@ async function collectFolderEntries(root: string, current: string): Promise<Fold
     const fullPath = join(current, dirent.name);
     const relativePath = relative(root, fullPath).replaceAll("\\", "/");
 
-    if (dirent.isDirectory()) {
+    if (dirent.isSymbolicLink()) {
+      entries.push({ relativePath, kind: "symlink" });
+    } else if (dirent.isDirectory()) {
       entries.push({ relativePath, kind: "directory" });
       entries.push(...(await collectFolderEntries(root, fullPath)));
     } else if (dirent.isFile()) {
@@ -445,6 +447,21 @@ function validateSkillRootName(folderName: string, strict: boolean, issues: Agen
 
 function validateAllowedEntries(entries: readonly FolderEntry[], issues: AgentSkillPackageIssue[]): void {
   for (const entry of entries) {
+    if (entry.kind === "symlink") {
+      issues.push(
+        issue({
+          code: "AgentSkillSymlinkRejected",
+          check_id: "allowed_entries",
+          severity: "error",
+          file: entry.relativePath,
+          problem: "Agent skill package contains a symlink.",
+          why: "Symlinks can point outside the package root or make validation inspect different content than downstream tools consume.",
+          fix: "Replace the symlink with a regular file or directory inside the skill package."
+        })
+      );
+      continue;
+    }
+
     const [rootEntry] = entry.relativePath.split("/");
     if (rootEntry === undefined) {
       continue;

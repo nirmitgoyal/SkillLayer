@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -62,6 +62,34 @@ describe("agent skill package validator", () => {
       ["LegacySkillFolderName", "error"],
       ["InvalidSkillName", "error"]
     ]);
+  });
+
+  it("rejects nested symlinks inside allowed directories", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agent-skill-symlink-"));
+    cleanupPaths.push(root);
+    const folder = join(root, "lead-qualification-skill");
+    await mkdir(join(folder, "resources"), { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), validSkillMd());
+    await symlink(join("..", "SKILL.md"), join(folder, "resources", "linked.md"));
+
+    const result = await validateAgentSkillFolder(folder);
+
+    expect(result.status).toBe("failed");
+    expect(result.summary).toMatchObject({
+      kind: "folder",
+      skill_folder_name: "lead-qualification-skill",
+      file_count: 1,
+      directory_count: 1
+    });
+    expect(result.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "AgentSkillSymlinkRejected",
+          check_id: "allowed_entries",
+          file: "resources/linked.md"
+        })
+      ])
+    );
   });
 
   it("fails ZIP archives with loose root files", () => {

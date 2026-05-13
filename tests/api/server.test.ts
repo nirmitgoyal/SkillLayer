@@ -1269,6 +1269,23 @@ describe("impact review API server", () => {
       latestObservedPrHeadSha: "abababababababababababababababababababab"
     });
 
+    const closedSkills = await app.inject({
+      method: "GET",
+      url: "/api/skills",
+      headers: { authorization: "Bearer local-dev" }
+    });
+
+    expect(closedSkills.statusCode).toBe(200);
+    expect(closedSkills.json()).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          agentSkillName: "lead-qualification-skill",
+          displayName: "Lead_Qualification_Skill",
+          status: "update_closed"
+        })
+      ])
+    });
+
     const mergedPayload = {
       action: "closed",
       repository: { full_name: "skilllayer-synthetic/private-skills" },

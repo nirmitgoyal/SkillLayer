@@ -1,0 +1,31 @@
+[
+  {
+    "allowed_data_points": [
+      "refund window",
+      "duplicate payment",
+      "missing item escalation"
+    ],
+    "allowed_scope": "Refund eligibility rules only",
+    "approved_at": "2026-05-18T00:00:00Z",
+    "approved_by": "swish-tech-lead@example.com",
+    "connector_or_import_source": "notion",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy",
+    "url_or_document_id": "notion://refund-policy"
+  },
+  {
+    "allowed_data_points": [
+      "support conflict escalation",
+      "restaurant cancellation"
+    ],
+    "allowed_scope": "Refund support exceptions only",
+    "approved_at": "2026-05-18T00:00:00Z",
+    "approved_by": "swish-tech-lead@example.com",
+    "connector_or_import_source": "support_import",
+    "source_id": "src_support_refund_exceptions",
+    "source_type": "support",
+    "title": "Refund Exceptions",
+    "url_or_document_id": "support://refund-exceptions"
+  }
+]

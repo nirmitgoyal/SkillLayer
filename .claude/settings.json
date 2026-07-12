@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(uv sync:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ty:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run python:*)",
+      "Bash(uv run alembic:*)",
+      "Bash(cd web && npm:*)",
+      "Bash(cd web && npx playwright:*)",
+      "Bash(pre-commit run:*)",
+      "Bash(docker compose:*)",
+      "Bash(docker exec:*)"
+    ],
+    "deny": [
+      "Bash(rm -rf:*)",
+      "Read(./**/.env)",
+      "Read(./**/*.pem)",
+      "Read(./**/admin_auth.json)",
+      "Read(./**/worker*_auth.json)"
+    ]
+  },
+  "env": {
+    "ONYX_ENV": "development"
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "FILE=$(python3 -c \"import json,sys; print(json.load(sys.stdin).get('tool_input',{}).get('file_path','') or '')\" 2>/dev/null); { [ -n \"$FILE\" ] && [ -f \"$FILE\" ] && git add -- \"$FILE\"; } 2>/dev/null; exit 0"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CMD=$(python3 -c \"import json,sys; d=json.load(sys.stdin); print(d.get('tool_input',d).get('command',''))\" 2>/dev/null || true); case \"$CMD\" in *grep*|*rg\\ *|*ripgrep*|*find\\ *|*fd\\ *|*ack\\ *|*ag\\ *)   [ -f graphify-out/graph.json ] &&   echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"MANDATORY: graphify-out/graph.json exists. You MUST run `graphify query \\\"<question>\\\"` before grepping raw files. Only grep after graphify has oriented you, or to modify/debug specific lines.\"}}'   || true ;; esac"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HIT=$(python3 -c \"import json,sys;d=json.load(sys.stdin);t=d.get('tool_input',d);s=(str(t.get('file_path') or '')+' '+str(t.get('pattern') or '')+' '+str(t.get('path') or '')).lower().replace(chr(92),'/');exts=('.py','.js','.ts','.tsx','.jsx','.go','.rs','.java','.rb','.c','.h','.cpp','.hpp','.cc','.cs','.kt','.swift','.php','.scala','.lua','.sh','.md','.rst','.txt','.mdx');sys.stdout.write('1' if 'graphify-out/' not in s and any(e in s for e in exts) else '')\" 2>/dev/null || true); if [ \"$HIT\" = 1 ] && [ -f graphify-out/graph.json ]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"MANDATORY: graphify-out/graph.json exists. You MUST run graphify before reading source files. Use: `graphify query \\\"<question>\\\"` (scoped subgraph), `graphify explain \\\"<concept>\\\"`, or `graphify path \\\"<A>\\\" \\\"<B>\\\"`. Only read raw files after graphify has oriented you, or to modify/debug specific lines. This rule applies to subagents too \u2014 include it in every subagent prompt involving code exploration.\"}}'; fi || true"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -e .vscode/.env ] || { MAIN=$(cd \"$(git rev-parse --git-common-dir)/..\" && pwd); [ \"$MAIN\" != \"$(pwd)\" ] && [ -f \"$MAIN/.vscode/.env\" ] && mkdir -p .vscode && ln -s \"$MAIN/.vscode/.env\" .vscode/.env && echo \"Linked .vscode/.env from main checkout ($MAIN) \u2014 needed by launch.json dev servers.\"; } 2>/dev/null; exit 0"
+          },
+          {
+            "type": "command",
+            "command": "[ -e graphify-out ] || { MAIN=$(cd \"$(git rev-parse --git-common-dir)/..\" && pwd); [ \"$MAIN\" != \"$(pwd)\" ] && [ -d \"$MAIN/graphify-out\" ] && ln -s \"$MAIN/graphify-out\" graphify-out && echo \"Linked graphify-out from main checkout ($MAIN) \u2014 graphify queries now work in this worktree.\"; } 2>/dev/null; exit 0"
+          },
+          {
+            "type": "command",
+            "command": "uv run --no-project --python \">=3.11,<3.14\" .claude/hooks/session_start_context.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --python \">=3.11,<3.14\" .claude/hooks/propose_claude_md.py"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+[global-setup] Waiting for server at http://127.0.0.1:3100 ...
+[global-setup] Server is ready.
+[global-setup] User admin_user@example.com already exists, skipping.
+[global-setup] User admin2_user@example.com already exists, skipping.
+[global-setup] User worker0@example.com already exists, skipping.
+[global-setup] User worker1@example.com already exists, skipping.
+[global-setup] User worker2@example.com already exists, skipping.
+[global-setup] User worker3@example.com already exists, skipping.
+[global-setup] User worker4@example.com already exists, skipping.
+[global-setup] User worker5@example.com already exists, skipping.
+[global-setup] User worker6@example.com already exists, skipping.
+[global-setup] User worker7@example.com already exists, skipping.
+[global-setup] Promoted admin2_user@example.com to admin
+
+Running 1 test using 1 worker
+
+(node:37129) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37129) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 [admin] › tests/e2e/admin/ee_feature_redirect.spec.ts:4:7 › EE Feature Redirect › redirects to /chat with toast when EE features are not licensed (10.6s)
+
+
+  1) [admin] › tests/e2e/admin/ee_feature_redirect.spec.ts:4:7 › EE Feature Redirect › redirects to /chat with toast when EE features are not licensed
+
+    Error: [2mexpect([22m[31mpage[39m[2m).[22mtoHaveURL[2m([22m[32mexpected[39m[2m)[22m failed
+
+    Expected pattern: [32m/\/chat/[39m
+    Received string:  [31m"http://127.0.0.1:3100/app"[39m
+    Timeout: 10000ms
+
+    Call log:
+    [2m  - Expect "toHaveURL" with timeout 10000ms[22m
+    [2m    4 × unexpected value "http://127.0.0.1:3100/admin/theme"[22m
+    [2m    10 × unexpected value "http://127.0.0.1:3100/app"[22m
+
+
+      10 |     await page.goto("/admin/theme");
+      11 |
+    > 12 |     await expect(page).toHaveURL(/\/chat/, { timeout: 10_000 });
+         |                        ^
+      13 |
+      14 |     const toastContainer = page.getByTestId("toast-container");
+      15 |     await expect(toastContainer).toBeVisible({ timeout: 5_000 });
+        at /Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/admin/ee_feature_redirect.spec.ts:12:24
+
+    Error Context: output/playwright/tests-e2e-admin-ee_feature-fa353-E-features-are-not-licensed-admin/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    output/playwright/tests-e2e-admin-ee_feature-fa353-E-features-are-not-licensed-admin/trace.zip
+    Usage:
+
+        npx playwright show-trace output/playwright/tests-e2e-admin-ee_feature-fa353-E-features-are-not-licensed-admin/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [admin] › tests/e2e/admin/ee_feature_redirect.spec.ts:4:7 › EE Feature Redirect › redirects to /chat with toast when EE features are not licensed

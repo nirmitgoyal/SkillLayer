@@ -1,0 +1,5 @@
+2026-05-29 17:35:02 IST
+Branch: main
+Commit: 8a0659511
+Server URL: http://127.0.0.1:3100
+Launch command: cd web && npm run dev -- --hostname 127.0.0.1 --port 3100

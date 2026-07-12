@@ -1,0 +1,42 @@
+{
+  "login": {
+    "title": "SkillLayer",
+    "href": "http://localhost:3000/auth/login",
+    "faviconHref": "/skilllayer/skilllayer-favicon.ico",
+    "themePrimary500": null,
+    "colorScheme": "light",
+    "bodyText": "SkillLayer\n\nWelcome to SkillLayer\n\nKill your workflows; Replace them with Skills\n\nEmail Address\nPassword\nSign In\nNew to SkillLayer? Create an Account",
+    "headings": [],
+    "screenshot": "screenshots/current-baseline-login-auth-3000.png"
+  },
+  "loginState": {
+    "hasOnyx": false,
+    "hasSkillLayer": true
+  },
+  "app": {
+    "title": "SkillLayer",
+    "href": "http://localhost:3000/app",
+    "faviconHref": "/skilllayer/skilllayer-favicon.ico",
+    "themePrimary500": null,
+    "colorScheme": "light",
+    "bodyText": "SkillLayer\nNew Session\nSearch Chats\nskiLLLayer\nSkills\nProjects\nNew Project\nRecents\nMissing Source Skill State\nSend Discount Offer Skill\nCreate Discount Offer Skill\nSend Discount Offer Skill\nGEMINI_OK Test\nNew Chat\nSend Discount Offer Skill\nSend Discount Offer Skill\nCreate Discount Offer Skill\nCreate Discount Offer Skill\nNew Chat\nNew Chat\nNew Chat\nNew Chat\nNew Chat\nNew Chat\nAdmin Panel\n9+\nAU\nadmin_user\n\nLet's get started.\n\nGemini 3.1 Pro Preview\nWhat should SkillLayer call you?\n\nWe will display this name in the app.\n\nSave\nDeep Research\n\nSkillLayer 0.0.0-dev - Open Source AI Platform",
+    "headings": [],
+    "screenshot": "screenshots/current-baseline-app-shell-3000.png"
+  },
+  "appState": {
+    "hasOnyx": false,
+    "hasSkillLayer": true
+  },
+  "skills": {
+    "title": "SkillLayer",
+    "href": "http://localhost:3000/app/skills",
+    "faviconHref": "/skilllayer/skilllayer-favicon.ico",
+    "themePrimary500": null,
+    "colorScheme": "light",
+    "bodyText": "SkillLayer\nNew Session\nSearch Chats\nskiLLLayer\nSkills\nProjects\nNew Project\nRecents\nMissing Source Skill State\nSend Discount Offer Skill\nCreate Discount Offer Skill\nSend Discount Offer Skill\nGEMINI_OK Test\nNew Chat\nSend Discount Offer Skill\nSend Discount Offer Skill\nCreate Discount Offer Skill\nCreate Discount Offer Skill\nNew Chat\nNew Chat\nNew Chat\nNew Chat\nNew Chat\nNew Chat\nAdmin Panel\n9+\nAU\nadmin_user\nSkills\nSkills\n\nReview generated Skill Folder trust packets before GitHub approval.\n\n/refund_eligibility\n\nProjection cache is stale\n\nStale\nDelete\nPR #2 linked\n1 blocker\nLast refreshed May 25, 2026, 6:31 PM UTC\nSource\nsha256:6154ba14\nRun\n22222222\n/send_discount_offer\n\nProjection cache is stale\n\nStale\nDelete\nPR #6 linked\n1 blocker\nLast refreshed May 25, 2026, 6:31 PM UTC\nSource\nsha256:1dd0d150\nRun\n30671066\n/send_targeted_discount_offer\n\nProjection cache is stale\n\nStale\nDelete\nPR #5 linked\n1 blocker\nLast refreshed May 25, 2026, 6:31 PM UTC\nSource\nsha256:f5036346\nRun\n858008e9",
+    "headings": [
+      "Skills"
+    ],
+    "screenshot": "screenshots/current-baseline-skills-index-3000.png"
+  }
+}

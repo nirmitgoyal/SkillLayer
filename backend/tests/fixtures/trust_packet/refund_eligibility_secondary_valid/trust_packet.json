@@ -1,0 +1,235 @@
+{
+  "approved_sources": [
+    {
+      "allowed_data_points": [
+        "refund window",
+        "refund denial outside window",
+        "duplicate payment",
+        "missing item escalation"
+      ],
+      "allowed_scope": "Refund eligibility rules only",
+      "approved_at": "2026-05-18T00:00:00Z",
+      "approved_by": "swish-tech-lead@example.com",
+      "connector_or_import_source": "notion",
+      "source_id": "src_notion_refund_policy",
+      "source_type": "notion",
+      "title": "Refund Policy",
+      "url_or_document_id": "notion://refund-policy"
+    },
+    {
+      "allowed_data_points": [
+        "support conflict escalation",
+        "restaurant cancellation"
+      ],
+      "allowed_scope": "Refund support exceptions only",
+      "approved_at": "2026-05-18T00:00:00Z",
+      "approved_by": "swish-tech-lead@example.com",
+      "connector_or_import_source": "support_import",
+      "source_id": "src_support_refund_exceptions",
+      "source_type": "support",
+      "title": "Refund Exceptions",
+      "url_or_document_id": "support://refund-exceptions"
+    }
+  ],
+  "blockers": [],
+  "claims": [
+    {
+      "blocker_ids": [],
+      "evidence_ids": [
+        "evidence_refund_window"
+      ],
+      "id": "claim_refund_window",
+      "text": "A customer can be eligible when an order was not delivered and the request is within 24 hours."
+    },
+    {
+      "blocker_ids": [],
+      "evidence_ids": [
+        "evidence_duplicate_payment"
+      ],
+      "id": "claim_duplicate_payment",
+      "text": "Duplicate payments should be refunded after payment confirmation."
+    },
+    {
+      "blocker_ids": [],
+      "evidence_ids": [
+        "evidence_outside_refund_window"
+      ],
+      "id": "claim_outside_refund_window",
+      "text": "Requests outside the refund window are ineligible unless an approved exception applies."
+    },
+    {
+      "blocker_ids": [],
+      "evidence_ids": [
+        "evidence_missing_item"
+      ],
+      "id": "claim_missing_item",
+      "text": "Missing items require escalation when the policy data is incomplete."
+    },
+    {
+      "blocker_ids": [],
+      "evidence_ids": [
+        "evidence_restaurant_cancelled"
+      ],
+      "id": "claim_restaurant_cancelled",
+      "text": "Restaurant-cancelled orders are eligible for refund review."
+    },
+    {
+      "blocker_ids": [],
+      "evidence_ids": [
+        "evidence_support_conflict"
+      ],
+      "id": "claim_support_conflict",
+      "text": "Conflicting guidance between policy and support requires manual review before a refund decision."
+    }
+  ],
+  "evidence": [
+    {
+      "claim_ids": [
+        "claim_refund_window"
+      ],
+      "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": "evidence_refund_window",
+      "retrieval_snippet": "Refunds are available within 24 hours when an order was not delivered.",
+      "source_id": "src_notion_refund_policy",
+      "synced_at": "2026-05-18T00:00:00Z"
+    },
+    {
+      "claim_ids": [
+        "claim_duplicate_payment"
+      ],
+      "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "id": "evidence_duplicate_payment",
+      "retrieval_snippet": "Duplicate charges are refunded after payment confirmation.",
+      "source_id": "src_notion_refund_policy",
+      "synced_at": "2026-05-18T00:00:00Z"
+    },
+    {
+      "claim_ids": [
+        "claim_outside_refund_window"
+      ],
+      "content_hash": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+      "id": "evidence_outside_refund_window",
+      "retrieval_snippet": "Refund requests outside the approved window are ineligible unless an exception applies.",
+      "source_id": "src_notion_refund_policy",
+      "synced_at": "2026-05-18T00:00:00Z"
+    },
+    {
+      "claim_ids": [
+        "claim_missing_item"
+      ],
+      "content_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "id": "evidence_missing_item",
+      "retrieval_snippet": "Missing item claims require escalation when the order evidence is incomplete.",
+      "source_id": "src_notion_refund_policy",
+      "synced_at": "2026-05-18T00:00:00Z"
+    },
+    {
+      "claim_ids": [
+        "claim_restaurant_cancelled"
+      ],
+      "content_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "id": "evidence_restaurant_cancelled",
+      "retrieval_snippet": "Restaurant-cancelled orders are reviewed for refund eligibility.",
+      "source_id": "src_support_refund_exceptions",
+      "synced_at": "2026-05-18T00:00:00Z"
+    },
+    {
+      "claim_ids": [
+        "claim_support_conflict"
+      ],
+      "content_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "id": "evidence_support_conflict",
+      "retrieval_snippet": "Support exceptions that conflict with policy require tech-lead review before merge.",
+      "source_id": "src_support_refund_exceptions",
+      "synced_at": "2026-05-18T00:00:00Z"
+    }
+  ],
+  "generated_at": "2026-05-18T00:00:00Z",
+  "review_status": "ready",
+  "runtime_profiles": [
+    {
+      "install_instructions": "Install the same agent-agnostic Skill Folder in the Swish ElevenLabs agent knowledge/tool configuration.",
+      "owner": "swish",
+      "profile_path": "runtimes/elevenlabs.md",
+      "runtime": "elevenlabs",
+      "test_instructions": "Swish runs the five approved pilot cases in ElevenLabs and reports the result outside skiLLLayer V1."
+    }
+  ],
+  "schema_version": "trust_packet.v1",
+  "skill_slug": "refund_eligibility_secondary",
+  "source_bundle_hash": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+  "tests": [
+    {
+      "claim_ids": [
+        "claim_refund_window"
+      ],
+      "evidence_ids": [
+        "evidence_refund_window"
+      ],
+      "expected_behavior": "eligible",
+      "id": "test_refund_window",
+      "name": "undelivered order within refund window",
+      "status": "pass"
+    },
+    {
+      "claim_ids": [
+        "claim_duplicate_payment"
+      ],
+      "evidence_ids": [
+        "evidence_duplicate_payment"
+      ],
+      "expected_behavior": "eligible",
+      "id": "test_duplicate_payment",
+      "name": "duplicate payment confirmed",
+      "status": "pass"
+    },
+    {
+      "claim_ids": [
+        "claim_outside_refund_window"
+      ],
+      "evidence_ids": [
+        "evidence_outside_refund_window"
+      ],
+      "expected_behavior": "ineligible",
+      "id": "test_outside_refund_window",
+      "name": "outside refund window",
+      "status": "pass"
+    },
+    {
+      "claim_ids": [
+        "claim_missing_item"
+      ],
+      "evidence_ids": [
+        "evidence_missing_item"
+      ],
+      "expected_behavior": "needs_escalation",
+      "id": "test_missing_item",
+      "name": "missing item with incomplete order evidence",
+      "status": "pass"
+    },
+    {
+      "claim_ids": [
+        "claim_restaurant_cancelled"
+      ],
+      "evidence_ids": [
+        "evidence_restaurant_cancelled"
+      ],
+      "expected_behavior": "eligible",
+      "id": "test_restaurant_cancelled",
+      "name": "restaurant cancelled order",
+      "status": "pass"
+    },
+    {
+      "claim_ids": [
+        "claim_support_conflict"
+      ],
+      "evidence_ids": [
+        "evidence_support_conflict"
+      ],
+      "expected_behavior": "needs_source",
+      "id": "test_support_conflict",
+      "name": "policy support conflict",
+      "status": "pass"
+    }
+  ]
+}

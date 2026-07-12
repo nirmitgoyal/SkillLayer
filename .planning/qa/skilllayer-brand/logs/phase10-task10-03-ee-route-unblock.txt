@@ -1,0 +1,15 @@
+timestamp: 2026-05-29T13:15:31Z
+source_backed_target: http://127.0.0.1:3100
+api_container: onyx-api_server-1
+api_env:
+  ENABLE_PAID_ENTERPRISE_EDITION_FEATURES=true
+  LICENSE_ENFORCEMENT_ENABLED=false
+web_dev_session: skilllayer-source-ee-3100
+web_dev_env:
+  ENABLE_PAID_ENTERPRISE_EDITION_FEATURES=true
+  LICENSE_ENFORCEMENT_ENABLED=false
+  NEXT_PUBLIC_ENABLE_PAID_EE_FEATURES=true
+  INTERNAL_URL=http://localhost:8080
+verification:
+  command: VISUAL_REGRESSION=true BASE_URL=http://127.0.0.1:3100 npx playwright test tests/e2e/skilllayer-brand-visual.spec.ts --project=admin
+  result: 8 passed

@@ -1,0 +1,32 @@
+# Codex environment config for this repo.
+version = 1
+name = "skiLLLayer_onyx"
+
+[setup]
+script = "./.codex/scripts/setup-worktree-env.sh"
+
+[[actions]]
+name = "Prepare Worktree"
+icon = "tool"
+command = "./.codex/scripts/setup-worktree-env.sh"
+
+# Prepare Worktree creates .venv/bin/ods and must run before these actions.
+[[actions]]
+name = "Start Docker Dependencies"
+icon = "tool"
+command = ".venv/bin/ods compose dev"
+
+[[actions]]
+name = "Run Web Server"
+icon = "tool"
+command = ".venv/bin/ods web dev"
+
+[[actions]]
+name = "Run API Server"
+icon = "tool"
+command = ".venv/bin/ods backend api"
+
+[[actions]]
+name = "Run Model Server"
+icon = "tool"
+command = ".venv/bin/ods backend model_server"

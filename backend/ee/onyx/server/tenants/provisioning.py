@@ -1,0 +1,496 @@
+import asyncio
+import uuid
+
+import aiohttp  # Async HTTP client
+import httpx
+import requests
+from fastapi import HTTPException
+from fastapi import Request
+from sqlalchemy.orm import Session
+
+from ee.onyx.configs.app_configs import HUBSPOT_TRACKING_URL
+from ee.onyx.server.tenants.access import generate_data_plane_token
+from ee.onyx.server.tenants.models import TenantByDomainResponse
+from ee.onyx.server.tenants.models import TenantCreationPayload
+from ee.onyx.server.tenants.models import TenantDeletionPayload
+from ee.onyx.server.tenants.schema_management import create_schema_if_not_exists
+from ee.onyx.server.tenants.schema_management import drop_schema
+from ee.onyx.server.tenants.schema_management import run_alembic_migrations
+from ee.onyx.server.tenants.user_mapping import add_users_to_tenant
+from ee.onyx.server.tenants.user_mapping import get_tenant_id_for_email
+from ee.onyx.server.tenants.user_mapping import user_owns_a_tenant
+from onyx.auth.users import exceptions
+from onyx.configs.app_configs import ALLOW_SELF_SERVE_TENANT_CREATION
+from onyx.configs.app_configs import BEDROCK_DEFAULT_ENABLED
+from onyx.configs.app_configs import CONTROL_PLANE_API_BASE_URL
+from onyx.configs.app_configs import CONTROL_PLANE_ENABLED
+from onyx.configs.app_configs import DEV_MODE
+from onyx.db.bedrock_seed import ensure_bedrock_default_provider
+from onyx.db.engine.sql_engine import get_session_with_shared_schema
+from onyx.db.engine.sql_engine import get_session_with_tenant
+from onyx.db.models import AvailableTenant
+from onyx.db.models import IndexModelStatus
+from onyx.db.models import SearchSettings
+from onyx.db.models import UserTenantMapping
+from onyx.error_handling.error_codes import OnyxErrorCode
+from onyx.error_handling.exceptions import OnyxError
+from onyx.setup import setup_onyx
+from onyx.utils.logger import setup_logger
+from shared_configs.configs import MULTI_TENANT
+from shared_configs.configs import POSTGRES_DEFAULT_SCHEMA
+from shared_configs.configs import TENANT_ID_PREFIX
+from shared_configs.contextvars import CURRENT_TENANT_ID_CONTEXTVAR
+from shared_configs.enums import EmbeddingProvider
+
+logger = setup_logger()
+
+
+async def get_or_provision_tenant(
+    email: str,
+    referral_source: str | None = None,
+    request: Request | None = None,
+) -> str:
+    """
+    Get existing tenant ID for an email or create a new tenant if none exists.
+    This function should only be called after we have verified we want this user's tenant to exist.
+    It returns the tenant ID associated with the email, creating a new tenant if necessary.
+    """
+    # Early return for non-multi-tenant mode
+    if not MULTI_TENANT:
+        return POSTGRES_DEFAULT_SCHEMA
+
+    if referral_source and request:
+        await submit_to_hubspot(email, referral_source, request)
+
+    # First, check if the user already has a tenant
+    tenant_id: str | None = None
+    try:
+        tenant_id = get_tenant_id_for_email(email)
+        return tenant_id
+    except exceptions.UserNotExists:
+        # Invite-only: a brand-new email with no tenant mapping must not
+        # self-provision a tenant. Operators create tenants explicitly.
+        if not ALLOW_SELF_SERVE_TENANT_CREATION:
+            raise OnyxError(
+                OnyxErrorCode.EMAIL_NOT_ON_ALLOWLIST,
+                "Sign-up is invite-only. Ask your administrator to invite you.",
+            )
+        # Self-serve enabled: fall through to create a new tenant.
+
+    try:
+        # Try to get a pre-provisioned tenant
+        tenant_id = await get_available_tenant()
+
+        if tenant_id:
+            # Run migrations to ensure the pre-provisioned tenant schema is current.
+            # Pool tenants may have been created before a new migration was deployed.
+            # Capture as a non-optional local so mypy can type the lambda correctly.
+            _tenant_id: str = tenant_id
+            loop = asyncio.get_running_loop()
+            try:
+                await loop.run_in_executor(
+                    None, lambda: run_alembic_migrations(_tenant_id)
+                )
+            except Exception:
+                # The tenant was already dequeued from the pool — roll it back so
+                # it doesn't end up orphaned (schema exists, but not assigned to anyone).
+                logger.exception(
+                    "Migration failed for pre-provisioned tenant %s; rolling back",
+                    _tenant_id,
+                )
+                try:
+                    await rollback_tenant_provisioning(_tenant_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to rollback orphaned tenant %s", _tenant_id
+                    )
+                raise
+            # If we have a pre-provisioned tenant, assign it to the user
+            await assign_tenant_to_user(tenant_id, email, referral_source)
+            logger.info(
+                "Assigned pre-provisioned tenant %s to user %s", tenant_id, email
+            )
+        else:
+            # If no pre-provisioned tenant is available, create a new one on-demand
+            tenant_id = await create_tenant(email, referral_source)
+
+        # Notify control plane only when one is actually deployed. SkiLLLayer
+        # runs data-plane-only, so this is skipped there.
+        if not DEV_MODE and CONTROL_PLANE_ENABLED:
+            await notify_control_plane(tenant_id, email, referral_source)
+
+        return tenant_id
+
+    except Exception as e:
+        # If we've encountered an error, log and raise an exception
+        error_msg = "Failed to provision tenant"
+        logger.error(error_msg, exc_info=e)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to provision tenant. Please try again later.",
+        )
+
+
+async def create_tenant(
+    email: str,
+    referral_source: str | None = None,  # noqa: ARG001
+) -> str:
+    """
+    Create a new tenant on-demand when no pre-provisioned tenants are available.
+    This is the fallback method when we can't use a pre-provisioned tenant.
+
+    """
+    tenant_id = TENANT_ID_PREFIX + str(uuid.uuid4())
+    logger.info("Creating new tenant %s for user %s", tenant_id, email)
+
+    try:
+        # Provision tenant on data plane
+        await provision_tenant(tenant_id, email)
+
+    except Exception as e:
+        logger.exception("Tenant provisioning failed: %s", str(e))
+        # Attempt to rollback the tenant provisioning
+        try:
+            await rollback_tenant_provisioning(tenant_id)
+        except Exception:
+            logger.exception("Failed to rollback tenant provisioning for %s", tenant_id)
+        raise HTTPException(status_code=500, detail="Failed to provision tenant.")
+
+    return tenant_id
+
+
+async def provision_tenant(tenant_id: str, email: str) -> None:
+    if not MULTI_TENANT:
+        raise HTTPException(status_code=403, detail="Multi-tenancy is not enabled")
+
+    if user_owns_a_tenant(email):
+        raise HTTPException(
+            status_code=409, detail="User already belongs to an organization"
+        )
+
+    logger.debug("Provisioning tenant %s for user %s", tenant_id, email)
+
+    try:
+        # Create the schema for the tenant
+        if not create_schema_if_not_exists(tenant_id):
+            logger.debug("Created schema for tenant %s", tenant_id)
+        else:
+            logger.debug("Schema already exists for tenant %s", tenant_id)
+
+        # Set up the tenant with all necessary configurations
+        await setup_tenant(tenant_id)
+
+        # Assign the tenant to the user
+        await assign_tenant_to_user(tenant_id, email)
+
+    except Exception as e:
+        logger.exception("Failed to create tenant %s", tenant_id)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to create tenant: {str(e)}"
+        )
+
+
+async def notify_control_plane(
+    tenant_id: str, email: str, referral_source: str | None = None
+) -> None:
+    logger.info("Fetching billing information")
+    token = generate_data_plane_token()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    payload = TenantCreationPayload(
+        tenant_id=tenant_id, email=email, referral_source=referral_source
+    )
+
+    async with aiohttp.ClientSession() as session:
+        async with session.post(
+            f"{CONTROL_PLANE_API_BASE_URL}/tenants/create",
+            headers=headers,
+            json=payload.model_dump(),
+        ) as response:
+            if response.status != 200:
+                error_text = await response.text()
+                logger.error("Control plane tenant creation failed: %s", error_text)
+                raise Exception(
+                    f"Failed to create tenant on control plane: {error_text}"
+                )
+
+
+async def rollback_tenant_provisioning(tenant_id: str) -> None:
+    """
+    Logic to rollback tenant provisioning on data plane.
+    Handles each step independently to ensure maximum cleanup even if some steps fail.
+    """
+    logger.info("Rolling back tenant provisioning for tenant_id: %s", tenant_id)
+
+    # Track if any part of the rollback fails
+    rollback_errors = []
+
+    # 1. Try to drop the tenant's schema
+    try:
+        drop_schema(tenant_id)
+        logger.info("Successfully dropped schema for tenant %s", tenant_id)
+    except Exception as e:
+        error_msg = f"Failed to drop schema for tenant {tenant_id}: {str(e)}"
+        logger.error(error_msg)
+        rollback_errors.append(error_msg)
+
+    # 2. Try to remove tenant mapping
+    try:
+        with get_session_with_shared_schema() as db_session:
+            db_session.begin()
+            try:
+                db_session.query(UserTenantMapping).filter(
+                    UserTenantMapping.tenant_id == tenant_id
+                ).delete()
+                db_session.commit()
+                logger.info(
+                    "Successfully removed user mappings for tenant %s", tenant_id
+                )
+            except Exception as e:
+                db_session.rollback()
+                raise e
+    except Exception as e:
+        error_msg = f"Failed to remove user mappings for tenant {tenant_id}: {str(e)}"
+        logger.error(error_msg)
+        rollback_errors.append(error_msg)
+
+    # 3. If this tenant was in the available tenants table, remove it
+    try:
+        with get_session_with_shared_schema() as db_session:
+            db_session.begin()
+            try:
+                available_tenant = (
+                    db_session.query(AvailableTenant)
+                    .filter(AvailableTenant.tenant_id == tenant_id)
+                    .first()
+                )
+
+                if available_tenant:
+                    db_session.delete(available_tenant)
+                    db_session.commit()
+                    logger.info(
+                        "Removed tenant %s from available tenants table", tenant_id
+                    )
+            except Exception as e:
+                db_session.rollback()
+                raise e
+    except Exception as e:
+        error_msg = f"Failed to remove tenant {tenant_id} from available tenants table: {str(e)}"
+        logger.error(error_msg)
+        rollback_errors.append(error_msg)
+
+    # Log summary of rollback operation
+    if rollback_errors:
+        logger.error("Tenant rollback completed with %s errors", len(rollback_errors))
+    else:
+        logger.info("Tenant rollback completed successfully for tenant %s", tenant_id)
+
+
+def configure_default_api_keys(db_session: Session) -> None:
+    """Seed a single Amazon Bedrock provider as the only auto-provisioned LLM.
+
+    SkiLLLayer is a Bedrock-only build. Anthropic/Gemini/OpenAI/Vertex/OpenRouter
+    auto-provisioning has been removed. If BEDROCK_DEFAULT_ENABLED is false (e.g.
+    in local dev without AWS creds) the function is a no-op.
+    """
+    if not BEDROCK_DEFAULT_ENABLED:
+        return
+    ensure_bedrock_default_provider(db_session)
+
+
+async def submit_to_hubspot(
+    email: str, referral_source: str | None, request: Request
+) -> None:
+    if not HUBSPOT_TRACKING_URL:
+        logger.info("HUBSPOT_TRACKING_URL not set, skipping HubSpot submission")
+        return
+
+    # HubSpot tracking cookie
+    hubspot_cookie = request.cookies.get("hubspotutk")
+
+    # IP address
+    ip_address = request.client.host if request.client else None
+
+    data = {
+        "fields": [
+            {"name": "email", "value": email},
+            {"name": "referral_source", "value": referral_source or ""},
+        ],
+        "context": {
+            "hutk": hubspot_cookie,
+            "ipAddress": ip_address,
+            "pageUri": str(request.url),
+            "pageName": "User Registration",
+        },
+    }
+
+    async with httpx.AsyncClient() as client:
+        response = await client.post(HUBSPOT_TRACKING_URL, json=data)
+
+    if response.status_code != 200:
+        logger.error("Failed to submit to HubSpot: %s", response.text)
+
+
+async def delete_user_from_control_plane(tenant_id: str, email: str) -> None:
+    token = generate_data_plane_token()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    payload = TenantDeletionPayload(tenant_id=tenant_id, email=email)
+
+    async with aiohttp.ClientSession() as session:
+        async with session.delete(
+            f"{CONTROL_PLANE_API_BASE_URL}/tenants/delete",
+            headers=headers,
+            json=payload.model_dump(),
+        ) as response:
+            if response.status != 200:
+                error_text = await response.text()
+                logger.error("Control plane tenant creation failed: %s", error_text)
+                raise Exception(
+                    f"Failed to delete tenant on control plane: {error_text}"
+                )
+
+
+def get_tenant_by_domain_from_control_plane(
+    domain: str,
+    tenant_id: str,
+) -> TenantByDomainResponse | None:
+    """
+    Fetches tenant information from the control plane based on the email domain.
+
+    Args:
+        domain: The email domain to search for (e.g., "example.com")
+
+    Returns:
+        A dictionary containing tenant information if found, None otherwise
+    """
+    token = generate_data_plane_token()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        response = requests.get(
+            f"{CONTROL_PLANE_API_BASE_URL}/tenant-by-domain",
+            headers=headers,
+            json={"domain": domain, "tenant_id": tenant_id},
+        )
+
+        if response.status_code != 200:
+            logger.error("Control plane tenant lookup failed: %s", response.text)
+            return None
+
+        response_data = response.json()
+        if not response_data:
+            return None
+
+        return TenantByDomainResponse(
+            tenant_id=response_data.get("tenant_id"),
+            number_of_users=response_data.get("number_of_users"),
+            creator_email=response_data.get("creator_email"),
+        )
+    except Exception as e:
+        logger.error("Error fetching tenant by domain: %s", str(e))
+        return None
+
+
+async def get_available_tenant() -> str | None:
+    """
+    Get an available pre-provisioned tenant from the NewAvailableTenant table.
+    Returns the tenant_id if one is available, None otherwise.
+    Uses row-level locking to prevent race conditions when multiple processes
+    try to get an available tenant simultaneously.
+    """
+    if not MULTI_TENANT:
+        return None
+
+    with get_session_with_shared_schema() as db_session:
+        try:
+            db_session.begin()
+
+            # Get the oldest available tenant with FOR UPDATE lock to prevent race conditions
+            available_tenant = (
+                db_session.query(AvailableTenant)
+                .order_by(AvailableTenant.date_created)
+                .with_for_update(skip_locked=True)  # Skip locked rows to avoid blocking
+                .first()
+            )
+
+            if available_tenant:
+                tenant_id = available_tenant.tenant_id
+                # Remove the tenant from the available tenants table
+                db_session.delete(available_tenant)
+                db_session.commit()
+                logger.info("Using pre-provisioned tenant %s", tenant_id)
+                return tenant_id
+            else:
+                db_session.rollback()
+                return None
+        except Exception:
+            logger.exception("Error getting available tenant")
+            db_session.rollback()
+            return None
+
+
+async def setup_tenant(tenant_id: str) -> None:
+    """
+    Set up a tenant with all necessary configurations.
+    This is a centralized function that handles all tenant setup logic.
+    """
+    token = None
+    try:
+        token = CURRENT_TENANT_ID_CONTEXTVAR.set(tenant_id)
+
+        # Run Alembic migrations in a way that isolates it from the current event loop
+        # Create a new event loop for this synchronous operation
+        loop = asyncio.get_event_loop()
+        # Use run_in_executor which properly isolates the thread execution
+        await loop.run_in_executor(None, lambda: run_alembic_migrations(tenant_id))
+
+        # Configure the tenant with default settings
+        with get_session_with_tenant(tenant_id=tenant_id) as db_session:
+            # Configure default API keys
+            configure_default_api_keys(db_session)
+
+            # Set up Onyx with appropriate settings
+            current_search_settings = (
+                db_session.query(SearchSettings)
+                .filter_by(status=IndexModelStatus.FUTURE)
+                .first()
+            )
+            cohere_enabled = (
+                current_search_settings is not None
+                and current_search_settings.provider_type == EmbeddingProvider.COHERE
+            )
+            setup_onyx(db_session, tenant_id, cohere_enabled=cohere_enabled)
+
+    except Exception as e:
+        logger.exception("Failed to set up tenant %s", tenant_id)
+        raise e
+    finally:
+        if token is not None:
+            CURRENT_TENANT_ID_CONTEXTVAR.reset(token)
+
+
+async def assign_tenant_to_user(
+    tenant_id: str,
+    email: str,
+    referral_source: str | None = None,  # noqa: ARG001
+) -> None:
+    """
+    Assign a tenant to a user and perform necessary operations.
+    Uses transaction handling to ensure atomicity and includes retry logic
+    for control plane notifications.
+    """
+    # First, add the user to the tenant in a transaction
+
+    try:
+        add_users_to_tenant([email], tenant_id)
+    except Exception:
+        logger.exception("Failed to assign tenant %s to user %s", tenant_id, email)
+        raise Exception("Failed to assign tenant to user")

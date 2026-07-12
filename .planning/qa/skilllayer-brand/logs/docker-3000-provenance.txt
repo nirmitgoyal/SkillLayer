@@ -1,0 +1,31 @@
+$ docker ps --format table
+NAMES                           IMAGE                                            STATUS                 PORTS
+onyx-web_server-1               onyxdotapp/onyx-web-server:latest                Up 2 hours
+onyx-api_server-1               onyxdotapp/onyx-backend:latest                   Up 2 hours (healthy)   0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+onyx-inference_model_server-1   onyxdotapp/onyx-model-server:latest              Up 4 hours (healthy)   0.0.0.0:9000->9000/tcp, [::]:9000->9000/tcp
+onyx-background-1               31390e8b2502                                     Up 4 hours
+onyx-indexing_model_server-1    0a276ae6713c                                     Up 4 hours (healthy)
+onyx-nginx-1                    nginx:1.25.5-alpine                              Up 2 hours             0.0.0.0:80->80/tcp, [::]:80->80/tcp, 0.0.0.0:3000->80/tcp, [::]:3000->80/tcp
+onyx-cache-1                    redis:7.4-alpine                                 Up 4 hours             0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp
+onyx-minio-1                    minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1   Up 4 hours (healthy)   0.0.0.0:9004->9000/tcp, [::]:9004->9000/tcp, 0.0.0.0:9005->9001/tcp, [::]:9005->9001/tcp
+onyx-relational_db-1            postgres:15.2-alpine                             Up 4 hours (healthy)   0.0.0.0:5432->5432/tcp, [::]:5432->5432/tcp
+onyx-index-1                    vespaengine/vespa:8.609.39                       Up 4 hours (healthy)   0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp, 0.0.0.0:19071->19071/tcp, [::]:19071->19071/tcp
+onyx-code-interpreter-1         onyxdotapp/code-interpreter:latest               Up 4 hours             0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+onyx-opensearch-1               opensearchproject/opensearch:3.6.0               Up 2 hours             0.0.0.0:9200->9200/tcp, [::]:9200->9200/tcp
+
+$ docker inspect onyx-web_server-1 image/created/started/labels
+"onyxdotapp/onyx-web-server:latest" "2026-05-29T10:00:04.148540798Z" "2026-05-29T10:00:04.488978049Z" {"com.docker.compose.config-hash":"c423cfde38fe2415a90d46c4d2d230b4daaf689be6a50a8127364a1c4ce8889e","com.docker.compose.container-number":"1","com.docker.compose.depends_on":"","com.docker.compose.image":"sha256:f7bd0ae2b33629c1477033f72b02a5e5b1ac86943066357e1b3103c56c3d4976","com.docker.compose.oneoff":"False","com.docker.compose.project":"onyx","com.docker.compose.project.config_files":"/Users/nirmit/Codebases/skiLLLayer_onyx/deployment/docker_compose/docker-compose.yml,/Users/nirmit/Codebases/skiLLLayer_onyx/deployment/docker_compose/docker-compose.dev.yml","com.docker.compose.project.working_dir":"/Users/nirmit/Codebases/skiLLLayer_onyx/deployment/docker_compose","com.docker.compose.replace":"web_server-1","com.docker.compose.service":"web_server","com.docker.compose.version":"5.1.3","com.onyx.description":"This image is the web/frontend container of Onyx which contains code for both the Community and Enterprise editions of Onyx. If you do not have a contract or agreement with DanswerAI, you are not permitted to use the Enterprise Edition features outside of personal development or testing purposes. Please reach out to founders@onyx.app for more information. Please visit https://github.com/onyx-dot-app/onyx","com.onyx.maintainer":"founders@onyx.app"}
+
+$ docker inspect onyx-web_server-1 mounts
+[]
+
+$ docker logs --tail 40 onyx-web_server-1
+▲ Next.js 16.2.6
+- Local:         http://c4b2ed417651:3000
+- Network:       http://c4b2ed417651:3000
+✓ Ready in 0ms
+Login page: User is logged in, redirecting to chat {
+  userId: '6aa0be0c-316b-4427-8a0d-5e5af4be481e',
+  is_active: true,
+  is_anonymous: null
+}

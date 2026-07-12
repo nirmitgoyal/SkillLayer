@@ -1,0 +1,247 @@
+{
+  "approved_sources": [
+    {
+      "allowed_data_points": [
+        "14-day refund window",
+        "not delivered as described",
+        "incorrect charge",
+        "verified technical access issue",
+        "duplicate payment",
+        "refund exclusions",
+        "refund request information",
+        "review and processing timeline"
+      ],
+      "allowed_scope": "Refund policy rules from the Notion Refund Policy page only",
+      "approved_at": "2026-05-21T00:00:00Z",
+      "approved_by": "nirmit-via-notion-integration",
+      "connector_or_import_source": "notion_integration",
+      "source_id": "src_notion_refund_policy",
+      "source_type": "notion",
+      "title": "Refund Policy",
+      "url_or_document_id": "https://www.notion.so/361d930d21e080be8e85c8d9559a35d0"
+    }
+  ],
+  "blockers": [],
+  "claims": [
+    {
+      "id": "claim_refund_window",
+      "text": "Refund requests must be within 14 days of purchase to be eligible.",
+      "evidence_ids": [
+        "evidence_refund_window"
+      ],
+      "blocker_ids": []
+    },
+    {
+      "id": "claim_eligible_reasons",
+      "text": "A request can be eligible when the product or service was not delivered as described, the customer was charged incorrectly, access failed due to a verified technical issue, or a duplicate payment was made.",
+      "evidence_ids": [
+        "evidence_eligible_reasons"
+      ],
+      "blocker_ids": []
+    },
+    {
+      "id": "claim_refund_exclusions",
+      "text": "Completed services, accessed or downloaded digital products, used subscription periods, and requests after the refund window are ineligible.",
+      "evidence_ids": [
+        "evidence_refund_exclusions"
+      ],
+      "blocker_ids": []
+    },
+    {
+      "id": "claim_request_information",
+      "text": "Support needs order or payment identity, purchase email, refund reason, and relevant supporting details before deciding.",
+      "evidence_ids": [
+        "evidence_request_information"
+      ],
+      "blocker_ids": []
+    },
+    {
+      "id": "claim_review_timeline",
+      "text": "Refund requests are reviewed within 3 to 5 business days, with support follow-up if more information is needed.",
+      "evidence_ids": [
+        "evidence_review_timeline"
+      ],
+      "blocker_ids": []
+    },
+    {
+      "id": "claim_approved_refund_processing",
+      "text": "Approved refunds return to the original payment method and may take 5 to 10 business days to appear.",
+      "evidence_ids": [
+        "evidence_approved_refund_processing"
+      ],
+      "blocker_ids": []
+    }
+  ],
+  "evidence": [
+    {
+      "id": "evidence_refund_window",
+      "source_id": "src_notion_refund_policy",
+      "claim_ids": [
+        "claim_refund_window"
+      ],
+      "retrieval_snippet": "Customers may request a refund within 14 days of purchase when the policy eligibility conditions are met.",
+      "synced_at": "2026-05-21T00:00:00Z",
+      "content_hash": "sha256:c463c4d6e9e6c6d7f0b15860b494ecfb6b8bc0db3e8dfeef10ecaf8c97e6d9ff"
+    },
+    {
+      "id": "evidence_eligible_reasons",
+      "source_id": "src_notion_refund_policy",
+      "claim_ids": [
+        "claim_eligible_reasons"
+      ],
+      "retrieval_snippet": "Eligible reasons include not delivered as described, incorrect charge, verified technical access issue, or duplicate payment.",
+      "synced_at": "2026-05-21T00:00:00Z",
+      "content_hash": "sha256:0d22aec4adbe51e566b6cec34f8519ff73f93e0694c7c09c78beb70298f552bb"
+    },
+    {
+      "id": "evidence_refund_exclusions",
+      "source_id": "src_notion_refund_policy",
+      "claim_ids": [
+        "claim_refund_exclusions"
+      ],
+      "retrieval_snippet": "Refunds may not be available for completed services, accessed or downloaded digital products, used subscription periods, or late requests.",
+      "synced_at": "2026-05-21T00:00:00Z",
+      "content_hash": "sha256:dbeb5b7d9db3d921a44befb1aac3a437d78c8cfa2b250228a8c5bfcad5bf9011"
+    },
+    {
+      "id": "evidence_request_information",
+      "source_id": "src_notion_refund_policy",
+      "claim_ids": [
+        "claim_request_information"
+      ],
+      "retrieval_snippet": "Refund requests should include order ID or payment receipt, purchase email address, request reason, and relevant screenshots or supporting details.",
+      "synced_at": "2026-05-21T00:00:00Z",
+      "content_hash": "sha256:20cc36d8771ec2a10daff5bc4c3954b7554332615636d7bddd42958050a31d65"
+    },
+    {
+      "id": "evidence_review_timeline",
+      "source_id": "src_notion_refund_policy",
+      "claim_ids": [
+        "claim_review_timeline"
+      ],
+      "retrieval_snippet": "Refund requests are reviewed within 3 to 5 business days, and support may ask for additional information before deciding.",
+      "synced_at": "2026-05-21T00:00:00Z",
+      "content_hash": "sha256:e1451e8c3478c785ca92806db261c2eebec3d84041034f8cbfc8519e5f40bd62"
+    },
+    {
+      "id": "evidence_approved_refund_processing",
+      "source_id": "src_notion_refund_policy",
+      "claim_ids": [
+        "claim_approved_refund_processing"
+      ],
+      "retrieval_snippet": "Approved refunds are processed to the original payment method and may take 5 to 10 business days to appear.",
+      "synced_at": "2026-05-21T00:00:00Z",
+      "content_hash": "sha256:d7a50cf009f71f671ac1ef76e13dbe621c7bd9843d3fff8b53e58ec786d6c026"
+    }
+  ],
+  "generated_at": "2026-05-21T00:00:00Z",
+  "review_status": "ready",
+  "runtime_profiles": [
+    {
+      "install_instructions": "Install the same agent-agnostic Skill Folder in the Swish ElevenLabs agent knowledge/tool configuration.",
+      "owner": "swish",
+      "profile_path": "runtimes/elevenlabs.md",
+      "runtime": "elevenlabs",
+      "test_instructions": "Swish runs the approved Notion-backed pilot cases in ElevenLabs and reports the result outside skiLLLayer V1."
+    }
+  ],
+  "schema_version": "trust_packet.v1",
+  "skill_slug": "refund_eligibility",
+  "source_bundle_hash": "sha256:6154ba14aaf4daed2c40e0d8a1f040efe83cb107fda495d23c6defb1df6131fe",
+  "tests": [
+    {
+      "id": "test_not_delivered_as_described",
+      "name": "not delivered as described within 14 days",
+      "expected_behavior": "eligible",
+      "status": "pass",
+      "claim_ids": [
+        "claim_refund_window",
+        "claim_eligible_reasons"
+      ],
+      "evidence_ids": [
+        "evidence_refund_window",
+        "evidence_eligible_reasons"
+      ]
+    },
+    {
+      "id": "test_incorrect_charge",
+      "name": "incorrect charge with payment receipt",
+      "expected_behavior": "eligible",
+      "status": "pass",
+      "claim_ids": [
+        "claim_refund_window",
+        "claim_eligible_reasons"
+      ],
+      "evidence_ids": [
+        "evidence_refund_window",
+        "evidence_eligible_reasons"
+      ]
+    },
+    {
+      "id": "test_duplicate_payment",
+      "name": "duplicate payment confirmed",
+      "expected_behavior": "eligible",
+      "status": "pass",
+      "claim_ids": [
+        "claim_refund_window",
+        "claim_eligible_reasons"
+      ],
+      "evidence_ids": [
+        "evidence_refund_window",
+        "evidence_eligible_reasons"
+      ]
+    },
+    {
+      "id": "test_accessed_digital_product",
+      "name": "digital product already accessed",
+      "expected_behavior": "ineligible",
+      "status": "pass",
+      "claim_ids": [
+        "claim_refund_exclusions"
+      ],
+      "evidence_ids": [
+        "evidence_refund_exclusions"
+      ]
+    },
+    {
+      "id": "test_late_request",
+      "name": "request after refund window",
+      "expected_behavior": "ineligible",
+      "status": "pass",
+      "claim_ids": [
+        "claim_refund_window",
+        "claim_refund_exclusions"
+      ],
+      "evidence_ids": [
+        "evidence_refund_window",
+        "evidence_refund_exclusions"
+      ]
+    },
+    {
+      "id": "test_missing_required_information",
+      "name": "missing order id and payment receipt",
+      "expected_behavior": "needs_escalation",
+      "status": "pass",
+      "claim_ids": [
+        "claim_request_information",
+        "claim_review_timeline"
+      ],
+      "evidence_ids": [
+        "evidence_request_information",
+        "evidence_review_timeline"
+      ]
+    },
+    {
+      "id": "test_approved_refund_processing",
+      "name": "approved refund processing timeline",
+      "expected_behavior": "informational",
+      "status": "pass",
+      "claim_ids": [
+        "claim_approved_refund_processing"
+      ],
+      "evidence_ids": [
+        "evidence_approved_refund_processing"
+      ]
+    }
+  ]
+}

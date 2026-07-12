@@ -1,0 +1,189 @@
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import Any
+from typing import AsyncContextManager
+
+from fastapi import HTTPException
+from sqlalchemy import event
+from sqlalchemy import pool
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from onyx.configs.app_configs import AWS_REGION_NAME
+from onyx.configs.app_configs import POSTGRES_API_SERVER_POOL_OVERFLOW
+from onyx.configs.app_configs import POSTGRES_API_SERVER_POOL_SIZE
+from onyx.configs.app_configs import POSTGRES_HOST
+from onyx.configs.app_configs import POSTGRES_POOL_PRE_PING
+from onyx.configs.app_configs import POSTGRES_POOL_RECYCLE
+from onyx.configs.app_configs import POSTGRES_POOL_TIMEOUT
+from onyx.configs.app_configs import POSTGRES_PORT
+from onyx.configs.app_configs import POSTGRES_USE_NULL_POOL
+from onyx.configs.app_configs import POSTGRES_USER
+from onyx.db.engine.iam_auth import create_ssl_context_if_iam
+from onyx.db.engine.iam_auth import get_iam_auth_token
+from onyx.db.engine.sql_engine import _is_retryable_connect_error
+from onyx.db.engine.sql_engine import ASYNC_DB_API
+from onyx.db.engine.sql_engine import build_connection_string
+from onyx.db.engine.sql_engine import is_valid_schema_name
+from onyx.db.engine.sql_engine import RECONNECT_BACKOFF_SECONDS
+from onyx.db.engine.sql_engine import SqlEngine
+from onyx.db.engine.sql_engine import USE_IAM_AUTH
+from onyx.utils.logger import setup_logger
+from shared_configs.configs import MULTI_TENANT
+from shared_configs.configs import POSTGRES_DEFAULT_SCHEMA_STANDARD_VALUE
+from shared_configs.contextvars import get_current_tenant_id
+
+logger = setup_logger()
+
+# Global so we don't create more than one engine per process
+_ASYNC_ENGINE: AsyncEngine | None = None
+
+
+def get_sqlalchemy_async_engine() -> AsyncEngine:
+    global _ASYNC_ENGINE
+    if _ASYNC_ENGINE is None:
+        app_name = SqlEngine.get_app_name() + "_async"
+        connection_string = build_connection_string(
+            db_api=ASYNC_DB_API,
+            use_iam_auth=USE_IAM_AUTH,
+            use_pooler=True,
+        )
+
+        connect_args: dict[str, Any] = {}
+        if app_name:
+            connect_args["server_settings"] = {"application_name": app_name}
+
+        ssl_context = create_ssl_context_if_iam()
+        if ssl_context is not None:
+            connect_args["ssl"] = ssl_context
+
+        # Disable asyncpg's named prepared-statement cache. Cache-vs-server
+        # desync produces intermittent `MissingGreenlet` /
+        # `prepared statement does not exist` errors under poolers and on
+        # cold async connects.
+        connect_args["statement_cache_size"] = 0
+
+        engine_kwargs = {
+            "connect_args": connect_args,
+            "pool_pre_ping": POSTGRES_POOL_PRE_PING,
+            "pool_recycle": POSTGRES_POOL_RECYCLE,
+        }
+
+        if POSTGRES_USE_NULL_POOL:
+            engine_kwargs["poolclass"] = pool.NullPool  # ty: ignore[invalid-assignment]
+        else:
+            engine_kwargs["pool_size"] = POSTGRES_API_SERVER_POOL_SIZE
+            engine_kwargs["max_overflow"] = POSTGRES_API_SERVER_POOL_OVERFLOW
+            engine_kwargs["pool_timeout"] = POSTGRES_POOL_TIMEOUT
+
+        _ASYNC_ENGINE = create_async_engine(
+            connection_string,
+            **engine_kwargs,
+        )
+
+        if USE_IAM_AUTH:
+
+            @event.listens_for(_ASYNC_ENGINE.sync_engine, "do_connect")
+            def provide_iam_token_async(
+                dialect: Any,  # noqa: ARG001
+                conn_rec: Any,  # noqa: ARG001
+                cargs: Any,  # noqa: ARG001
+                cparams: Any,
+            ) -> None:
+                # For async engine using asyncpg, we still need to set the IAM token here.
+                host = POSTGRES_HOST
+                port = POSTGRES_PORT
+                user = POSTGRES_USER
+                token = get_iam_auth_token(host, port, user, AWS_REGION_NAME)
+                cparams["password"] = token
+                cparams["ssl"] = create_ssl_context_if_iam()
+
+    return _ASYNC_ENGINE
+
+
+async def async_connect_with_disconnect_retry(
+    engine: AsyncEngine, attempts: int = 2
+) -> AsyncConnection:
+    """Async twin of connect_with_disconnect_retry. Pre-yield only."""
+    last_exc: BaseException | None = None
+    for attempt in range(attempts):
+        try:
+            return await engine.connect()
+        except Exception as exc:  # noqa: BLE001 - re-raised below if not retryable
+            if attempt == attempts - 1 or not _is_retryable_connect_error(
+                engine.sync_engine, exc
+            ):
+                raise
+            last_exc = exc
+            logger.warning(
+                "Async DB connect disconnect (attempt %d/%d), retrying: %s",
+                attempt + 1,
+                attempts,
+                exc,
+            )
+            await asyncio.sleep(RECONNECT_BACKOFF_SECONDS)
+    assert last_exc is not None
+    raise last_exc
+
+
+async def get_async_session(
+    tenant_id: str | None = None,
+) -> AsyncGenerator[AsyncSession, None]:
+    """For use w/ Depends for *async* FastAPI endpoints.
+
+    For standard `async with ... as ...` use, use get_async_session_context_manager.
+    """
+
+    if tenant_id is None:
+        tenant_id = get_current_tenant_id()
+
+    if not is_valid_schema_name(tenant_id):
+        raise HTTPException(status_code=400, detail="Invalid tenant ID")
+
+    engine = get_sqlalchemy_async_engine()
+
+    # no need to use the schema translation map for self-hosted + default schema
+    if not MULTI_TENANT and tenant_id == POSTGRES_DEFAULT_SCHEMA_STANDARD_VALUE:
+        async with AsyncSession(bind=engine, expire_on_commit=False) as session:
+            yield session
+        return
+
+    # Create connection with schema translation to handle querying the right schema
+    schema_translate_map = {None: tenant_id}
+    connection = await async_connect_with_disconnect_retry(engine)
+    try:
+        connection = await connection.execution_options(
+            schema_translate_map=schema_translate_map
+        )
+        async with AsyncSession(
+            bind=connection, expire_on_commit=False
+        ) as async_session:
+            yield async_session
+    finally:
+        await connection.close()
+
+
+def get_async_session_context_manager(
+    tenant_id: str | None = None,
+) -> AsyncContextManager[AsyncSession]:
+    return asynccontextmanager(get_async_session)(tenant_id)
+
+
+async def get_async_session_dependency() -> AsyncGenerator[AsyncSession, None]:
+    """FastAPI ``Depends`` wrapper that scopes the session to the *context* tenant.
+
+    ``get_async_session`` takes a ``tenant_id`` parameter for its context-manager
+    form. When it is used directly as ``Depends(get_async_session)``, FastAPI sees
+    that parameter and sources it from the request — so a route with a
+    ``{tenant_id}`` path param (or a ``?tenant_id=`` query param) silently
+    overrides the schema the session targets. In the auth dependency chain that
+    means the access-token / user lookup runs in a *caller-controlled* schema
+    instead of the authenticated tenant's, yielding spurious 403s (and a
+    cross-tenant footgun). This wrapper exposes no request-bindable parameters, so
+    the tenant always comes from ``CURRENT_TENANT_ID_CONTEXTVAR``.
+    """
+    async with get_async_session_context_manager() as session:
+        yield session

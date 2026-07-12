@@ -1,0 +1,56 @@
+[
+  {
+    "claim_ids": [
+      "claim_refund_window"
+    ],
+    "id": "evidence_refund_window",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_eligible_reasons"
+    ],
+    "id": "evidence_eligible_reasons",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_refund_exclusions"
+    ],
+    "id": "evidence_refund_exclusions",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_request_information"
+    ],
+    "id": "evidence_request_information",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_review_timeline"
+    ],
+    "id": "evidence_review_timeline",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_approved_refund_processing"
+    ],
+    "id": "evidence_approved_refund_processing",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  }
+]

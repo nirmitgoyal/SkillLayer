@@ -1,0 +1,22 @@
+[
+  {
+    "allowed_data_points": [
+      "14-day refund window",
+      "not delivered as described",
+      "incorrect charge",
+      "verified technical access issue",
+      "duplicate payment",
+      "refund exclusions",
+      "refund request information",
+      "review and processing timeline"
+    ],
+    "allowed_scope": "Refund policy rules from the Notion Refund Policy page only",
+    "approved_at": "2026-05-21T00:00:00Z",
+    "approved_by": "nirmit-via-notion-integration",
+    "connector_or_import_source": "notion_integration",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy",
+    "url_or_document_id": "https://www.notion.so/361d930d21e080be8e85c8d9559a35d0"
+  }
+]

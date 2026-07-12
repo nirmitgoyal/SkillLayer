@@ -1,0 +1,94 @@
+{
+  "date": "2026-05-26",
+  "window": "7d",
+  "metrics": {
+    "commits": 28,
+    "contributors": 2,
+    "prs_merged": 27,
+    "features_shipped": 13,
+    "weighted_commits": 291,
+    "logical_sloc_added": 26334,
+    "insertions": 33911,
+    "deletions": 1809,
+    "net_loc": 32102,
+    "test_loc": 16322,
+    "test_ratio": 0.4813,
+    "active_days": 7,
+    "sessions": 19,
+    "deep_sessions": 1,
+    "avg_session_minutes": 7,
+    "loc_per_session_hour": 9900,
+    "feat_pct": 0.4643,
+    "fix_pct": 0.3571,
+    "peak_hour": 10,
+    "ai_assisted_commits": 5
+  },
+  "authors": {
+    "Nirmit Goyal": {
+      "commits": 28,
+      "primary_commits": 12,
+      "coauthored_commits": 16,
+      "insertions": 33911,
+      "deletions": 1809,
+      "test_ratio": 0.4813,
+      "top_area": "backend/"
+    },
+    "parth gupta": {
+      "commits": 16,
+      "primary_commits": 16,
+      "coauthored_commits": 0,
+      "insertions": 19193,
+      "deletions": 1679,
+      "test_ratio": 0.4742,
+      "top_area": "backend/"
+    }
+  },
+  "version_range": [
+    "0.0.1.0",
+    "0.6.0.0"
+  ],
+  "streak_days": 1,
+  "personal_streak_days": 1,
+  "tweetable": "Week of May 19: 28 commits (2 contributors), 33.9k raw LOC added, 48% tests, 27 PR refs, peak: 10am/8pm | Streak: 1d",
+  "backlog": {
+    "total_open": 0,
+    "p0_p1": 0,
+    "p2": 0,
+    "completed_this_period": 0,
+    "added_this_period": 0
+  },
+  "test_health": {
+    "total_test_files": 373,
+    "tests_added_this_period": 14,
+    "regression_test_commits": 0,
+    "test_files_changed": 14
+  },
+  "skill_usage": {
+    "skills": {
+      "investigate": 53,
+      "ship": 28,
+      "qa-only": 11,
+      "review": 11,
+      "autoplan": 6,
+      "document-release": 6,
+      "open-gstack-browser": 5,
+      "office-hours": 3,
+      "plan-eng-review": 3,
+      "retro": 3,
+      "qa": 1
+    },
+    "hook_fires": 0
+  },
+  "ship_of_week": {
+    "hash": "55bbcff6",
+    "author": "parth gupta",
+    "coauthors": [
+      "Nirmit Goyal",
+      "OpenAI Codex"
+    ],
+    "subject": "feat: add Slack channel skill discovery (#96)",
+    "loc": 7996,
+    "insertions": 7544,
+    "deletions": 452
+  }
+}

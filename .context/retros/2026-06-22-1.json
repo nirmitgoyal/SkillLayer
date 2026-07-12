@@ -1,0 +1,23 @@
+{
+  "date": "2026-06-22",
+  "window": "7d",
+  "metrics": {
+    "commits": 51,
+    "contributors": 1,
+    "prs_merged": 37,
+    "insertions": 21892,
+    "deletions": 13931,
+    "net_loc": 7961,
+    "active_days": 7,
+    "feat_pct": 0.27,
+    "fix_pct": 0.31,
+    "peak_hour": 17,
+    "test_files_touched": 65
+  },
+  "authors": {
+    "Nirmit Goyal": { "commits": 51, "insertions": 21892, "deletions": 13931, "top_area": "backend/onyx/skills/trust_packet" }
+  },
+  "version_range": ["0.7.24.0", "0.7.26.3"],
+  "highlight": "Vertical Catalog MVP (T2/T3/T4/T5/T7/T8/T9/T10/T15) + MT operator + GitHub App",
+  "tweetable": "Week of Jun 15: 51 commits solo, 21.9k LOC, 37 PRs, peak 17:00 | shipped Vertical Catalog MVP"
+}

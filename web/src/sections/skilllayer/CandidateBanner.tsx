@@ -1,0 +1,50 @@
+import { Button, Text } from "@opal/components";
+import { cn } from "@opal/utils";
+
+import type { CandidateBannerTier } from "@/lib/trustPacket/candidateStatus";
+
+interface CandidateBannerProps {
+  tier: CandidateBannerTier;
+  title: string;
+  body: string;
+  recoveryLabel?: string | null;
+  onRecover?: () => void;
+}
+
+const TIER_CLASS: Record<CandidateBannerTier, string> = {
+  warning: "border-status-warning-02 bg-status-warning-00",
+  error: "border-status-error-02 bg-status-error-00",
+  neutral: "border-border-02 bg-background-tint-02",
+};
+
+export default function CandidateBanner({
+  tier,
+  title,
+  body,
+  recoveryLabel,
+  onRecover,
+}: CandidateBannerProps) {
+  return (
+    <section
+      role={tier === "error" ? "alert" : "status"}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-08 border p-4",
+        TIER_CLASS[tier]
+      )}
+    >
+      <Text as="h2" font="main-ui-action" color="text-05">
+        {title}
+      </Text>
+      <Text as="p" font="secondary-body" color="text-03">
+        {body}
+      </Text>
+      {recoveryLabel && (
+        <div className="flex">
+          <Button prominence="secondary" size="sm" onClick={onRecover}>
+            {recoveryLabel}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}

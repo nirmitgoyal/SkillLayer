@@ -1,0 +1,53 @@
+[global-setup] Waiting for server at http://127.0.0.1:3100 ...
+[global-setup] Server is ready.
+[global-setup] User admin_user@example.com already exists, skipping.
+[global-setup] User admin2_user@example.com already exists, skipping.
+[global-setup] User worker0@example.com already exists, skipping.
+[global-setup] User worker1@example.com already exists, skipping.
+[global-setup] User worker2@example.com already exists, skipping.
+[global-setup] User worker3@example.com already exists, skipping.
+[global-setup] User worker4@example.com already exists, skipping.
+[global-setup] User worker5@example.com already exists, skipping.
+[global-setup] User worker6@example.com already exists, skipping.
+[global-setup] User worker7@example.com already exists, skipping.
+[global-setup] Promoted admin2_user@example.com to admin
+
+Running 7 tests using 7 workers
+
+(node:35995) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35998) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35993) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35994) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35996) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35999) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35997) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35998) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35994) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35995) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35996) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35999) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35997) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35993) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  4 [admin] › tests/e2e/skilllayer-brand.spec.ts:78:5 › auth login defaults to SkillLayer title, favicon, and identity (2.0s)
+  ✓  1 [admin] › tests/e2e/skilllayer-brand.spec.ts:166:7 › SkillLayer theme tokens apply in light mode without adding new preferences (2.1s)
+  ✓  6 [admin] › tests/e2e/skilllayer-brand.spec.ts:183:7 › SkillLayer system theme follows dark media preference (2.2s)
+  ✓  7 [admin] › tests/e2e/skilllayer-brand.spec.ts:166:7 › SkillLayer theme tokens apply in dark mode without adding new preferences (2.2s)
+  ✓  3 [admin] › tests/e2e/skilllayer-brand.spec.ts:183:7 › SkillLayer system theme follows light media preference (2.2s)
+  ✓  5 [admin] › tests/e2e/skilllayer-brand.spec.ts:139:5 › first-session app chrome defaults to SkillLayer (3.2s)
+  ✓  2 [admin] › tests/e2e/skilllayer-brand.spec.ts:106:5 › canonical demo path keeps SkillLayer chrome across expanded, collapsed, and reviewer surfaces (3.7s)
+
+  7 passed (5.5s)

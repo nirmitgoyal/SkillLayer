@@ -1,0 +1,47 @@
+[
+  {
+    "claim_ids": [
+      "claim_refund_window"
+    ],
+    "id": "evidence_refund_window",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_duplicate_payment"
+    ],
+    "id": "evidence_duplicate_payment",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_missing_item"
+    ],
+    "id": "evidence_missing_item",
+    "source_id": "src_notion_refund_policy",
+    "source_type": "notion",
+    "title": "Refund Policy"
+  },
+  {
+    "claim_ids": [
+      "claim_restaurant_cancelled"
+    ],
+    "id": "evidence_restaurant_cancelled",
+    "source_id": "src_support_refund_exceptions",
+    "source_type": "support",
+    "title": "Refund Exceptions"
+  },
+  {
+    "claim_ids": [
+      "claim_support_conflict"
+    ],
+    "id": "evidence_support_conflict",
+    "source_id": "src_support_refund_exceptions",
+    "source_type": "support",
+    "title": "Refund Exceptions"
+  }
+]

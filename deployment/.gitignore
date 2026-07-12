@@ -1,0 +1,6 @@
+.env*
+secrets.yaml
+# Stray local symlink — do NOT ignore the whole docker_compose/ dir; it holds
+# the tracked local-dev compose stack (Redis/Postgres/Vespa/MinIO). See git
+# 2718cf05c which accidentally untracked it via an over-broad rule.
+docker_compose/graphify-out

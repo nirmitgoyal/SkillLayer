@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-05-29T12:41:00.980Z",
+  "requestedUrl": "http://127.0.0.1:3100/admin/theme",
+  "finalUrl": "http://127.0.0.1:3100/app",
+  "title": "SkillLayer",
+  "visibleHeadings": [],
+  "hasAppearanceText": false,
+  "hasMainContainer": true,
+  "bodySnippet": "SkillLayer New Session Search Chats skiLLLayer Skills Projects New Project Recents Missing Source Skill State Send Discount Offer Skill Create Discount Offer Skill Send Discount Offer Skill GEMINI_OK Test New Chat Send Discount Offer Skill Send Discount Offer Skill Create Discount Offer Skill Create Discount Offer Skill New Chat New Chat New Chat New Chat New Chat New Chat Admin Panel 9+ AU admin_user How can I help? Gemini 3.1 Pro Preview What should SkillLayer call you? We will display this na"
+}

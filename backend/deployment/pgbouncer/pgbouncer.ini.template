@@ -1,0 +1,23 @@
+[databases]
+* = host=__PG_HOST__ port=__PG_PORT__ dbname=__PG_DB__
+
+[pgbouncer]
+listen_addr = 127.0.0.1
+listen_port = 6432
+auth_type = md5
+auth_file = __AUTH_FILE__
+admin_users = __ADMIN_USER__
+pool_mode = transaction
+max_client_conn = 500
+default_pool_size = __DEFAULT_POOL_SIZE__
+min_pool_size = 0
+reserve_pool_size = 0
+reserve_pool_timeout = 2
+server_check_query = select 1
+server_check_delay = __SERVER_CHECK_DELAY__
+server_idle_timeout = 120
+query_wait_timeout = __QUERY_WAIT_TIMEOUT__
+ignore_startup_parameters = extra_float_digits,options
+server_tls_sslmode = require
+logfile =
+pidfile = /tmp/pgbouncer.pid

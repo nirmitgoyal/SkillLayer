@@ -1,0 +1,28 @@
+name: Heroku Deploy Notify
+
+on:
+  workflow_run:
+    workflows: ["Heroku Main Deploy"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  notify-failure:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # ratchet:actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Alert Slack
+        uses: ./.github/actions/slack-notify
+        with:
+          webhook-url: ${{ secrets.MONITOR_DEPLOYMENTS_WEBHOOK }}
+          title: "🚨 Heroku Main Deploy failed"
+          ref-name: ${{ github.event.workflow_run.head_branch }}
+          details: "Run #${{ github.event.workflow_run.run_number }} concluded *failure*. This also fires when the job cannot start (e.g. a GitHub Actions billing / spend-limit block), which the in-deploy alert can't catch."

@@ -1,0 +1,19 @@
+$ curl -I http://localhost:3000
+HTTP/1.1 200 OK
+Server: nginx/1.25.5
+Date: Fri, 29 May 2026 12:04:24 GMT
+Content-Type: text/html; charset=utf-8
+Connection: keep-alive
+Content-Security-Policy: style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;    font-src 'self' https://fonts.gstatic.com;    object-src 'none';    base-uri 'self';    form-action 'self';
+Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+Referrer-Policy: strict-origin-when-cross-origin
+X-Content-Type-Options: nosniff
+Permissions-Policy: accelerometer=(), ambient-light-sensor=(), autoplay=(), battery=(), camera=(), cross-origin-isolated=(), display-capture=(), document-domain=(), encrypted-media=(), execution-while-not-rendered=(), execution-while-out-of-viewport=(), fullscreen=(), geolocation=(), gyroscope=(), keyboard-map=(), magnetometer=(), microphone=(self), midi=(), navigation-override=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), sync-xhr=(), usb=(), web-share=(), xr-spatial-tracking=()
+Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding
+link: </_next/static/media/36363bfb06833f56.p.0-pny06~-x26a.woff2>; rel=preload; as="font"; crossorigin=""; type="font/woff2", </_next/static/media/c47649aa31f9e140.p.11uo_35nso9mn.woff2>; rel=preload; as="font"; crossorigin=""; type="font/woff2"
+X-Powered-By: Next.js
+Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate
+
+
+$ curl -sS http://localhost:3000/api/health
+{"success":true,"message":"ok","data":null}

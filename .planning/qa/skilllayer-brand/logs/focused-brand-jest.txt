@@ -1,0 +1,20 @@
+
+> web@1.0.0-dev test
+> jest --runTestsByPath src/lib/brand.test.ts src/providers/DynamicMetadata.test.tsx src/refresh-components/Logo.test.tsx src/lib/trustPacket/status.test.ts
+
+ts-jest[config] (WARN)
+    The "ts-jest" config option "isolatedModules" is deprecated and will be removed in v30.0.0. Please use "isolatedModules: true" in /Users/nirmit/Codebases/skiLLLayer_onyx/web/tsconfig.json instead, see https://www.typescriptlang.org/tsconfig/#isolatedModules
+
+PASS integration src/refresh-components/Logo.test.tsx
+PASS integration src/providers/DynamicMetadata.test.tsx
+ts-jest[config] (WARN)
+    The "ts-jest" config option "isolatedModules" is deprecated and will be removed in v30.0.0. Please use "isolatedModules: true" in /Users/nirmit/Codebases/skiLLLayer_onyx/web/tsconfig.json instead, see https://www.typescriptlang.org/tsconfig/#isolatedModules
+
+PASS unit src/lib/trustPacket/status.test.ts
+PASS unit src/lib/brand.test.ts
+
+Test Suites: 4 passed, 4 total
+Tests:       52 passed, 52 total
+Snapshots:   0 total
+Time:        1.313 s
+Ran all test suites within paths "src/lib/brand.test.ts", "src/providers/DynamicMetadata.test.tsx", "src/refresh-components/Logo.test.tsx", "src/lib/trustPacket/status.test.ts" in 2 projects.

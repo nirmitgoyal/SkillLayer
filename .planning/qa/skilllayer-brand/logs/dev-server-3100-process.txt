@@ -1,0 +1,6 @@
+$ lsof -nP -iTCP:3100 -sTCP:LISTEN
+COMMAND   PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+node    26661 nirmit   13u  IPv4 0x881fbbd140d2b2ac      0t0  TCP 127.0.0.1:3100 (LISTEN)
+
+$ ps -o pid=,ppid=,command= -p $(lsof -tiTCP:3100 -sTCP:LISTEN)
+26661 26660 next-server (v16.2.6)

@@ -1,0 +1,41 @@
+2026-05-29 17:34:24 IST
+
+Branch:
+main
+
+Commit:
+8a0659511
+
+Dirty:
+ M docs/ralph-loop/tasks/09-skilllayer-theme-and-primary-chrome.md
+ M docs/ralph-loop/tasks/10-skilllayer-demo-qa-and-readiness.md
+?? .planning/qa/
+
+Review-time snapshot:
+2026-05-29 19:58 IST
+
+Current review branch:
+codex/skilllayer-demo-qa-readiness-ralph
+
+Current review commit:
+8a0659511
+
+Base branch:
+main
+
+origin/main commit:
+8a0659511
+
+Review dirty state:
+ M docs/ralph-loop/tasks/09-skilllayer-theme-and-primary-chrome.md
+ M docs/ralph-loop/tasks/10-skilllayer-demo-qa-and-readiness.md
+?? .planning/qa/
+?? web/tests/e2e/skilllayer-brand-visual.spec.ts
+?? web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/
+
+Review note:
+The accepted browser proof was captured from the checked-out product commit
+8a0659511 while the checkout was named main. The current Ralph review branch
+points at the same product commit, so the source-backed browser proof still
+matches the served app source. The additional review-branch dirty files are QA
+report/test artifacts and Playwright snapshots, not runtime product source.

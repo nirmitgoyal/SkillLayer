@@ -1,0 +1,61 @@
+[global-setup] Waiting for server at http://127.0.0.1:3100 ...
+[global-setup] Server is ready.
+[global-setup] User admin_user@example.com already exists, skipping.
+[global-setup] User admin2_user@example.com already exists, skipping.
+[global-setup] User worker0@example.com already exists, skipping.
+[global-setup] User worker1@example.com already exists, skipping.
+[global-setup] User worker2@example.com already exists, skipping.
+[global-setup] User worker3@example.com already exists, skipping.
+[global-setup] User worker4@example.com already exists, skipping.
+[global-setup] User worker5@example.com already exists, skipping.
+[global-setup] User worker6@example.com already exists, skipping.
+[global-setup] User worker7@example.com already exists, skipping.
+[global-setup] Promoted admin2_user@example.com to admin
+
+Running 8 tests using 7 workers
+
+(node:36714) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36713) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36717) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36715) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36718) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36712) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36716) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36715) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36714) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36713) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36717) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36718) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36716) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36712) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  -  1 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:182:11 › SkillLayer admin theme preview (light) › captures admin theme preview
+  -  8 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:182:11 › SkillLayer admin theme preview (dark) › captures admin theme preview
+/Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/skilllayer-brand-app-shell-expanded-light-admin-darwin.png is re-generated, writing actual.
+A snapshot doesn't exist at /Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/skilllayer-brand-skill-detail-blocked-light-admin-darwin.png, writing actual.
+A snapshot doesn't exist at /Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/skilllayer-brand-skill-detail-blocked-dark-admin-darwin.png, writing actual.
+/Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/skilllayer-brand-app-shell-expanded-dark-admin-darwin.png is re-generated, writing actual.
+  ✓  6 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:146:9 › SkillLayer visual matrix (dark) › captures admin add connector and empty state (3.7s)
+  ✓  2 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:69:9 › SkillLayer visual matrix (dark) › captures login and canonical app shell states (4.3s)
+  ✓  3 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:69:9 › SkillLayer visual matrix (light) › captures login and canonical app shell states (4.3s)
+A snapshot doesn't exist at /Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/skilllayer-brand-skill-detail-stale-light-admin-darwin.png, writing actual.
+  ✓  4 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:114:9 › SkillLayer visual matrix (light) › captures skill detail ready, blocked, and stale states (4.5s)
+A snapshot doesn't exist at /Users/nirmit/Codebases/skiLLLayer_onyx/web/tests/e2e/skilllayer-brand-visual.spec.ts-snapshots/skilllayer-brand-skill-detail-stale-dark-admin-darwin.png, writing actual.
+  ✓  5 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:114:9 › SkillLayer visual matrix (dark) › captures skill detail ready, blocked, and stale states (4.6s)
+  ✓  7 [admin] › tests/e2e/skilllayer-brand-visual.spec.ts:146:9 › SkillLayer visual matrix (light) › captures admin add connector and empty state (4.7s)
+
+  2 skipped
+  6 passed (6.1s)

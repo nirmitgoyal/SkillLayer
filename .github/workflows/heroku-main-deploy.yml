@@ -1,0 +1,503 @@
+name: Heroku Main Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heroku-main-deploy-production
+  cancel-in-progress: false
+
+env:
+  HEROKU_FRONTEND_APP: ${{ vars.HEROKU_FRONTEND_APP || 'skilllayer-app' }}
+  HEROKU_BACKEND_APP: ${{ vars.HEROKU_BACKEND_APP || 'skilllayer-onyx-api' }}
+  HEROKU_MODEL_APP: ${{ vars.HEROKU_MODEL_APP || 'skilllayer-onyx-model' }}
+  HEROKU_INDEXING_MODEL_APP: ${{ vars.HEROKU_INDEXING_MODEL_APP || 'skilllayer-onyx-indexing-model' }}
+  SKILLLAYER_PUBLIC_URL: ${{ vars.SKILLLAYER_PUBLIC_URL || 'https://app.skilllayer.tech' }}
+  SKILLLAYER_BACKEND_HEALTH_URL: ${{ vars.SKILLLAYER_BACKEND_HEALTH_URL || 'https://skilllayer-onyx-api-1c4214f3a43e.herokuapp.com/health' }}
+  SKILLLAYER_MODEL_HEALTH_URL: ${{ vars.SKILLLAYER_MODEL_HEALTH_URL || 'https://skilllayer-onyx-model-f1f78892aa80.herokuapp.com/api/health' }}
+  SKILLLAYER_INDEXING_MODEL_HEALTH_URL: ${{ vars.SKILLLAYER_INDEXING_MODEL_HEALTH_URL || 'https://skilllayer-onyx-indexing-model-d7120bf38199.herokuapp.com/api/health' }}
+  SKILLLAYER_MODEL_GPU_STATUS_URL: ${{ vars.SKILLLAYER_MODEL_GPU_STATUS_URL || 'https://skilllayer-onyx-model-f1f78892aa80.herokuapp.com/api/gpu-status' }}
+  SKILLLAYER_INDEXING_MODEL_GPU_STATUS_URL: ${{ vars.SKILLLAYER_INDEXING_MODEL_GPU_STATUS_URL || 'https://skilllayer-onyx-indexing-model-d7120bf38199.herokuapp.com/api/gpu-status' }}
+  ONYX_VERSION: ${{ github.sha }}
+  SENTRY_RELEASE: ${{ github.sha }}
+  # Dyno sizes, codified here for reproducibility and overridable via repo vars.
+  # The indexing model moved off Performance-M (2.5 GB, verified-plus only) onto
+  # Standard-2X after switching to the lighter gte-small model + RSS tuning, so
+  # the deploy no longer depends on a verified-plus account. A measured gte-small
+  # working set is ~600 MB (vs ~890 MB for nomic), which fits Standard-2X (1 GB)
+  # with headroom but exceeds the 512 MB tiers — so both model servers default to
+  # Standard-2X. Try basic/standard-1x (512 MB) only after validating real RSS on
+  # the Linux dynos. Sizes stay conservative on the memory-heavy backend paths
+  # (api, docprocessing) too; lower them via these vars once validated.
+  HEROKU_MODEL_DYNO_SIZE: ${{ vars.HEROKU_MODEL_DYNO_SIZE || 'standard-2x' }}
+  HEROKU_INDEXING_MODEL_DYNO_SIZE: ${{ vars.HEROKU_INDEXING_MODEL_DYNO_SIZE || 'standard-2x' }}
+  HEROKU_BACKEND_API_DYNO_SIZE: ${{ vars.HEROKU_BACKEND_API_DYNO_SIZE || 'standard-2x' }}
+  HEROKU_BACKEND_WORKER_DYNO_SIZE: ${{ vars.HEROKU_BACKEND_WORKER_DYNO_SIZE || 'standard-1x' }}
+  HEROKU_BACKEND_DOCPROCESSING_DYNO_SIZE: ${{ vars.HEROKU_BACKEND_DOCPROCESSING_DYNO_SIZE || 'standard-2x' }}
+  HEROKU_BACKEND_LIGHT_DYNO_SIZE: ${{ vars.HEROKU_BACKEND_LIGHT_DYNO_SIZE || 'standard-1x' }}
+  # Per-process dyno counts. Default 1 preserves prior behavior; override via repo
+  # vars to keep a scaled-up formation across deploys. Keep BEAT_QTY=1 (Celery
+  # beat is a singleton scheduler; >1 fires every cron task N times) and
+  # PRIMARY_QTY=1 (startup orphan-state cleanup races otherwise).
+  HEROKU_MODEL_WEB_QTY: ${{ vars.HEROKU_MODEL_WEB_QTY || '1' }}
+  HEROKU_INDEXING_MODEL_WEB_QTY: ${{ vars.HEROKU_INDEXING_MODEL_WEB_QTY || '1' }}
+  HEROKU_BACKEND_WEB_QTY: ${{ vars.HEROKU_BACKEND_WEB_QTY || '1' }}
+  HEROKU_BACKEND_PRIMARY_QTY: ${{ vars.HEROKU_BACKEND_PRIMARY_QTY || '1' }}
+  HEROKU_BACKEND_DOCFETCHING_QTY: ${{ vars.HEROKU_BACKEND_DOCFETCHING_QTY || '1' }}
+  HEROKU_BACKEND_DOCPROCESSING_QTY: ${{ vars.HEROKU_BACKEND_DOCPROCESSING_QTY || '1' }}
+  HEROKU_BACKEND_BEAT_QTY: ${{ vars.HEROKU_BACKEND_BEAT_QTY || '1' }}
+  HEROKU_BACKEND_LIGHT_QTY: ${{ vars.HEROKU_BACKEND_LIGHT_QTY || '1' }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # ratchet:actions/checkout@v6
+        with:
+          persist-credentials: false
+          # paths-filter diffs against github.event.before on push events; with
+          # the default depth-1 clone that commit is absent and its fallback
+          # fetch has no credentials (persist-credentials: false), so the step
+          # dies with git exit 128. Keep enough history to contain `before`.
+          fetch-depth: 100
+
+      - name: Detect changed areas
+        id: filter
+        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # ratchet:dorny/paths-filter@v3
+        with:
+          filters: |
+            python:
+              - 'backend/**'
+              - 'pyproject.toml'
+            web:
+              - 'web/**'
+
+      - name: Setup Python and install deps
+        if: steps.filter.outputs.python == 'true'
+        uses: ./.github/actions/setup-python-and-install-dependencies
+        with:
+          requirements: |
+            backend/requirements/default.txt
+            backend/requirements/dev.txt
+            backend/requirements/model_server.txt
+            backend/requirements/ee.txt
+
+      - name: Ruff lint + format check
+        if: steps.filter.outputs.python == 'true'
+        run: |
+          set -euo pipefail
+          ruff check backend
+          ruff format --check backend
+
+      - name: Python unit tests
+        if: steps.filter.outputs.python == 'true'
+        shell: script -q -e -c "bash --noprofile --norc -eo pipefail {0}"
+        env:
+          PYTHONPATH: ./backend
+          DISABLE_TELEMETRY: "true"
+          LICENSE_ENFORCEMENT_ENABLED: "false"
+        run: py.test -o junit_family=xunit2 -xq backend/tests/unit
+
+      - name: Setup Node
+        if: steps.filter.outputs.web == 'true'
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # ratchet:actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web types + jest
+        if: steps.filter.outputs.web == 'true'
+        run: |
+          set -euo pipefail
+          cd web
+          npm ci
+          npm run types:check
+          npm test
+
+  deploy:
+    needs: [gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+      HEROKU_EMAIL: ${{ secrets.HEROKU_EMAIL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # ratchet:actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Free up runner disk space
+        run: |
+          set -euo pipefail
+          echo "Disk before cleanup:"
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /usr/local/lib/android /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost || true
+          sudo docker image prune --all --force || true
+          echo "Disk after cleanup:"
+          df -h /
+
+      - name: Validate Heroku credentials
+        run: |
+          set -euo pipefail
+          if [ -z "${HEROKU_API_KEY:-}" ]; then
+            echo "::error::HEROKU_API_KEY secret is required for Heroku deploys."
+            exit 1
+          fi
+          if [ -z "${HEROKU_EMAIL:-}" ]; then
+            echo "::error::HEROKU_EMAIL secret is required for Heroku registry login."
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # ratchet:docker/setup-buildx-action@v4
+
+      - name: Login to Heroku Container Registry
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # ratchet:docker/login-action@v3
+        with:
+          registry: registry.heroku.com
+          username: ${{ secrets.HEROKU_EMAIL }}
+          password: ${{ secrets.HEROKU_API_KEY }}
+
+      - name: Build and push backend release image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=release
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/release,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push backend web image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=api
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/web,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push backend primary worker image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=primary
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/primary,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push backend docfetching worker image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=docfetching
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/docfetching,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push backend docprocessing worker image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=docprocessing
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/docprocessing,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push backend beat image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=beat
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/beat,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push backend light image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=light
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_BACKEND_APP }}/light,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Reclaim Docker build space before model images
+        run: |
+          set -euo pipefail
+          docker buildx prune --all --force || true
+          docker image prune --all --force || true
+          df -h /
+
+      - name: Build and push model web image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile.model_server
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=model
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_MODEL_APP }}/web,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push indexing model web image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile.model_server
+          platforms: linux/amd64
+          build-args: |
+            HEROKU_PROCESS_TYPE=indexing-model
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_INDEXING_MODEL_APP }}/web,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Build and push frontend web image
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # ratchet:docker/build-push-action@v7
+        with:
+          context: ./web
+          file: ./web/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            ONYX_VERSION=${{ env.ONYX_VERSION }}
+            SENTRY_RELEASE=${{ env.SENTRY_RELEASE }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=registry.heroku.com/${{ env.HEROKU_FRONTEND_APP }}/web,push=true,oci-mediatypes=false
+          provenance: false
+
+      - name: Install Heroku CLI
+        run: curl https://cli-assets.heroku.com/install-ubuntu.sh | sh
+
+      - name: Capture current front-door releases (for rollback)
+        run: |
+          set -euo pipefail
+          capture() {  # app -> latest release version number (empty if none)
+            heroku releases --app "$1" --json --num 1 \
+              | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d[0]["version"] if d else "")'
+          }
+          backend_prev="$(capture "$HEROKU_BACKEND_APP")"
+          frontend_prev="$(capture "$HEROKU_FRONTEND_APP")"
+          # Log the rollback targets so a failed deploy's rollback is auditable in the run.
+          echo "Rollback targets — backend: v${backend_prev:-none}, frontend: v${frontend_prev:-none}"
+          echo "BACKEND_PREV_RELEASE=${backend_prev}" >> "$GITHUB_ENV"
+          echo "FRONTEND_PREV_RELEASE=${frontend_prev}" >> "$GITHUB_ENV"
+
+      - name: Release backend images
+        run: heroku container:release web release primary docfetching docprocessing beat light --app "$HEROKU_BACKEND_APP"
+
+      - name: Size, scale, and release model images
+        run: |
+          set -euo pipefail
+          # The model-server web dynos are heavy and slow to boot. Doing a size
+          # change (ps:type) immediately followed by an image release (two restarts
+          # with no wait) overlaps the restarts during boot and drops the dyno into a
+          # Heroku SIGTERM/143 crash-loop that takes chat/search down and fails this
+          # deploy's own health gate. Fix: apply the dyno size FIRST and only when it
+          # actually changes, wait for it to settle, then release the image as the
+          # single final restart, and wait again — so restarts never overlap.
+          web_size() {  # app -> prints current web dyno size (empty if unknown)
+            heroku ps --app "$1" --json 2>/dev/null \
+              | python3 -c 'import sys,json;d=json.load(sys.stdin);print(next((x.get("size","") for x in d if x.get("type")=="web"),""))' 2>/dev/null \
+              || true
+          }
+          ensure_size() {  # app desired_size (lowercase, e.g. standard-2x)
+            # heroku ps --json reports mixed case (e.g. "Standard-2X"); normalize
+            # so an already-correct size is not "changed" (which would force an
+            # avoidable restart, defeating the whole point of this guard).
+            cur="$(web_size "$1" | tr '[:upper:]' '[:lower:]')"
+            if [ "$cur" != "$2" ]; then
+              echo "Resizing $1 web: '${cur:-unknown}' -> '$2'"
+              heroku ps:type web="$2" --app "$1"
+              timeout 300 heroku ps:wait --app "$1" || echo "::warning::$1 web not up within 5m after resize"
+            else
+              echo "$1 web already '$2'; skipping resize (avoids an extra restart)"
+            fi
+          }
+          ensure_size "$HEROKU_MODEL_APP" "$HEROKU_MODEL_DYNO_SIZE"
+          ensure_size "$HEROKU_INDEXING_MODEL_APP" "$HEROKU_INDEXING_MODEL_DYNO_SIZE"
+          heroku ps:scale web="$HEROKU_MODEL_WEB_QTY" --app "$HEROKU_MODEL_APP"
+          heroku ps:scale web="$HEROKU_INDEXING_MODEL_WEB_QTY" --app "$HEROKU_INDEXING_MODEL_APP"
+          heroku container:release web --app "$HEROKU_MODEL_APP"
+          heroku container:release web --app "$HEROKU_INDEXING_MODEL_APP"
+          # Block until the new release is live, bounded so a slow Heroku boot-race
+          # convergence can't hang the deploy. The health step below is the real gate.
+          timeout 420 heroku ps:wait --app "$HEROKU_MODEL_APP" || echo "::warning::model web not up within 7m of release"
+          timeout 420 heroku ps:wait --app "$HEROKU_INDEXING_MODEL_APP" || echo "::warning::indexing model web not up within 7m of release"
+
+      - name: Scale backend worker formation
+        run: |
+          set -euo pipefail
+          heroku ps:type \
+            web="$HEROKU_BACKEND_API_DYNO_SIZE" \
+            primary="$HEROKU_BACKEND_WORKER_DYNO_SIZE" \
+            docfetching="$HEROKU_BACKEND_WORKER_DYNO_SIZE" \
+            docprocessing="$HEROKU_BACKEND_DOCPROCESSING_DYNO_SIZE" \
+            beat="$HEROKU_BACKEND_WORKER_DYNO_SIZE" \
+            light="$HEROKU_BACKEND_LIGHT_DYNO_SIZE" \
+            --app "$HEROKU_BACKEND_APP"
+          heroku ps:scale web="$HEROKU_BACKEND_WEB_QTY" primary="$HEROKU_BACKEND_PRIMARY_QTY" docfetching="$HEROKU_BACKEND_DOCFETCHING_QTY" docprocessing="$HEROKU_BACKEND_DOCPROCESSING_QTY" beat="$HEROKU_BACKEND_BEAT_QTY" light="$HEROKU_BACKEND_LIGHT_QTY" --app "$HEROKU_BACKEND_APP"
+          if heroku ps:type --app "$HEROKU_BACKEND_APP" | grep -Eq '^  background[[:space:]]'; then
+            heroku ps:scale background=0 --app "$HEROKU_BACKEND_APP"
+          fi
+
+      - name: Release frontend image
+        run: |
+          set -euo pipefail
+          heroku container:release web --app "$HEROKU_FRONTEND_APP"
+          echo "FRONTDOOR_RELEASED=true" >> "$GITHUB_ENV"
+
+      - name: Verify Heroku releases and dynos
+        run: |
+          set -euo pipefail
+          heroku releases --app "$HEROKU_BACKEND_APP" --num 1
+          heroku ps --app "$HEROKU_BACKEND_APP"
+          heroku releases --app "$HEROKU_MODEL_APP" --num 1
+          heroku ps --app "$HEROKU_MODEL_APP"
+          heroku releases --app "$HEROKU_INDEXING_MODEL_APP" --num 1
+          heroku ps --app "$HEROKU_INDEXING_MODEL_APP"
+          heroku releases --app "$HEROKU_FRONTEND_APP" --num 1
+          heroku ps --app "$HEROKU_FRONTEND_APP"
+
+      - name: Verify live health endpoints
+        run: |
+          set -euo pipefail
+          public_url="${SKILLLAYER_PUBLIC_URL%/}"
+
+          # Hard checks — the user-facing FRONT DOOR must be healthy on every deploy.
+          # These are reliable; if they fail, users genuinely can't use the product.
+          curl -fsS --retry 10 --retry-delay 15 --retry-connrefused --max-time 10 \
+            "$SKILLLAYER_BACKEND_HEALTH_URL"
+          curl -fsS --retry 10 --retry-delay 15 --retry-connrefused --max-time 10 \
+            "$public_url/api/health"
+          curl -fsS --retry 10 --retry-delay 15 --retry-connrefused --max-time 10 \
+            "$public_url/"
+
+          # Soft checks — the model-server web dynos can take several minutes to
+          # converge to a stable "up" on Heroku after a restart (a known platform
+          # boot-race for these heavy dynos, even when the app itself is healthy).
+          # Warn, don't block: a slow convergence must not fail the whole deploy and
+          # leave the pipeline red while the dyno settles. The front-door hard checks
+          # above already prove the site itself is up. We retry generously (incl. on
+          # transient 4xx/5xx via --retry-all-errors) to give the dyno time to settle.
+          check_model() {  # name health_url gpu_url
+            local name="$1" health_url="$2" gpu_url="$3"
+            local health gpu
+            health=$(curl -sS -o /dev/null -w '%{http_code}' \
+              --retry 12 --retry-delay 15 --retry-connrefused --retry-all-errors \
+              --max-time 10 "$health_url" || true)
+            if [ "$health" = "200" ]; then
+              gpu=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$gpu_url" || true)
+              if [ "$gpu" != "401" ]; then
+                echo "::warning::$name /api/gpu-status returned ${gpu:-000} (expected 401 = auth enforced)"
+              fi
+              echo "OK: $name is up and healthy."
+            else
+              echo "::warning::$name /api/health returned HTTP ${health:-000} (expected 200) after retries." \
+                "Heroku boot-race convergence can lag after a restart; check 'heroku ps -a <app>' and" \
+                "'heroku logs -a <app>' for a SIGTERM/143 loop or R14/R15 OOM. The front door is" \
+                "unaffected (hard checks above passed)."
+            fi
+          }
+          check_model "query model" "$SKILLLAYER_MODEL_HEALTH_URL" "$SKILLLAYER_MODEL_GPU_STATUS_URL"
+          check_model "indexing model" "$SKILLLAYER_INDEXING_MODEL_HEALTH_URL" "$SKILLLAYER_INDEXING_MODEL_GPU_STATUS_URL"
+
+      - name: Roll back front door on failed health gate
+        if: failure() && env.FRONTDOOR_RELEASED == 'true'
+        run: |
+          set -uo pipefail
+          # Scope (locked decision: roll back on health-gate failure): this fires only
+          # once the front door is released (FRONTDOOR_RELEASED is set after the frontend
+          # release) and a later step fails. A failure BETWEEN the backend release and the
+          # frontend release is NOT auto-rolled-back here — the backend would be live on new
+          # code; recover it with a manual `heroku releases:rollback`.
+          echo "::warning::Front-door health gate failed after release — rolling back backend + frontend."
+          if [ -n "${BACKEND_PREV_RELEASE:-}" ]; then
+            heroku releases:rollback "v${BACKEND_PREV_RELEASE}" --app "$HEROKU_BACKEND_APP" \
+              || echo "::error::backend rollback to v${BACKEND_PREV_RELEASE} failed"
+          fi
+          if [ -n "${FRONTEND_PREV_RELEASE:-}" ]; then
+            heroku releases:rollback "v${FRONTEND_PREV_RELEASE}" --app "$HEROKU_FRONTEND_APP" \
+              || echo "::error::frontend rollback to v${FRONTEND_PREV_RELEASE} failed"
+          fi
+
+      - name: Alert Slack on deploy failure
+        if: failure()
+        uses: ./.github/actions/slack-notify
+        with:
+          webhook-url: ${{ secrets.MONITOR_DEPLOYMENTS_WEBHOOK }}
+          title: "🔻 Heroku prod deploy failed"
+          ref-name: ${{ github.ref_name }}
+          details: "Commit `${{ github.sha }}` failed to deploy. If the health gate tripped after release, backend + frontend were rolled back to their previous release; model servers were not touched."

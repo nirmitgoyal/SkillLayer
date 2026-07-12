@@ -1,0 +1,34 @@
+{
+  "login": {
+    "title": "SkillLayer",
+    "faviconHref": "/skilllayer/skilllayer-favicon.ico",
+    "body": {
+      "color": "rgb(25, 25, 30)",
+      "backgroundColor": "color(srgb 0.932863 0.934039 0.921569)",
+      "borderColor": "color(srgb 0.742745 0.748627 0.733333)"
+    },
+    "button": {
+      "color": "rgba(255, 255, 255, 0.85)",
+      "backgroundColor": "color(srgb 0.726902 0.733176 0.717647)",
+      "borderColor": "color(srgb 0.742745 0.748627 0.733333)"
+    },
+    "sidebar": null,
+    "header": null
+  },
+  "app": {
+    "title": "SkillLayer",
+    "faviconHref": "/skilllayer/skilllayer-favicon.ico",
+    "body": {
+      "color": "rgb(25, 25, 30)",
+      "backgroundColor": "color(srgb 0.932863 0.934039 0.921569)",
+      "borderColor": "color(srgb 0.742745 0.748627 0.733333)"
+    },
+    "button": {
+      "color": "rgba(255, 255, 255, 0.85)",
+      "backgroundColor": "color(srgb 0.726902 0.733176 0.717647)",
+      "borderColor": "color(srgb 0.742745 0.748627 0.733333)"
+    },
+    "sidebar": null,
+    "header": null
+  }
+}

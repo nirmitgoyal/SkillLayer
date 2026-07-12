@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd web && { [ -d node_modules ] || npm install; } && npm run dev"
+      ],
+      "port": 3000,
+      "autoPort": false
+    },
+    {
+      "name": "api_server",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && ENV_FILE=../.vscode/.env; [ -f \"$ENV_FILE\" ] || ENV_FILE=\"$(cd \"$(git rev-parse --git-common-dir)/..\" && pwd)/.vscode/.env\"; uv run python -m dotenv -f \"$ENV_FILE\" run -- uvicorn onyx.main:app --reload --port 8080 --reload-exclude 'log/*'"
+      ],
+      "port": 8080,
+      "autoPort": false
+    },
+    {
+      "name": "model_server",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && ENV_FILE=../.vscode/.env; [ -f \"$ENV_FILE\" ] || ENV_FILE=\"$(cd \"$(git rev-parse --git-common-dir)/..\" && pwd)/.vscode/.env\"; uv run python -m dotenv -f \"$ENV_FILE\" run -- uvicorn model_server.main:app --reload --port 9000"
+      ],
+      "port": 9000,
+      "autoPort": false
+    },
+    {
+      "name": "celery_beat",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && ENV_FILE=../.vscode/.env; [ -f \"$ENV_FILE\" ] || ENV_FILE=\"$(cd \"$(git rev-parse --git-common-dir)/..\" && pwd)/.vscode/.env\"; PYTHONPATH=. LOG_LEVEL=INFO PYTHONUNBUFFERED=1 uv run python -m dotenv -f \"$ENV_FILE\" run -- python scripts/dev_celery_reload.py -A onyx.background.celery.versioned_apps.beat beat --loglevel=INFO"
+      ],
+      "autoPort": true
+    },
+    {
+      "name": "celery_worker",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && ENV_FILE=../.vscode/.env; [ -f \"$ENV_FILE\" ] || ENV_FILE=\"$(cd \"$(git rev-parse --git-common-dir)/..\" && pwd)/.vscode/.env\"; PYTHONPATH=. LOG_LEVEL=INFO PYTHONUNBUFFERED=1 uv run python -m dotenv -f \"$ENV_FILE\" run -- python scripts/dev_celery_reload.py -A onyx.background.celery.versioned_apps.primary worker --pool=threads --concurrency=8 --prefetch-multiplier=1 --loglevel=INFO --hostname=worker@%n -Q celery,connector_doc_fetching,docprocessing,vespa_metadata_sync,connector_deletion,doc_permissions_upsert,checkpoint_cleanup,index_attempt_cleanup,monitoring"
+      ],
+      "autoPort": true
+    }
+  ]
+}

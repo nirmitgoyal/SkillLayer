@@ -1,0 +1,17 @@
+build:
+  docker:
+    web: backend/Dockerfile
+    release: backend/Dockerfile
+    beat: backend/Dockerfile
+    primary: backend/Dockerfile
+    docfetching: backend/Dockerfile
+    docprocessing: backend/Dockerfile
+    light: backend/Dockerfile
+run:
+  web: HEROKU_PROCESS_TYPE=api /app/scripts/heroku_backend_entrypoint.sh
+  release: HEROKU_PROCESS_TYPE=release /app/scripts/heroku_backend_entrypoint.sh
+  beat: HEROKU_PROCESS_TYPE=beat /app/scripts/heroku_backend_entrypoint.sh
+  primary: HEROKU_PROCESS_TYPE=primary /app/scripts/heroku_backend_entrypoint.sh
+  docfetching: HEROKU_PROCESS_TYPE=docfetching /app/scripts/heroku_backend_entrypoint.sh
+  docprocessing: HEROKU_PROCESS_TYPE=docprocessing /app/scripts/heroku_backend_entrypoint.sh
+  light: HEROKU_PROCESS_TYPE=light /app/scripts/heroku_backend_entrypoint.sh

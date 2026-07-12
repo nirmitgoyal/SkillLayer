@@ -1,0 +1,19 @@
+name: Claude window warmup
+on:
+  schedule:
+    - cron: "30 20 * * *" # 8:30 PM UTC = 2 AM IST (daily)
+    - cron: "30 23 * * *" # 11:30 PM UTC = 5 AM IST (daily)
+    - cron: "30 2 * * *"  # 2:30 AM UTC = 8 AM IST (daily)
+  workflow_dispatch:
+
+jobs:
+  warmup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: echo "warmup" | claude -p
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -1,0 +1,461 @@
+:root {
+  --skilllayer-paper: #f2eee5;
+  --skilllayer-ink: #0e0f12;
+  --skilllayer-graphite: #3a3d45;
+  --skilllayer-green: #2f5d3a;
+  --skilllayer-cyan: #1f3fb0;
+  --skilllayer-amber: #e2b23b;
+  --skilllayer-terracotta: #c8401c;
+  --skilllayer-plum: #6b2e5b;
+
+  /* Editorial highlight tokens — repoint off-brand Opal neon (Slice C) */
+  --highlight-match: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 30%,
+    transparent
+  );
+  --highlight-selection: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 30%,
+    transparent
+  );
+  --highlight-active: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 60%,
+    transparent
+  );
+  --highlight-accent: color-mix(
+    in srgb,
+    var(--skilllayer-plum) 60%,
+    transparent
+  );
+
+  --skilllayer-shell-surface-00: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 88%,
+    var(--skilllayer-graphite)
+  );
+  --skilllayer-shell-surface-01: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 80%,
+    var(--skilllayer-graphite)
+  );
+  --skilllayer-shell-border-01: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 70%,
+    var(--skilllayer-graphite)
+  );
+  --skilllayer-shell-border-02: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 56%,
+    var(--skilllayer-graphite)
+  );
+
+  /* Brand-neutral shell surfaces */
+  --background-neutral-00: var(--skilllayer-paper);
+  --background-neutral-01: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 94%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-02: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 88%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-03: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 80%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-04: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 68%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-light-00: var(--skilllayer-paper);
+  --background-neutral-light-03: var(--background-neutral-03);
+  --background-neutral-dark-03: var(--skilllayer-graphite);
+
+  /* Brand tint surfaces */
+  --background-tint-00: var(--skilllayer-paper);
+  --background-tint-01: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 94%,
+    var(--skilllayer-graphite)
+  );
+  --background-tint-02: var(--skilllayer-shell-surface-00);
+  --background-tint-03: var(--skilllayer-shell-surface-01);
+  --background-tint-04: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 72%,
+    var(--skilllayer-graphite)
+  );
+  --background-tint-light-01: var(--background-tint-01);
+  --background-tint-dark-01: var(--skilllayer-graphite);
+
+  /* App shell chrome */
+  --border-01: var(--skilllayer-shell-border-01);
+  --border-02: var(--skilllayer-shell-border-02);
+
+  /* Accent hierarchy */
+  --theme-primary-06: color-mix(
+    in srgb,
+    var(--skilllayer-ink) 92%,
+    var(--skilllayer-paper)
+  );
+  --theme-primary-05: var(--skilllayer-ink);
+  --theme-primary-04: color-mix(
+    in srgb,
+    var(--skilllayer-ink) 80%,
+    var(--skilllayer-paper)
+  );
+  --theme-green-05: var(--skilllayer-green);
+  --theme-green-02: color-mix(
+    in srgb,
+    var(--skilllayer-green) 64%,
+    var(--skilllayer-paper)
+  );
+  --theme-green-01: color-mix(
+    in srgb,
+    var(--skilllayer-green) 34%,
+    var(--skilllayer-paper)
+  );
+  --theme-cyan-05: var(--skilllayer-cyan);
+  --theme-cyan-02: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 64%,
+    var(--skilllayer-paper)
+  );
+  --theme-cyan-01: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 34%,
+    var(--skilllayer-paper)
+  );
+  --theme-orange-05: var(--skilllayer-amber);
+  --theme-orange-04: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 86%,
+    var(--skilllayer-paper)
+  );
+  --theme-orange-02: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 56%,
+    var(--skilllayer-paper)
+  );
+  --theme-orange-01: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 28%,
+    var(--skilllayer-paper)
+  );
+  --theme-gradient-05: var(--skilllayer-green);
+  --theme-gradient-00: var(--skilllayer-paper);
+
+  --action-link-06: var(--skilllayer-ink);
+  --action-link-05: var(--skilllayer-cyan);
+  --action-link-04: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 84%,
+    var(--skilllayer-paper)
+  );
+  --action-link-03: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 62%,
+    var(--skilllayer-paper)
+  );
+  --action-link-02: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 44%,
+    var(--skilllayer-paper)
+  );
+  --action-link-01: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 24%,
+    var(--skilllayer-paper)
+  );
+  --action-link-00: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 14%,
+    var(--skilllayer-paper)
+  );
+  --action-text-link-05: var(--skilllayer-cyan);
+
+  /* Status families mapped onto editorial accents */
+  --status-success-05: var(--skilllayer-green);
+  --status-success-02: color-mix(
+    in srgb,
+    var(--skilllayer-green) 40%,
+    var(--skilllayer-paper)
+  );
+  --status-success-01: color-mix(
+    in srgb,
+    var(--skilllayer-green) 22%,
+    var(--skilllayer-paper)
+  );
+  --status-success-00: color-mix(
+    in srgb,
+    var(--skilllayer-green) 12%,
+    var(--skilllayer-paper)
+  );
+  --status-warning-05: var(--skilllayer-amber);
+  --status-warning-02: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 44%,
+    var(--skilllayer-paper)
+  );
+  --status-warning-01: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 24%,
+    var(--skilllayer-paper)
+  );
+  --status-warning-00: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 14%,
+    var(--skilllayer-paper)
+  );
+  --status-error-05: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 80%,
+    var(--skilllayer-ink)
+  ); /* darkened terracotta for WCAG AA text on cream (~5:1) */
+  --status-error-02: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 40%,
+    var(--skilllayer-paper)
+  );
+  --status-error-01: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 22%,
+    var(--skilllayer-paper)
+  );
+  --status-error-00: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 12%,
+    var(--skilllayer-paper)
+  );
+  --status-info-05: var(--skilllayer-cyan);
+  --status-info-02: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 40%,
+    var(--skilllayer-paper)
+  );
+  --status-info-01: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 22%,
+    var(--skilllayer-paper)
+  );
+  --status-info-00: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 12%,
+    var(--skilllayer-paper)
+  );
+
+  /* Danger action = terracotta */
+  --action-danger-06: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 88%,
+    var(--skilllayer-ink)
+  );
+  --action-danger-05: var(--skilllayer-terracotta);
+  --action-danger-04: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 80%,
+    var(--skilllayer-paper)
+  );
+  --action-danger-03: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 60%,
+    var(--skilllayer-paper)
+  );
+  --action-danger-02: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 44%,
+    var(--skilllayer-paper)
+  );
+  --action-danger-01: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 24%,
+    var(--skilllayer-paper)
+  );
+  --action-text-danger-05: color-mix(
+    in srgb,
+    var(--skilllayer-terracotta) 80%,
+    var(--skilllayer-ink)
+  ); /* darkened terracotta for WCAG AA text on cream (~5:1) */
+
+  /* Depth = 1px ink rules, not drop-shadows */
+  --shadow-01: 0 0 0 1px
+    color-mix(in srgb, var(--skilllayer-graphite) 18%, transparent);
+  --shadow-02: 0 0 0 1px
+    color-mix(in srgb, var(--skilllayer-graphite) 24%, transparent);
+  --shadow-03: 0 1px 0 0
+    color-mix(in srgb, var(--skilllayer-graphite) 28%, transparent);
+}
+
+.dark {
+  --skilllayer-paper: #f2eee5;
+  --skilllayer-ink: #0e0f12;
+  --skilllayer-graphite: #3a3d45;
+  --skilllayer-green: #2f5d3a;
+  --skilllayer-cyan: #1f3fb0;
+  --skilllayer-amber: #e2b23b;
+  --skilllayer-terracotta: #c8401c;
+  --skilllayer-plum: #6b2e5b;
+  --skilllayer-shell-surface-00: color-mix(
+    in srgb,
+    var(--skilllayer-graphite) 86%,
+    var(--skilllayer-ink)
+  );
+  --skilllayer-shell-surface-01: color-mix(
+    in srgb,
+    var(--skilllayer-graphite) 76%,
+    var(--skilllayer-ink)
+  );
+  --skilllayer-shell-border-01: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 16%,
+    var(--skilllayer-graphite)
+  );
+  --skilllayer-shell-border-02: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 24%,
+    var(--skilllayer-graphite)
+  );
+
+  /* Brand-neutral shell surfaces */
+  --background-neutral-00: var(--skilllayer-ink);
+  --background-neutral-01: color-mix(
+    in srgb,
+    var(--skilllayer-ink) 84%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-02: color-mix(
+    in srgb,
+    var(--skilllayer-graphite) 84%,
+    var(--skilllayer-ink)
+  );
+  --background-neutral-03: color-mix(
+    in srgb,
+    var(--skilllayer-graphite) 72%,
+    var(--skilllayer-ink)
+  );
+  --background-neutral-04: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 14%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-light-00: var(--skilllayer-paper);
+  --background-neutral-light-03: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 78%,
+    var(--skilllayer-graphite)
+  );
+  --background-neutral-dark-03: var(--skilllayer-graphite);
+
+  /* Brand tint surfaces */
+  --background-tint-00: var(--skilllayer-ink);
+  --background-tint-01: color-mix(
+    in srgb,
+    var(--skilllayer-ink) 86%,
+    var(--skilllayer-graphite)
+  );
+  --background-tint-02: var(--skilllayer-shell-surface-00);
+  --background-tint-03: var(--skilllayer-shell-surface-01);
+  --background-tint-04: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 18%,
+    var(--skilllayer-graphite)
+  );
+  --background-tint-light-01: var(--skilllayer-paper);
+  --background-tint-dark-01: var(--skilllayer-graphite);
+
+  /* App shell chrome */
+  --border-01: var(--skilllayer-shell-border-01);
+  --border-02: var(--skilllayer-shell-border-02);
+
+  /* Accent hierarchy */
+  --theme-primary-06: var(--skilllayer-paper);
+  --theme-primary-05: color-mix(
+    in srgb,
+    var(--skilllayer-paper) 88%,
+    var(--skilllayer-graphite)
+  );
+  --theme-primary-04: var(--skilllayer-graphite);
+  --theme-green-05: var(--skilllayer-green);
+  --theme-green-02: color-mix(
+    in srgb,
+    var(--skilllayer-green) 64%,
+    var(--skilllayer-paper)
+  );
+  --theme-green-01: color-mix(
+    in srgb,
+    var(--skilllayer-green) 34%,
+    var(--skilllayer-paper)
+  );
+  --theme-cyan-05: var(--skilllayer-cyan);
+  --theme-cyan-02: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 64%,
+    var(--skilllayer-paper)
+  );
+  --theme-cyan-01: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 34%,
+    var(--skilllayer-paper)
+  );
+  --theme-orange-05: var(--skilllayer-amber);
+  --theme-orange-04: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 86%,
+    var(--skilllayer-paper)
+  );
+  --theme-orange-02: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 56%,
+    var(--skilllayer-paper)
+  );
+  --theme-orange-01: color-mix(
+    in srgb,
+    var(--skilllayer-amber) 28%,
+    var(--skilllayer-paper)
+  );
+  --theme-gradient-05: var(--skilllayer-green);
+  --theme-gradient-00: var(--skilllayer-ink);
+
+  --action-link-06: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 40%,
+    var(--skilllayer-paper)
+  );
+  --action-link-05: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 60%,
+    var(--skilllayer-paper)
+  );
+  --action-link-04: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 80%,
+    var(--skilllayer-paper)
+  );
+  --action-link-03: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 80%,
+    var(--skilllayer-graphite)
+  );
+  --action-link-02: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 60%,
+    var(--skilllayer-graphite)
+  );
+  --action-link-01: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 40%,
+    var(--skilllayer-graphite)
+  );
+  --action-link-00: color-mix(
+    in srgb,
+    var(--skilllayer-cyan) 20%,
+    var(--skilllayer-graphite)
+  );
+  --action-text-link-05: var(--skilllayer-cyan);
+}

@@ -1,0 +1,17 @@
+
+> web@1.0.0-dev brand:leakage:check
+> node scripts/check-skilllayer-leakage.mjs
+
+SkillLayer brand leakage check passed across 58 protected files.
+Allowlisted technical references:
+- src/app/auth/impersonate/page.tsx:104 [onyx.app] technical-disclosure :: The impersonation page discloses an internal administrator domain and is not rendered as default customer-facing brand chrome.
+- src/lib/brand.ts:4 [Onyx] technical-disclosure :: The technical disclosure constant preserves explicit substrate wording without restoring primary product chrome defaults.
+- src/sections/sidebar/AppSidebar.tsx:211 [Onyx] implementation-reference :: The build-mode comment references the legacy internal feature name only and is not rendered as first-viewport brand chrome.
+- src/sections/sidebar/AppSidebar.tsx:213 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.
+- src/sections/sidebar/AppSidebar.tsx:216 [Onyx] implementation-reference :: The build-mode comment references the legacy internal feature name only and is not rendered as first-viewport brand chrome.
+- src/sections/sidebar/AppSidebar.tsx:217 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.
+- src/sections/sidebar/AppSidebar.tsx:240 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.
+- src/sections/sidebar/AppSidebar.tsx:251 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.
+- src/sections/sidebar/AppSidebar.tsx:500 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.
+- src/sections/sidebar/AppSidebar.tsx:505 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.
+- src/sections/sidebar/AppSidebar.tsx:574 [Onyx] compatibility-export :: The feature-flag identifier is a non-rendered compatibility reference that should not be broadened into visible product branding.

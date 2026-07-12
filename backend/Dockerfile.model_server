@@ -1,0 +1,105 @@
+# Base stage with dependencies
+FROM python:3.11-slim@sha256:6d85378d88a19cd4d76079817532d62232be95757cb45945a99fec8e8084b9c2 AS base
+
+ENV ONYX_RUNNING_IN_DOCKER="true" \
+    HF_HOME=/app/.cache/huggingface
+
+COPY --from=ghcr.io/astral-sh/uv:0.9.9 /uv /uvx /bin/
+
+RUN mkdir -p /app/.cache/huggingface
+
+COPY ./requirements/model_server.txt /tmp/requirements.txt
+
+# Install torch + CUDA/GPU deps in a dedicated layer: together they are ~3GB,
+# and isolating them avoids a single oversized layer that is unreliable to push.
+# awk extracts each matching package block in full — the package line plus its
+# `--hash=...` continuation lines — so --require-hashes can verify them.
+RUN awk '/^[[:alnum:]]/ { keep = ($0 ~ /^(torch|nvidia-[a-z0-9-]+|triton)==/) } keep' /tmp/requirements.txt \
+        | uv pip install --system --no-cache-dir --no-deps --require-hashes -r /dev/stdin && \
+    rm -rf ~/.cache/uv
+
+# TODO: drop --no-deps once we upgrade to a litellm version with looser dependencies.
+RUN uv pip install --system --no-cache-dir --no-deps --require-hashes \
+        -r /tmp/requirements.txt && \
+    rm -rf ~/.cache/uv /tmp/*.txt
+
+# Stage for downloading embedding models. Instantiating SentenceTransformer
+# pulls down both the weights and the custom architecture code.
+#
+# We bake BOTH the lighter gte-small (384-dim, ~130 MB, the active model on
+# memory-constrained Heroku dynos) and the heavier nomic (768-dim, the previous
+# default). Both are kept so a model swap can re-index with zero downtime: the
+# query server keeps serving the nomic-backed PRESENT index while the gte-small
+# FUTURE index builds, then the swap flips over. Runtime RSS is unaffected — the
+# server only loads the model the active SearchSettings actually request.
+FROM base AS embedding-models
+RUN python -c "from sentence_transformers import SentenceTransformer; \
+SentenceTransformer(model_name_or_path='thenlper/gte-small'); \
+SentenceTransformer(model_name_or_path='nomic-ai/nomic-embed-text-v1', trust_remote_code=True);"
+
+# Final stage - combine all downloads
+FROM base AS final
+
+LABEL com.danswer.maintainer="founders@onyx.app"
+LABEL com.danswer.description="This image is for the Onyx model server which runs all of the \
+AI models for Onyx. This container and all the code is MIT Licensed and free for all to use. \
+You can find it at https://hub.docker.com/r/onyx/onyx-model-server. For more details, \
+visit https://github.com/onyx-dot-app/onyx."
+
+# Create non-root user for security best practices
+RUN groupadd -g 1001 onyx && \
+    useradd -u 1001 -g onyx -m -s /bin/bash onyx && \
+    mkdir -p /var/log/onyx && \
+    chmod 755 /var/log/onyx && \
+    chown onyx:onyx /var/log/onyx
+
+# Bake the embedding models directly into the LIVE HF cache so they are present at
+# container start with NO per-boot file move.
+#
+# Upstream stages the models in /app/.cache/temp_huggingface and has main.py's lifespan
+# move them into the live cache on startup — that exists only so a user-mounted volume
+# over /app/.cache/huggingface can be merged with the baked models. This Heroku image
+# never mounts a volume over the cache, and that per-boot move recursively copies
+# hundreds of MB (gte-small + nomic) on Heroku's ephemeral disk on EVERY start, adding
+# ~8-13s to boot. The resulting slow, variable boot loses the race with Heroku's
+# web-dyno "up" detection and drives a SIGTERM (143) crash-loop. Baking straight into
+# the live cache makes boot fast and deterministic; main.py's lifespan move then becomes
+# a harmless no-op (no temp_huggingface dir present), preserving behaviour for any
+# non-Heroku consumer.
+COPY --chown=onyx:onyx --from=embedding-models /app/.cache/huggingface /app/.cache/huggingface
+
+WORKDIR /app
+
+# Utils used by model server
+COPY ./onyx/utils/logger.py /app/onyx/utils/logger.py
+COPY ./onyx/utils/platform.py /app/onyx/utils/platform.py
+COPY ./onyx/utils/middleware.py /app/onyx/utils/middleware.py
+COPY ./onyx/utils/tenant.py /app/onyx/utils/tenant.py
+
+# Sentry configuration (used when SENTRY_DSN is set)
+COPY ./onyx/configs/__init__.py /app/onyx/configs/__init__.py
+COPY ./onyx/configs/sentry.py /app/onyx/configs/sentry.py
+
+# Place to fetch version information
+COPY ./onyx/__init__.py /app/onyx/__init__.py
+
+# Shared between Onyx Backend and Model Server
+COPY ./shared_configs /app/shared_configs
+
+# Heroku process entrypoint
+COPY --chown=onyx:onyx ./scripts/heroku_model_entrypoint.sh /app/scripts/heroku_model_entrypoint.sh
+RUN chmod +x /app/scripts/heroku_model_entrypoint.sh
+
+# Model Server main code
+COPY ./model_server /app/model_server
+
+ENV PYTHONPATH=/app
+
+# Default ONYX_VERSION, typically overriden during builds by GitHub Actions.
+ARG ONYX_VERSION=0.0.0-dev
+ENV ONYX_VERSION=${ONYX_VERSION}
+
+ARG HEROKU_PROCESS_TYPE=model
+ENV HEROKU_PROCESS_TYPE=${HEROKU_PROCESS_TYPE}
+
+CMD ["/app/scripts/heroku_model_entrypoint.sh"]

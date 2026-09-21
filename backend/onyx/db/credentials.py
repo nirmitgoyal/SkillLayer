@@ -251,6 +251,11 @@ def create_credential(
     user: User,
     db_session: Session,
 ) -> Credential:
+    if user.id is None:
+        raise ValueError(
+            "Cannot create a credential without an authenticated user. "
+            "Ensure the user is logged in before creating credentials."
+        )
     credential = Credential(
         credential_json=credential_data.credential_json,
         user_id=user.id,
@@ -328,7 +333,9 @@ def update_credential(
     credential.credential_json = (  # ty: ignore[invalid-assignment]
         credential_data.credential_json
     )
-    credential.user_id = user.id if user is not None else None
+    # Never wipe credential ownership — an ownerless credential produces
+    # empty ACLs, making all indexed documents invisible to every user.
+    credential.user_id = user.id
 
     db_session.commit()
     # Expire to ensure credential_json is reloaded as SensitiveValue from DB

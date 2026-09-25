@@ -450,6 +450,12 @@ class LitellmLLM(LLM):
             dump["custom_config"] = masked_config
         return dump
 
+    def _uses_responses_api(self) -> bool:
+        # Azure v1 deployments may be newer than LiteLLM's model registry.
+        return is_true_openai_model(self._model_provider, self._model_version) or (
+            self._model_provider == LlmProviderNames.AZURE and self._api_version == "v1"
+        )
+
     def _track_llm_cost(self, usage: Usage) -> None:
         """
         Track LLM usage cost for Onyx-managed API keys.
@@ -516,14 +522,13 @@ class LitellmLLM(LLM):
         # Flags that modify the final arguments
         #########################
         is_claude_model = "claude" in self.config.model_name.lower()
-        is_reasoning = model_is_reasoning_model(
-            self.config.model_name, self.config.model_provider
+        is_reasoning = (
+            model_is_reasoning_model(self.config.model_name, self.config.model_provider)
+            or self._model_version == "gpt-6-sol"
         )
         # All OpenAI models will use responses API for consistency
         # Responses API is needed to get reasoning packets from OpenAI models
-        is_openai_model = is_true_openai_model(
-            self.config.model_provider, self.config.model_name
-        )
+        is_openai_model = self._uses_responses_api()
         is_ollama = self._model_provider == LlmProviderNames.OLLAMA_CHAT
         is_mistral = self._model_provider == LlmProviderNames.MISTRAL
         is_vertex_ai = self._model_provider == LlmProviderNames.VERTEX_AI
@@ -578,7 +583,7 @@ class LitellmLLM(LLM):
         # drop_params is unreliable here because AnthropicConfig still lists
         # temperature as supported — https://github.com/BerriAI/litellm/issues/26444.
         omits_sampling_params = _anthropic_omits_sampling_params(self.config.model_name)
-        if not omits_sampling_params:
+        if not omits_sampling_params and self._model_version != "gpt-6-sol":
             optional_kwargs["temperature"] = 1 if is_reasoning else self._temperature
 
         if stream and not is_vertex_model_rejecting_output_config:
@@ -820,7 +825,7 @@ class LitellmLLM(LLM):
         # and not every model path was traced thoroughly. It is also possible that in future versions of LiteLLM
         # they will realize that their OpenAI handling is not threadsafe. Hope they will just fix it.
         client = None
-        if is_true_openai_model(self.config.model_provider, self.config.model_name):
+        if self._uses_responses_api():
             client = HTTPHandler(timeout=timeout_override or self._timeout)
 
         try:
@@ -911,7 +916,7 @@ class LitellmLLM(LLM):
         #    - Shared pools can have connections corrupted by other threads
         #    - Per-request HTTPHandler eliminates cross-thread interference
         client = None
-        if is_true_openai_model(self.config.model_provider, self.config.model_name):
+        if self._uses_responses_api():
             client = HTTPHandler(timeout=timeout_override or self._timeout)
 
         try:

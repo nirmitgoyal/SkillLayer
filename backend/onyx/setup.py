@@ -9,11 +9,13 @@ from onyx.configs.app_configs import ENABLE_OPENSEARCH_INDEXING_FOR_ONYX
 from onyx.configs.app_configs import INTEGRATION_TESTS_MODE
 from onyx.configs.app_configs import MANAGED_VESPA
 from onyx.configs.app_configs import ONYX_DISABLE_VESPA
+from onyx.configs.app_configs import SKILLLAYER_LLM_STRATEGY
 from onyx.configs.app_configs import VESPA_NUM_ATTEMPTS_ON_STARTUP
 from onyx.configs.constants import KV_REINDEX_KEY
 from onyx.configs.embedding_configs import SUPPORTED_EMBEDDING_MODELS
 from onyx.configs.embedding_configs import SupportedEmbeddingModel
 from onyx.context.search.models import SavedSearchSettings
+from onyx.db.azure_seed import ensure_azure_default_provider
 from onyx.db.bedrock_seed import ensure_bedrock_default_provider
 from onyx.db.connector import check_connectors_exist
 from onyx.db.connector import create_initial_default_connector
@@ -234,9 +236,11 @@ def setup_postgres(db_session: Session) -> None:
     create_initial_default_connector(db_session)
     associate_default_cc_pair(db_session)
 
-    # SkiLLLayer: seed Bedrock as the default provider on first boot.
-    # Replaces the old dev-only OpenAI block — Bedrock is the sole provider.
-    if BEDROCK_DEFAULT_ENABLED and fetch_default_llm_model(db_session) is None:
+    if SKILLLAYER_LLM_STRATEGY == "azure":
+        ensure_azure_default_provider(db_session)
+    elif SKILLLAYER_LLM_STRATEGY != "bedrock":
+        raise ValueError(f"Unsupported LLM strategy: {SKILLLAYER_LLM_STRATEGY}")
+    elif BEDROCK_DEFAULT_ENABLED and fetch_default_llm_model(db_session) is None:
         logger.notice("Setting up default Bedrock LLM provider.")
         try:
             ensure_bedrock_default_provider(db_session)

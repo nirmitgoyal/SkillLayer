@@ -1567,12 +1567,25 @@ AUTO_PROVISION_DEFAULT_LLM_PROVIDERS = (
     os.environ.get("AUTO_PROVISION_DEFAULT_LLM_PROVIDERS", "true").lower() == "true"
 )
 
-# SkiLLLayer: when true (default), tenant provisioning seeds a single Amazon
-# Bedrock LLM provider and makes Claude Haiku 4.5 the default chat model. All
-# other auto-provisioned providers are disabled in this build (Bedrock-only).
+# SkiLLLayer: when the bedrock strategy is selected, tenant provisioning seeds
+# Bedrock and makes Claude Haiku 4.5 the default chat model.
 BEDROCK_DEFAULT_ENABLED = (
     os.environ.get("BEDROCK_DEFAULT_ENABLED", "true").lower() == "true"
 )
+
+# SkiLLLayer's default text LLM strategy. LiteLLM expects the resource root;
+# it appends /openai/v1/responses for the v1 Responses API. The deployment's
+# 2026-09-22 model version is metadata, not an API version.
+SKILLLAYER_LLM_STRATEGY = os.environ.get("SKILLLAYER_LLM_STRATEGY", "bedrock").lower()
+AZURE_OPENAI_API_BASE = os.environ.get(
+    "AZURE_OPENAI_API_BASE", "https://skilllayer.services.ai.azure.com"
+)
+AZURE_OPENAI_API_KEY = os.environ.get("AZURE_OPENAI_API_KEY")
+AZURE_OPENAI_API_VERSION = os.environ.get("AZURE_OPENAI_API_VERSION", "v1")
+AZURE_OPENAI_DEPLOYMENT_NAME = os.environ.get(
+    "AZURE_OPENAI_DEPLOYMENT_NAME", "AIFoundryCreate-20260925164749"
+)
+AZURE_OPENAI_MODEL_NAME = os.environ.get("AZURE_OPENAI_MODEL_NAME", "gpt-6-sol")
 
 # SkillLayer: sole source of Anthropic credentials. When building any Anthropic
 # LLM, this env var is used and the DB-stored provider key is ignored entirely

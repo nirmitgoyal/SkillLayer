@@ -908,6 +908,34 @@ def test_azure_openai_model_uses_httphandler_client() -> None:
         assert isinstance(kwargs["client"], HTTPHandler)
 
 
+def test_azure_v1_unknown_model_uses_responses_route() -> None:
+    llm = LitellmLLM(
+        api_key="test-key",
+        model_provider=LlmProviderNames.AZURE,
+        model_name="gpt-6-sol",
+        deployment_name="AIFoundryCreate-20260925164749",
+        api_base="https://skilllayer.services.ai.azure.com",
+        api_version="v1",
+        max_input_tokens=128000,
+    )
+
+    with patch("litellm.completion") as mock_completion:
+        llm._completion(
+            prompt=[UserMessage(content="Hi")],
+            tools=None,
+            tool_choice=None,
+            stream=False,
+            parallel_tool_calls=True,
+        )
+
+    kwargs = mock_completion.call_args.kwargs
+    assert kwargs["model"] == "azure/responses/AIFoundryCreate-20260925164749"
+    assert kwargs["base_url"] == "https://skilllayer.services.ai.azure.com"
+    assert kwargs["api_version"] == "v1"
+    assert "temperature" not in kwargs
+    assert kwargs["reasoning"]["effort"] == "medium"
+
+
 def test_temporary_env_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     # Assign some environment variables
     EXPECTED_ENV_VARS = {

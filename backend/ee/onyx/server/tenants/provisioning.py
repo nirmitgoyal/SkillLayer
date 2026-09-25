@@ -25,6 +25,8 @@ from onyx.configs.app_configs import BEDROCK_DEFAULT_ENABLED
 from onyx.configs.app_configs import CONTROL_PLANE_API_BASE_URL
 from onyx.configs.app_configs import CONTROL_PLANE_ENABLED
 from onyx.configs.app_configs import DEV_MODE
+from onyx.configs.app_configs import SKILLLAYER_LLM_STRATEGY
+from onyx.db.azure_seed import ensure_azure_default_provider
 from onyx.db.bedrock_seed import ensure_bedrock_default_provider
 from onyx.db.engine.sql_engine import get_session_with_shared_schema
 from onyx.db.engine.sql_engine import get_session_with_tenant
@@ -289,12 +291,12 @@ async def rollback_tenant_provisioning(tenant_id: str) -> None:
 
 
 def configure_default_api_keys(db_session: Session) -> None:
-    """Seed a single Amazon Bedrock provider as the only auto-provisioned LLM.
-
-    SkiLLLayer is a Bedrock-only build. Anthropic/Gemini/OpenAI/Vertex/OpenRouter
-    auto-provisioning has been removed. If BEDROCK_DEFAULT_ENABLED is false (e.g.
-    in local dev without AWS creds) the function is a no-op.
-    """
+    """Seed the configured SkiLLLayer text LLM provider for a new tenant."""
+    if SKILLLAYER_LLM_STRATEGY == "azure":
+        ensure_azure_default_provider(db_session)
+        return
+    if SKILLLAYER_LLM_STRATEGY != "bedrock":
+        raise ValueError(f"Unsupported LLM strategy: {SKILLLAYER_LLM_STRATEGY}")
     if not BEDROCK_DEFAULT_ENABLED:
         return
     ensure_bedrock_default_provider(db_session)

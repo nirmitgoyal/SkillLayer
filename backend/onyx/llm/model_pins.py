@@ -1,7 +1,6 @@
-"""SkiLLLayer: hardcoded Amazon Bedrock model pins.
+"""SkiLLLayer's Amazon Bedrock strategy model pins.
 
-Model selection is removed from the product; these constants are the single
-source of truth for which model each LLM flow uses. IDs are cross-region
+These constants select models when the Bedrock strategy is active. IDs are cross-region
 inference profiles (us. prefix), verified against the AWS account. Region
 is us-east-1.
 

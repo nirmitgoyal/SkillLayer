@@ -127,11 +127,14 @@ def register_tenant_users(
     tenant_id: str,
     number_of_users: int,
     idempotency_key: str | None = None,
-) -> stripe.Subscription:
+) -> stripe.Subscription | None:
     """
     Update the number of seats for a tenant's subscription.
     Preserves the existing price (monthly, annual, or grandfathered).
     """
+    if not CONTROL_PLANE_ENABLED:
+        return None
+
     response = fetch_tenant_stripe_information(tenant_id)
     stripe_subscription_id = cast(str, response.get("stripe_subscription_id"))
 

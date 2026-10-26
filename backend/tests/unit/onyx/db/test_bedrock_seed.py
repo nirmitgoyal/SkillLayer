@@ -7,7 +7,7 @@ from onyx.llm.constants import LlmProviderNames
 
 @patch("onyx.db.bedrock_seed.update_default_provider")
 @patch("onyx.db.bedrock_seed.upsert_llm_provider")
-def test_seeds_bedrock_provider_and_sets_haiku_default(
+def test_seeds_bedrock_provider_and_sets_sonnet_default(
     mock_upsert: MagicMock, mock_default: MagicMock
 ) -> None:
     from onyx.llm.model_pins import BEDROCK_CHAT_MODEL
@@ -26,5 +26,6 @@ def test_seeds_bedrock_provider_and_sets_haiku_default(
     model_names = {m.name for m in req.model_configurations}
     assert BEDROCK_CHAT_MODEL in model_names
     assert BEDROCK_GENERATION_MODEL in model_names
-    # default set to the chat (Haiku) model
+    assert len(req.model_configurations) == len(model_names)
+    # default set to the chat (Sonnet) model
     mock_default.assert_called_once_with(provider.id, BEDROCK_CHAT_MODEL, db)

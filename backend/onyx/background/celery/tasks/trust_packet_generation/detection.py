@@ -86,7 +86,7 @@ def _resolve_business_types(
 
 
 def _resolve_detection_llm() -> LLM:
-    # SkiLLLayer: detection is pinned to Claude Haiku 4.5 on Bedrock.
+    # SkiLLLayer: detection is pinned to Claude Sonnet 5 on Bedrock.
     return get_detection_llm()
 
 

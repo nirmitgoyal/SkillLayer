@@ -1,8 +1,8 @@
 """SkiLLLayer: idempotent seeding of the single Amazon Bedrock LLM provider.
 
 All LLM traffic in this build runs on Bedrock. This creates (or updates) one
-Bedrock provider per tenant, registers the pinned Haiku/Sonnet inference-profile
-models, and makes Haiku the default chat model. Bedrock credentials are read
+Bedrock provider per tenant, registers the pinned Sonnet inference-profile
+model, and makes Sonnet the default chat model. Bedrock credentials are read
 by LiteLLM from the AWS_BEARER_TOKEN_BEDROCK / AWS_REGION_NAME environment
 variables, so no API key is stored on the provider row.
 """
@@ -24,7 +24,7 @@ logger = setup_logger()
 
 
 def ensure_bedrock_default_provider(db_session: Session) -> None:
-    """Create/update the Bedrock provider and pin Haiku as the chat default.
+    """Create/update the Bedrock provider and pin Sonnet as the chat default.
 
     Idempotent: safe to call on every provision and re-run on existing tenants.
     If a provider with the SkiLLLayer Bedrock label already exists, its id is
@@ -47,13 +47,12 @@ def ensure_bedrock_default_provider(db_session: Session) -> None:
         is_auto_mode=False,
         model_configurations=[
             ModelConfigurationUpsertRequest(
-                name=BEDROCK_CHAT_MODEL,
+                name=model_name,
                 is_visible=True,
-            ),
-            ModelConfigurationUpsertRequest(
-                name=BEDROCK_GENERATION_MODEL,
-                is_visible=True,
-            ),
+            )
+            for model_name in dict.fromkeys(
+                (BEDROCK_CHAT_MODEL, BEDROCK_GENERATION_MODEL)
+            )
         ],
     )
 

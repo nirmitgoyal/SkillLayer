@@ -1568,7 +1568,7 @@ AUTO_PROVISION_DEFAULT_LLM_PROVIDERS = (
 )
 
 # SkiLLLayer: when the bedrock strategy is selected, tenant provisioning seeds
-# Bedrock and makes Claude Haiku 4.5 the default chat model.
+# Bedrock and makes Claude Sonnet 5 the default chat model.
 BEDROCK_DEFAULT_ENABLED = (
     os.environ.get("BEDROCK_DEFAULT_ENABLED", "true").lower() == "true"
 )

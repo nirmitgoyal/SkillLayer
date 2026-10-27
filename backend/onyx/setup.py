@@ -15,6 +15,7 @@ from onyx.configs.constants import KV_REINDEX_KEY
 from onyx.configs.embedding_configs import SUPPORTED_EMBEDDING_MODELS
 from onyx.configs.embedding_configs import SupportedEmbeddingModel
 from onyx.context.search.models import SavedSearchSettings
+from onyx.db.anthropic_seed import ensure_anthropic_default_provider
 from onyx.db.azure_seed import ensure_azure_default_provider
 from onyx.db.bedrock_seed import ensure_bedrock_default_provider
 from onyx.db.connector import check_connectors_exist
@@ -236,7 +237,9 @@ def setup_postgres(db_session: Session) -> None:
     create_initial_default_connector(db_session)
     associate_default_cc_pair(db_session)
 
-    if SKILLLAYER_LLM_STRATEGY == "azure":
+    if SKILLLAYER_LLM_STRATEGY == "anthropic":
+        ensure_anthropic_default_provider(db_session)
+    elif SKILLLAYER_LLM_STRATEGY == "azure":
         ensure_azure_default_provider(db_session)
     elif SKILLLAYER_LLM_STRATEGY != "bedrock":
         raise ValueError(f"Unsupported LLM strategy: {SKILLLAYER_LLM_STRATEGY}")

@@ -399,17 +399,17 @@ def get_default_llm_for_model_name(
 
 
 def get_detection_llm() -> LLM:
-    """Use the Azure default deployment or the existing Bedrock detection pin."""
+    """Use the selected provider's default, with a separate pin for Bedrock."""
     default_llm = get_default_llm()
-    if default_llm.config.model_provider == LlmProviderNames.AZURE:
+    if default_llm.config.model_provider != LlmProviderNames.BEDROCK:
         return default_llm
     return get_default_llm_for_model_name(BEDROCK_DETECTION_MODEL)
 
 
 def get_generation_llm() -> LLM:
-    """Use the Azure default deployment or the existing Bedrock generation pin."""
+    """Use the selected provider's default, with a separate pin for Bedrock."""
     default_llm = get_default_llm()
-    if default_llm.config.model_provider == LlmProviderNames.AZURE:
+    if default_llm.config.model_provider != LlmProviderNames.BEDROCK:
         return default_llm
     return get_default_llm_for_model_name(BEDROCK_GENERATION_MODEL)
 

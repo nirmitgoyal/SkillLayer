@@ -1573,10 +1573,12 @@ BEDROCK_DEFAULT_ENABLED = (
     os.environ.get("BEDROCK_DEFAULT_ENABLED", "true").lower() == "true"
 )
 
-# SkiLLLayer's default text LLM strategy. LiteLLM expects the resource root;
+# SkiLLLayer uses the direct Anthropic API by default.
+SKILLLAYER_LLM_STRATEGY = os.environ.get("SKILLLAYER_LLM_STRATEGY", "anthropic").lower()
+
+# For the optional Azure strategy, LiteLLM expects the resource root;
 # it appends /openai/v1/responses for the v1 Responses API. The deployment's
 # 2026-09-22 model version is metadata, not an API version.
-SKILLLAYER_LLM_STRATEGY = os.environ.get("SKILLLAYER_LLM_STRATEGY", "bedrock").lower()
 AZURE_OPENAI_API_BASE = os.environ.get(
     "AZURE_OPENAI_API_BASE", "https://skilllayer.services.ai.azure.com"
 )

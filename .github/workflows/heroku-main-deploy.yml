@@ -106,6 +106,8 @@ jobs:
           PYTHONPATH: ./backend
           DISABLE_TELEMETRY: "true"
           LICENSE_ENFORCEMENT_ENABLED: "false"
+          # Keep unit-test model metadata tied to the pinned LiteLLM package.
+          LITELLM_LOCAL_MODEL_COST_MAP: "True"
         run: py.test -o junit_family=xunit2 -xq backend/tests/unit
 
       - name: Setup Node
@@ -129,6 +131,7 @@ jobs:
     needs: [gate]
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    environment: skilllayer-onyx-api
     env:
       HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
       HEROKU_EMAIL: ${{ secrets.HEROKU_EMAIL }}
